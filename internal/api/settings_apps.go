@@ -1,0 +1,257 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"yrm_home/internal/db"
+)
+
+func parseIDParam(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
+	return id, err == nil && id > 0
+}
+
+func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
+	var body db.Category
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "category name required"})
+		return
+	}
+	created, err := s.store.CreateCategory(body)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create category"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return
+	}
+	var body db.Category
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	body.ID = id
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "category name required"})
+		return
+	}
+	if err := s.store.UpdateCategory(body); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update category"})
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return
+	}
+	if err := s.store.DeleteCategory(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete category"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
+	var body db.App
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	body.URL = strings.TrimSpace(body.URL)
+	if body.Name == "" || body.URL == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and url required"})
+		return
+	}
+	created, err := s.store.CreateApp(body)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create app"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return
+	}
+	var body db.App
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	body.ID = id
+	body.Name = strings.TrimSpace(body.Name)
+	body.URL = strings.TrimSpace(body.URL)
+	if body.Name == "" || body.URL == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and url required"})
+		return
+	}
+	if err := s.store.UpdateApp(body); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update app"})
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) handleSetAppPin(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return
+	}
+	var body struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if err := s.store.SetAppPinned(id, body.Pinned); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update pin"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pinned": body.Pinned})
+}
+
+func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return
+	}
+	if err := s.store.DeleteApp(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete app"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	allowed := map[string]bool{
+		"site_title":      true,
+		"wallpaper_url":   true,
+		"wallpaper_pos_x": true,
+		"wallpaper_pos_y": true,
+		"wallpaper_scale": true,
+		"wallpaper_blur":       true,
+		"wallpaper_dim":        true,
+		"wallpaper_mode":       true,
+		"wallpaper_interval":   true,
+		"wallpaper_playlist":   true,
+		"avatar_url":           true,
+		"avatar_pos_x":    true,
+		"avatar_pos_y":    true,
+		"avatar_scale":    true,
+	}
+	for k, v := range body {
+		if !allowed[k] {
+			continue
+		}
+		if err := s.store.SetSetting(k, v); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save settings"})
+			return
+		}
+	}
+	settings, _ := s.store.GetPublicSettings()
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleListWallpapers(w http.ResponseWriter, _ *http.Request) {
+	items, err := s.store.ListWallpapers()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list wallpapers"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"wallpapers": items})
+}
+
+func (s *Server) handleUploadMedia(subdir string, maxBytes int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		if err := r.ParseMultipartForm(maxBytes); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file too large or invalid form"})
+			return
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file field required"})
+			return
+		}
+		defer file.Close()
+
+		ext := strings.ToLower(filepath.Ext(header.Filename))
+		switch ext {
+		case ".jpg", ".jpeg", ".png", ".webp", ".avif", ".svg", ".ico":
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported image format"})
+			return
+		}
+
+		buf := make([]byte, 8)
+		_, _ = rand.Read(buf)
+		filename := hex.EncodeToString(buf) + ext
+		dest := filepath.Join(s.store.DataDir, subdir, filename)
+
+		out, err := os.Create(dest)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save file"})
+			return
+		}
+		defer out.Close()
+
+		if _, err := io.Copy(out, file); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to write file"})
+			return
+		}
+
+		publicPath := "/media/" + subdir + "/" + filename
+		writeJSON(w, http.StatusCreated, map[string]string{"url": publicPath})
+	}
+}
+
+func (s *Server) handleDeleteWallpaper(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(chi.URLParam(r, "name"))
+	if name == "" || name == "." || name == ".." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid filename"})
+		return
+	}
+	target := filepath.Join(s.store.DataDir, "wallpapers", name)
+	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete wallpaper"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

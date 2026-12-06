@@ -1,0 +1,18 @@
+name: yrm-home
+
+services:
+  yrm-home:
+    build: .
+    container_name: yrm-home
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Kuala_Lumpur
+      DATA_DIR: /app/data
+      STACK_ROOTS: /docker
+      # ADMIN_PASSWORD: change-me-on-first-boot
+    volumes:
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /docker:/docker

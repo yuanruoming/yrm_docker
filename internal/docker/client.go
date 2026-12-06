@@ -1,0 +1,530 @@
+package docker
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Client communicates with the Docker Engine over Unix socket or TCP.
+type Client struct {
+	mu         sync.RWMutex
+	host       string
+	socketPath string
+	baseURL    string
+	httpClient *http.Client
+}
+
+// NewClient creates a Docker Engine client from DOCKER_HOST or /var/run/docker.sock.
+func NewClient() *Client {
+	c := &Client{}
+	host := os.Getenv("DOCKER_HOST")
+	if host == "" {
+		host = "unix:///var/run/docker.sock"
+	}
+	c.SetHost(host)
+	return c
+}
+
+// SetHost updates the Docker Engine endpoint dynamically.
+func (c *Client) SetHost(host string) {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		host = "unix:///var/run/docker.sock"
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.host = host
+
+	if strings.HasPrefix(host, "unix://") {
+		sock := strings.TrimPrefix(host, "unix://")
+		c.socketPath = sock
+		c.baseURL = "http://docker"
+		c.httpClient = &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", sock)
+				},
+			},
+		}
+		return
+	}
+
+	c.socketPath = ""
+	c.baseURL = strings.TrimRight(strings.Replace(host, "tcp://", "http://", 1), "/")
+	c.httpClient = &http.Client{Timeout: 15 * time.Second}
+}
+
+// GetHost returns the currently configured Docker endpoint.
+func (c *Client) GetHost() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.host
+}
+
+func (c *Client) snapshot() (socketPath, baseURL string, hc *http.Client) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.socketPath, c.baseURL, c.httpClient
+}
+
+func (c *Client) dialRaw(ctx context.Context) (net.Conn, error) {
+	socketPath, baseURL, _ := c.snapshot()
+	if socketPath != "" {
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socketPath)
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", u.Host)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, body any, out any) error {
+	_, baseURL, hc := c.snapshot()
+	var bodyReader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(b)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bodyReader)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("docker API %s (%d): %s", path, resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	if out != nil {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+// Overview summarizes Docker engine and container counts.
+type Overview struct {
+	Available       bool   `json:"available"`
+	Error           string `json:"error,omitempty"`
+	ServerVersion   string `json:"serverVersion"`
+	OperatingSystem string `json:"operatingSystem"`
+	Architecture    string `json:"architecture"`
+	ContainersTotal int    `json:"containersTotal"`
+	Running         int    `json:"running"`
+	Stopped         int    `json:"stopped"`
+	Paused          int    `json:"paused"`
+	Images          int    `json:"images"`
+	MemTotalBytes   int64  `json:"memTotalBytes"`
+	NCPU            int    `json:"ncpu"`
+}
+
+// ContainerSummary represents a simplified Docker container for UI listing.
+type ContainerSummary struct {
+	ID             string   `json:"id"`
+	ShortID        string   `json:"shortId"`
+	Name           string   `json:"name"`
+	Image          string   `json:"image"`
+	State          string   `json:"state"`
+	Status         string   `json:"status"`
+	Created        int64    `json:"created"`
+	ComposeProject string   `json:"composeProject"`
+	ComposeService string   `json:"composeService"`
+	Ports          []string `json:"ports"`
+}
+
+// GetOverview fetches /info from Docker Engine.
+func (c *Client) GetOverview(ctx context.Context) Overview {
+	var raw struct {
+		ServerVersion     string `json:"ServerVersion"`
+		OperatingSystem   string `json:"OperatingSystem"`
+		Architecture      string `json:"Architecture"`
+		Containers        int    `json:"Containers"`
+		ContainersRunning int    `json:"ContainersRunning"`
+		ContainersPaused  int    `json:"ContainersPaused"`
+		ContainersStopped int    `json:"ContainersStopped"`
+		Images            int    `json:"Images"`
+		MemTotal          int64  `json:"MemTotal"`
+		NCPU              int    `json:"NCPU"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/info", nil, &raw); err != nil {
+		return Overview{Available: false, Error: err.Error()}
+	}
+	return Overview{
+		Available:       true,
+		ServerVersion:   raw.ServerVersion,
+		OperatingSystem: raw.OperatingSystem,
+		Architecture:    raw.Architecture,
+		ContainersTotal: raw.Containers,
+		Running:         raw.ContainersRunning,
+		Stopped:         raw.ContainersStopped,
+		Paused:          raw.ContainersPaused,
+		Images:          raw.Images,
+		MemTotalBytes:   raw.MemTotal,
+		NCPU:            raw.NCPU,
+	}
+}
+
+// ListContainers returns all containers (running and stopped).
+func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error) {
+	var raw []struct {
+		ID      string            `json:"Id"`
+		Names   []string          `json:"Names"`
+		Image   string            `json:"Image"`
+		State   string            `json:"State"`
+		Status  string            `json:"Status"`
+		Created int64             `json:"Created"`
+		Labels  map[string]string `json:"Labels"`
+		Ports   []struct {
+			PublicPort  int    `json:"PublicPort"`
+			PrivatePort int    `json:"PrivatePort"`
+			Type        string `json:"Type"`
+		} `json:"Ports"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/containers/json?all=1", nil, &raw); err != nil {
+		return nil, err
+	}
+
+	out := make([]ContainerSummary, 0, len(raw))
+	for _, item := range raw {
+		name := ""
+		if len(item.Names) > 0 {
+			name = strings.TrimPrefix(item.Names[0], "/")
+		}
+		shortID := item.ID
+		if len(shortID) > 12 {
+			shortID = shortID[:12]
+		}
+		portSet := map[string]bool{}
+		var ports []string
+		for _, p := range item.Ports {
+			if p.PrivatePort == 0 {
+				continue
+			}
+			label := fmt.Sprintf("%d/%s", p.PrivatePort, p.Type)
+			if p.PublicPort > 0 {
+				label = fmt.Sprintf("%d→%d/%s", p.PublicPort, p.PrivatePort, p.Type)
+			}
+			if !portSet[label] {
+				portSet[label] = true
+				ports = append(ports, label)
+			}
+		}
+		sort.Strings(ports)
+
+		out = append(out, ContainerSummary{
+			ID:             item.ID,
+			ShortID:        shortID,
+			Name:           name,
+			Image:          item.Image,
+			State:          strings.ToLower(item.State),
+			Status:         item.Status,
+			Created:        item.Created,
+			ComposeProject: item.Labels["com.docker.compose.project"],
+			ComposeService: item.Labels["com.docker.compose.service"],
+			Ports:          ports,
+		})
+	}
+	return out, nil
+}
+
+// ContainerAction runs start, stop, restart, or remove on a container.
+func (c *Client) ContainerAction(ctx context.Context, id, action string) error {
+	id = url.PathEscape(id)
+	switch action {
+	case "start":
+		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil)
+	case "stop":
+		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/stop?t=10", nil, nil)
+	case "restart":
+		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/restart?t=10", nil, nil)
+	case "remove":
+		return c.doJSON(ctx, http.MethodDelete, "/containers/"+id+"?force=1", nil, nil)
+	default:
+		return fmt.Errorf("unsupported action: %s", action)
+	}
+}
+
+// InspectContainer returns selected inspect details (env, mounts, network, tty).
+func (c *Client) InspectContainer(ctx context.Context, id string) (map[string]any, error) {
+	var raw map[string]any
+	if err := c.doJSON(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/json", nil, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// OpenLogsStream opens a follow log stream and indicates whether the container uses TTY.
+func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int) (io.ReadCloser, bool, error) {
+	insp, err := c.InspectContainer(ctx, id)
+	tty := false
+	if err == nil {
+		if cfg, ok := insp["Config"].(map[string]any); ok {
+			if b, ok := cfg["Tty"].(bool); ok {
+				tty = b
+			}
+		}
+	}
+
+	_, baseURL, hc := c.snapshot()
+	path := fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&follow=1&timestamps=1&tail=%d", url.PathEscape(id), tail)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		return nil, tty, err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, tty, err
+	}
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		_ = resp.Body.Close()
+		return nil, tty, fmt.Errorf("logs failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return resp.Body, tty, nil
+}
+
+// ReadDemuxedLogs reads Docker's 8-byte multiplexed stdout/stderr frames and writes clean lines to onChunk.
+func ReadDemuxedLogs(r io.Reader, tty bool, onChunk func([]byte) error) error {
+	if tty {
+		buf := make([]byte, 4096)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				if cbErr := onChunk(buf[:n]); cbErr != nil {
+					return cbErr
+				}
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	header := make([]byte, 8)
+	for {
+		if _, err := io.ReadFull(r, header); err != nil {
+			return err
+		}
+		size := binary.BigEndian.Uint32(header[4:8])
+		if size == 0 {
+			continue
+		}
+		payload := make([]byte, size)
+		if _, err := io.ReadFull(r, payload); err != nil {
+			return err
+		}
+		if err := onChunk(payload); err != nil {
+			return err
+		}
+	}
+}
+
+// StartExec creates and attaches to an interactive TTY exec session inside a container.
+func (c *Client) StartExec(ctx context.Context, containerID, shell string) (execID string, conn net.Conn, reader *bufio.Reader, err error) {
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	var createResp struct {
+		ID string `json:"Id"`
+	}
+	createBody := map[string]any{
+		"AttachStdin":  true,
+		"AttachStdout": true,
+		"AttachStderr": true,
+		"Tty":          true,
+		"Cmd":          []string{shell},
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/containers/"+url.PathEscape(containerID)+"/exec", createBody, &createResp); err != nil {
+		return "", nil, nil, err
+	}
+
+	rawConn, err := c.dialRaw(ctx)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	startPayload, _ := json.Marshal(map[string]any{"Detach": false, "Tty": true})
+	httpReq := fmt.Sprintf(
+		"POST /exec/%s/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s",
+		url.PathEscape(createResp.ID),
+		len(startPayload),
+		string(startPayload),
+	)
+	if _, err := rawConn.Write([]byte(httpReq)); err != nil {
+		_ = rawConn.Close()
+		return "", nil, nil, err
+	}
+
+	br := bufio.NewReader(rawConn)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodPost})
+	if err != nil {
+		_ = rawConn.Close()
+		return "", nil, nil, err
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols && resp.StatusCode != http.StatusOK {
+		_ = rawConn.Close()
+		return "", nil, nil, fmt.Errorf("exec attach failed: %s", resp.Status)
+	}
+
+	return createResp.ID, rawConn, br, nil
+}
+
+// ResizeExec resizes an active TTY exec session.
+func (c *Client) ResizeExec(ctx context.Context, execID string, rows, cols int) error {
+	if rows <= 0 || cols <= 0 {
+		return nil
+	}
+	path := fmt.Sprintf("/exec/%s/resize?h=%d&w=%d", url.PathEscape(execID), rows, cols)
+	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
+}
+
+// ImageSummary represents a Docker image.
+type ImageSummary struct {
+	ID         string   `json:"id"`
+	ShortID    string   `json:"shortId"`
+	RepoTags   []string `json:"repoTags"`
+	Size       int64    `json:"size"`
+	Created    int64    `json:"created"`
+	Containers int64    `json:"containers"`
+}
+
+// NetworkSummary represents a Docker network.
+type NetworkSummary struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Driver     string   `json:"driver"`
+	Scope      string   `json:"scope"`
+	Containers []string `json:"containers"`
+}
+
+// ListImages returns all local Docker images.
+func (c *Client) ListImages(ctx context.Context) ([]ImageSummary, error) {
+	var raw []struct {
+		ID         string   `json:"Id"`
+		RepoTags   []string `json:"RepoTags"`
+		Size       int64    `json:"Size"`
+		Created    int64    `json:"Created"`
+		Containers int64    `json:"Containers"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/images/json", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]ImageSummary, 0, len(raw))
+	for _, img := range raw {
+		short := strings.TrimPrefix(img.ID, "sha256:")
+		if len(short) > 12 {
+			short = short[:12]
+		}
+		tags := img.RepoTags
+		if len(tags) == 0 {
+			tags = []string{"<none>:<none>"}
+		}
+		out = append(out, ImageSummary{
+			ID:         img.ID,
+			ShortID:    short,
+			RepoTags:   tags,
+			Size:       img.Size,
+			Created:    img.Created,
+			Containers: img.Containers,
+		})
+	}
+	return out, nil
+}
+
+// RemoveImage deletes an image by ID.
+func (c *Client) RemoveImage(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/images/"+url.PathEscape(id)+"?force=1", nil, nil)
+}
+
+// PruneImages removes dangling/unused images and returns reclaimed bytes.
+func (c *Client) PruneImages(ctx context.Context) (int64, error) {
+	var res struct {
+		SpaceReclaimed int64 `json:"SpaceReclaimed"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/images/prune", nil, &res); err != nil {
+		return 0, err
+	}
+	return res.SpaceReclaimed, nil
+}
+
+// PullImage pulls an image reference (e.g. nginx:latest) from registry.
+func (c *Client) PullImage(ctx context.Context, ref string) error {
+	_, baseURL, hc := c.snapshot()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/images/create?fromImage="+url.QueryEscape(ref), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return fmt.Errorf("pull failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+
+// ListNetworks returns Docker networks and attached container names.
+func (c *Client) ListNetworks(ctx context.Context) ([]NetworkSummary, error) {
+	var raw []struct {
+		ID         string `json:"Id"`
+		Name       string `json:"Name"`
+		Driver     string `json:"Driver"`
+		Scope      string `json:"Scope"`
+		Containers map[string]struct {
+			Name string `json:"Name"`
+		} `json:"Containers"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/networks", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]NetworkSummary, 0, len(raw))
+	for _, n := range raw {
+		var attached []string
+		for _, cInfo := range n.Containers {
+			if cInfo.Name != "" {
+				attached = append(attached, cInfo.Name)
+			}
+		}
+		sort.Strings(attached)
+		out = append(out, NetworkSummary{
+			ID:         n.ID,
+			Name:       n.Name,
+			Driver:     n.Driver,
+			Scope:      n.Scope,
+			Containers: attached,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+

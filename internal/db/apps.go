@@ -1,0 +1,184 @@
+package db
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Category represents an app group in Launchpad.
+type Category struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Icon      string `json:"icon"`
+	SortOrder int    `json:"sortOrder"`
+}
+
+// App represents a launcher item on the Dock / Launchpad.
+type App struct {
+	ID              int64  `json:"id"`
+	CategoryID      *int64 `json:"categoryId"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	URL             string `json:"url"`
+	Icon            string `json:"icon"`
+	Pinned          bool   `json:"pinned"`
+	DockerContainer string `json:"dockerContainer"`
+	SortOrder       int    `json:"sortOrder"`
+	OpenNewTab      bool   `json:"openNewTab"`
+}
+
+// SetSetting upserts a setting key/value pair.
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.DB.Exec(
+		`INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		key, value,
+	)
+	return err
+}
+
+// ListCategories returns all categories ordered by sort_order, id.
+func (s *Store) ListCategories() ([]Category, error) {
+	rows, err := s.DB.Query(`SELECT id, name, icon, sort_order FROM categories ORDER BY sort_order, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Category, 0)
+	for rows.Next() {
+		var c Category
+		if err := rows.Scan(&c.ID, &c.Name, &c.Icon, &c.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CreateCategory inserts a new category.
+func (s *Store) CreateCategory(c Category) (Category, error) {
+	if c.Icon == "" {
+		c.Icon = "📁"
+	}
+	res, err := s.DB.Exec(`INSERT INTO categories(name, icon, sort_order) VALUES(?, ?, ?)`, c.Name, c.Icon, c.SortOrder)
+	if err != nil {
+		return c, err
+	}
+	c.ID, _ = res.LastInsertId()
+	return c, nil
+}
+
+// UpdateCategory updates an existing category.
+func (s *Store) UpdateCategory(c Category) error {
+	_, err := s.DB.Exec(`UPDATE categories SET name = ?, icon = ?, sort_order = ? WHERE id = ?`, c.Name, c.Icon, c.SortOrder, c.ID)
+	return err
+}
+
+// DeleteCategory removes a category (apps become uncategorized).
+func (s *Store) DeleteCategory(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM categories WHERE id = ?`, id)
+	return err
+}
+
+// ListApps returns all apps ordered by pinned DESC, sort_order, id.
+func (s *Store) ListApps() ([]App, error) {
+	rows, err := s.DB.Query(`
+		SELECT id, category_id, name, description, url, icon, pinned, docker_container, sort_order, open_new_tab
+		FROM apps
+		ORDER BY pinned DESC, sort_order, id
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]App, 0)
+	for rows.Next() {
+		var a App
+		var catID sql.NullInt64
+		var pinnedInt, newTabInt int
+		if err := rows.Scan(&a.ID, &catID, &a.Name, &a.Description, &a.URL, &a.Icon, &pinnedInt, &a.DockerContainer, &a.SortOrder, &newTabInt); err != nil {
+			return nil, err
+		}
+		if catID.Valid {
+			v := catID.Int64
+			a.CategoryID = &v
+		}
+		a.Pinned = pinnedInt != 0
+		a.OpenNewTab = newTabInt != 0
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// CreateApp inserts a new app.
+func (s *Store) CreateApp(a App) (App, error) {
+	if a.Icon == "" {
+		a.Icon = "🌐"
+	}
+	res, err := s.DB.Exec(`
+		INSERT INTO apps(category_id, name, description, url, icon, pinned, docker_container, sort_order, open_new_tab)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.OpenNewTab),
+	)
+	if err != nil {
+		return a, err
+	}
+	a.ID, _ = res.LastInsertId()
+	return a, nil
+}
+
+// UpdateApp updates an existing app.
+func (s *Store) UpdateApp(a App) error {
+	_, err := s.DB.Exec(`
+		UPDATE apps
+		SET category_id = ?, name = ?, description = ?, url = ?, icon = ?, pinned = ?, docker_container = ?, sort_order = ?, open_new_tab = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`,
+		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.OpenNewTab), a.ID,
+	)
+	return err
+}
+
+// SetAppPinned toggles whether an app is pinned to the Dock.
+func (s *Store) SetAppPinned(id int64, pinned bool) error {
+	_, err := s.DB.Exec(`UPDATE apps SET pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, boolToInt(pinned), id)
+	return err
+}
+
+// DeleteApp removes an app.
+func (s *Store) DeleteApp(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM apps WHERE id = ?`, id)
+	return err
+}
+
+// ListWallpapers returns filenames of uploaded wallpapers in data/wallpapers.
+func (s *Store) ListWallpapers() ([]string, error) {
+	dir := filepath.Join(s.DataDir, "wallpapers")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0)
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name()))
+		switch ext {
+		case ".jpg", ".jpeg", ".png", ".webp", ".avif":
+			out = append(out, "/media/wallpapers/"+e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
