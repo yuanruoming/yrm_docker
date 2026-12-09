@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { copyText } from '../../lib/clipboard'
 import { appendCache, cachedLines, lastKey, parseLogLine, sinceParam } from './logCache'
 
 // Live logs of one or more containers, merged by timestamp like `docker compose logs`:
@@ -180,7 +181,7 @@ function visibleText(withTime) {
 }
 
 function copyVisible() {
-  navigator.clipboard?.writeText(visibleText(false))
+  copyText(visibleText(false))
 }
 
 function downloadVisible() {

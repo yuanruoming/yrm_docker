@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import LiveChart from '../LiveChart.vue'
+import { openMenuForAnchor } from '../../lib/menu'
 import { useLiveStats, statsList, statsLoaded, hostNow, hostCpu, hostMem, HOST_WINDOW } from './liveStats'
 import {
   overview, containers, composeProjects, images, loading, defaultComposeRoot,
@@ -46,6 +47,18 @@ const health = computed(() => {
 })
 
 const healthIssues = computed(() => [...health.value.abnormal, ...health.value.stopped])
+
+// Several problems: list them in a menu so the banner keeps one fixed height.
+const viewBtn = ref(null)
+function openIssues() {
+  const items = []
+  for (const c of healthIssues.value) {
+    items.push({ label: `${c.name} — ${issueText(c)}`, icon: isAbnormal(c) ? 'alert' : 'stop', action: () => openContainer(c, 'logs') })
+  }
+  const stopped = healthIssues.value
+  items.push({ sep: true }, { label: 'Start All', icon: 'play', action: () => stopped.forEach((c) => runContainerAction(c, 'start')) })
+  openMenuForAnchor(viewBtn.value, items)
+}
 
 function issueText(c) {
   if (/\(unhealthy\)/.test(c.status || '')) return 'Unhealthy'
@@ -132,21 +145,22 @@ const diskSegments = computed(() => {
     <template v-else>
       <!-- Status banner -->
       <section class="ov-banner" :class="health.level">
-        <div class="bn-main">
-          <div class="bn-badge"><Icon :name="health.level === 'ok' ? 'check' : 'alert'" :size="22" :stroke="2.4" /></div>
-          <div class="bn-text">
-            <div class="bn-title">{{ health.title }}</div>
-            <div class="bn-detail">{{ health.detail }}</div>
+        <div class="bn-badge"><Icon :name="health.level === 'ok' ? 'check' : 'alert'" :size="20" :stroke="2.4" /></div>
+        <div class="bn-text">
+          <div class="bn-title">{{ health.title }}</div>
+          <div v-if="healthIssues.length === 1" class="bn-detail" @contextmenu="containerContextMenu($event, healthIssues[0])">
+            <b>{{ healthIssues[0].name }}</b> · {{ issueText(healthIssues[0]) }}
           </div>
+          <div v-else class="bn-detail">{{ health.detail }}</div>
         </div>
-        <div v-if="healthIssues.length" class="bn-issues">
-          <div v-for="c in healthIssues" :key="c.id" class="bn-issue" @contextmenu="containerContextMenu($event, c)">
-            <span class="dot" :class="isAbnormal(c) ? 'bad' : 'stopped'"></span>
-            <span class="bn-name">{{ c.name }}</span>
-            <span class="bn-why">{{ issueText(c) }}</span>
-            <button class="mini-btn" title="Logs" @click="openContainer(c, 'logs')"><Icon name="logs" :size="14" /></button>
-            <button class="mini-btn" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /></button>
-          </div>
+        <div class="bn-actions">
+          <template v-if="healthIssues.length === 1">
+            <button class="btn small" @click="openContainer(healthIssues[0], 'logs')"><Icon name="logs" :size="13" /><span>Logs</span></button>
+            <button class="btn small" @click="runContainerAction(healthIssues[0], 'start')"><Icon name="play" :size="11" /><span>Start</span></button>
+          </template>
+          <button v-else-if="healthIssues.length > 1" ref="viewBtn" class="btn small" @click="openIssues">
+            <span>View</span><Icon name="chevron" :size="13" />
+          </button>
         </div>
       </section>
 

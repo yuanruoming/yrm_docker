@@ -3,6 +3,7 @@ import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { copyText } from '../../lib/clipboard'
 
 // Interactive shell inside a container, embedded in a detail page.
 const props = defineProps({
@@ -58,6 +59,21 @@ async function start() {
     connected.value = false
     term?.write('\r\n\x1b[90m[session closed]\x1b[0m\r\n')
   }
+  // Ctrl+C copies when text is selected (otherwise it interrupts as usual);
+  // Ctrl+V pastes. Ctrl+Shift+C / Ctrl+Shift+V work too.
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey) || e.altKey) return true
+    const k = e.key.toLowerCase()
+    if (k === 'c' && (e.shiftKey || term.hasSelection())) {
+      if (term.hasSelection()) copyText(term.getSelection())
+      term.clearSelection()
+      e.preventDefault()
+      return false
+    }
+    if (k === 'v') return false // let the browser fire a paste event; xterm sends it to the shell
+    return true
+  })
+
   term.onData((data) => {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(data)
   })

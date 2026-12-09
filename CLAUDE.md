@@ -243,6 +243,11 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 实时用量：`docker/liveStats.js` 全局共用一条 SSE，页面订阅计数，最后一个离开 4 秒后断开；数值缓存，再进入立即显示。后端连上 400ms 后先推一次 containers，之后第 1 秒、每 2 秒。
   - 日志：`docker/logCache.js` 每容器缓存 1000 行；再次打开先显示缓存，再用 `?since=秒.纳秒` 只接新行（去重）。首次打开等历史收齐（静默 150ms，最多 1.2s）一次性显示并停在底部。
   - Refresh 改为图标按钮（转一圈，最少 0.7s）。`GET /api/docker/events`（SSE，Docker `/events` 过滤 exec / health 等噪音，500ms 合并）→ 前端 `loadData(true)` 静默刷新；只在 Docker 窗口打开时连接。`loadData` 同一时间只跑一个，期间的请求合并成一次。
+- 7.3 实测：通过。反馈：终端不支持 Ctrl+C/V；Overview 横幅随问题数变高，导致下方跳动。
+- **第 7.4 批**（🧪 代码已完成，等待实测）
+  - 终端：有选中文字时 Ctrl+C 复制，否则照常中断；Ctrl+V 粘贴；Ctrl+Shift+C/V 同样可用（`attachCustomKeyEventHandler`）。
+  - `lib/clipboard.js` 的 `copyText`：局域网 HTTP 下 `navigator.clipboard` 不可用，退回 `execCommand('copy')`。日志 Copy 也改用它。**以后复制一律用 copyText。**
+  - Overview 横幅固定 68px 一行：1 个问题直接写名字 + 原因 + Logs / Start；多个问题只写数量 + `View ▾` 菜单（逐个进日志，另有 Start All）。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
