@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -92,6 +93,16 @@ func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir
 	}
 	sort.Strings(changed)
 	if len(changed) > 0 {
+		// Drop the images the updated services used before, so updates don't pile up <none> images.
+		for _, svc := range changed {
+			old, ok := before[svc]
+			if !ok {
+				continue
+			}
+			if removed, err := s.docker.RemoveDanglingImage(ctx, old); err == nil && removed {
+				_, _ = fmt.Fprintf(fw, "removed old image of %s (%s)\n", svc, shortImageID(old))
+			}
+		}
 		_, _ = fmt.Fprintf(fw, "\n[result] updated: %s\n", strings.Join(changed, ", "))
 	} else {
 		_, _ = fmt.Fprintln(fw, "\n[result] up-to-date")
@@ -201,10 +212,13 @@ func mountedDir(path string, targets []string) bool {
 
 const selfUpdateScript = `sleep 1
 {
+  OLD_IDS=$(docker ps -aq --filter "label=com.docker.compose.project=$YRM_UPD_PROJECT" | xargs -r docker inspect -f '{{.Image}}' | sort -u)
   echo "$ docker compose pull"
   if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" pull --ignore-buildable; then
     echo "$ docker compose up -d"
     if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" up -d; then
+      # This helper still runs on the old image, so the new yrm_home removes these on start.
+      echo "$OLD_IDS" > "$YRM_UPD_LOG.old-images"
       echo "[done]"
     else
       echo "[error] docker compose up failed"
@@ -310,4 +324,33 @@ func (s *Server) handleSelfUpdateStatus(w http.ResponseWriter, _ *http.Request) 
 		"ok":       ok,
 		"log":      content,
 	})
+}
+
+func shortImageID(id string) string {
+	id = strings.TrimPrefix(id, "sha256:")
+	if len(id) > 12 {
+		id = id[:12]
+	}
+	return id
+}
+
+// cleanupAfterSelfUpdate removes the images yrm_home's project used before a self-update.
+// The helper container that ran the update was still on the old image, so it could not.
+func (s *Server) cleanupAfterSelfUpdate() {
+	// Wait first: the helper writes the list only after `up -d` (which started this
+	// process) returns, and its AutoRemove container must be gone before its image can go.
+	time.Sleep(30 * time.Second)
+	path := s.selfUpdateLogPath() + ".old-images"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(path)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, id := range strings.Fields(string(data)) {
+		if removed, err := s.docker.RemoveDanglingImage(ctx, id); err == nil && removed {
+			log.Printf("self-update: removed old image %s", shortImageID(id))
+		}
+	}
 }

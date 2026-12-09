@@ -36,6 +36,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		compose: composeMgr,
 		webFS:   webDist,
 	}
+	go s.cleanupAfterSelfUpdate()
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
@@ -90,7 +91,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/docker/networks", s.handleDockerNetworks)
 			protected.Post("/docker/networks", s.handleDockerCreateNetwork)
 			protected.Delete("/docker/networks/{id}", s.handleDockerRemoveNetwork)
-			protected.Get("/docker/stats", s.handleDockerStats)
+			protected.Get("/docker/stats/stream", s.handleDockerStatsStream)
 			protected.Get("/docker/disk-usage", s.handleDockerDiskUsage)
 			protected.Post("/docker/cleanup", s.handleDockerCleanup)
 

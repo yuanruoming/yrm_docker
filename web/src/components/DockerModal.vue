@@ -12,6 +12,7 @@ import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 import WindowShell from './WindowShell.vue'
 import BaseModal from './BaseModal.vue'
+import LiveChart from './LiveChart.vue'
 import FolderPickerModal from './FolderPickerModal.vue'
 
 const props = defineProps({
@@ -85,7 +86,7 @@ const filteredImages = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return images.value
   return images.value.filter((img) =>
-    img.repoTags.some((t) => t.toLowerCase().includes(q)) || img.shortID.toLowerCase().includes(q)
+    img.repoTags.some((t) => t.toLowerCase().includes(q)) || img.shortId.toLowerCase().includes(q)
   )
 })
 
@@ -746,8 +747,12 @@ const imagesSize = computed(() => images.value.reduce((sum, i) => sum + (i.size 
 const stats = ref([])
 const statsSort = ref('cpu')
 const statsLoaded = ref(false)
-let statsTimer = null
-let statsBusy = false
+
+// Host usage, one sample per second, last 2 minutes.
+const HOST_WINDOW = 120
+const hostCpu = ref([])
+const hostMem = ref([])
+const hostNow = ref({ cpu: 0, memUsed: 0, memTotal: 0 })
 
 const sortedStats = computed(() => {
   const list = [...stats.value]
@@ -756,30 +761,38 @@ const sortedStats = computed(() => {
   return list
 })
 
-async function loadStats() {
-  if (statsBusy) return
-  statsBusy = true
-  try {
-    const data = await apiFetch('/api/docker/stats')
-    stats.value = data.stats || []
+function pushSample(listRef, v) {
+  const next = listRef.value.length >= HOST_WINDOW ? listRef.value.slice(1) : listRef.value.slice()
+  next.push(v)
+  listRef.value = next
+}
+
+// Live usage comes as Server-Sent Events, only while the Overview is visible.
+let statsSource = null
+
+function startStats() {
+  stopStats()
+  statsSource = new EventSource('/api/docker/stats/stream')
+  statsSource.addEventListener('host', (ev) => {
+    const d = JSON.parse(ev.data)
+    hostNow.value = { cpu: d.cpu ?? hostNow.value.cpu, memUsed: d.memUsed || 0, memTotal: d.memTotal || 0 }
+    if (d.cpu !== undefined) pushSample(hostCpu, d.cpu)
+    if (d.memTotal) pushSample(hostMem, (d.memUsed / d.memTotal) * 100)
+  })
+  statsSource.addEventListener('containers', (ev) => {
+    stats.value = JSON.parse(ev.data) || []
     statsLoaded.value = true
-  } catch {
-    // Keep the last sample; the health card already shows engine errors.
-  } finally {
-    statsBusy = false
-  }
+  })
 }
 
 function stopStats() {
-  if (statsTimer) clearInterval(statsTimer)
-  statsTimer = null
+  if (statsSource) statsSource.close()
+  statsSource = null
 }
 
 watch(() => props.open && tab.value === 'overview', (active) => {
-  stopStats()
-  if (!active) return
-  loadStats()
-  statsTimer = setInterval(loadStats, 5000)
+  if (active) startStats()
+  else stopStats()
 }, { immediate: true })
 
 onUnmounted(stopStats)
@@ -824,10 +837,10 @@ const diskLoading = ref(false)
 const diskError = ref('')
 
 const DISK_KINDS = [
-  { key: 'images', label: 'Images', icon: 'images', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
-  { key: 'containers', label: 'Containers', icon: 'containers', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
-  { key: 'volumes', label: 'Volumes', icon: 'compose', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
-  { key: 'buildCache', label: 'Build Cache', icon: 'pull', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
+  { key: 'images', label: 'Images', icon: 'images', color: '#60a5fa', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
+  { key: 'containers', label: 'Containers', icon: 'containers', color: '#a78bfa', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
+  { key: 'volumes', label: 'Volumes', icon: 'compose', color: '#2dd4bf', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
+  { key: 'buildCache', label: 'Build Cache', icon: 'pull', color: '#f59e0b', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
 ]
 
 const diskTotal = computed(() => {
@@ -839,6 +852,21 @@ const diskTotal = computed(() => {
     reclaimable += disk.value[k.key]?.reclaimable || 0
   }
   return { size, reclaimable }
+})
+
+// Donut slices (percent of total; start is the cumulative offset).
+const diskSegments = computed(() => {
+  const total = diskTotal.value.size
+  if (!disk.value || !total) return []
+  let start = 0
+  const out = []
+  for (const k of DISK_KINDS) {
+    const pct = ((disk.value[k.key]?.size || 0) / total) * 100
+    if (pct <= 0) continue
+    out.push({ key: k.key, color: k.color, pct, start })
+    start += pct
+  }
+  return out
 })
 
 async function loadDiskUsage() {
@@ -1086,7 +1114,7 @@ async function removeNetwork(n) {
                 <!-- Resource usage -->
                 <section class="ov-card usage">
                   <div class="us-head">
-                    <h3 class="ov-h">Resource Usage <span class="us-live">live · 5s</span></h3>
+                    <h3 class="ov-h">Resource Usage <span class="us-live">live</span></h3>
                     <div class="seg">
                       <button :class="{ on: statsSort === 'cpu' }" @click="statsSort = 'cpu'">CPU</button>
                       <button :class="{ on: statsSort === 'mem' }" @click="statsSort = 'mem'">Memory</button>
@@ -1094,14 +1122,20 @@ async function removeNetwork(n) {
                   </div>
                   <div class="us-totals">
                     <div class="us-total">
-                      <div class="us-total-top"><span>CPU</span><b>{{ usageTotals.cpu.toFixed(1) }}%</b></div>
-                      <div class="bar"><i class="cpu" :style="{ width: usageTotals.cpuOfHost + '%' }"></i></div>
-                      <div class="us-total-sub">of {{ overview.ncpu || 0 }} cores · {{ usageTotals.cpuOfHost.toFixed(1) }}% of host</div>
+                      <div class="us-total-top">
+                        <span>Host CPU</span>
+                        <b>{{ hostNow.cpu.toFixed(1) }}%</b>
+                      </div>
+                      <div class="us-chart"><LiveChart :values="hostCpu" :capacity="HOST_WINDOW" color="#60a5fa" /></div>
+                      <div class="us-total-sub">{{ overview.ncpu || 0 }} cores · containers {{ usageTotals.cpu.toFixed(1) }}%</div>
                     </div>
                     <div class="us-total">
-                      <div class="us-total-top"><span>Memory</span><b>{{ formatMem(usageTotals.mem) }}</b></div>
-                      <div class="bar"><i class="mem" :style="{ width: usageTotals.memOfHost + '%' }"></i></div>
-                      <div class="us-total-sub">of {{ formatBytes(usageTotals.memTotal) }} · {{ usageTotals.memOfHost.toFixed(0) }}% of host</div>
+                      <div class="us-total-top">
+                        <span>Host Memory</span>
+                        <b>{{ formatMem(hostNow.memUsed) }}<small> / {{ formatBytes(hostNow.memTotal) }}</small></b>
+                      </div>
+                      <div class="us-chart"><LiveChart :values="hostMem" :capacity="HOST_WINDOW" color="#a78bfa" /></div>
+                      <div class="us-total-sub">{{ hostNow.memTotal ? Math.round((hostNow.memUsed / hostNow.memTotal) * 100) : 0 }}% used · containers {{ formatMem(usageTotals.mem) }}</div>
                     </div>
                   </div>
                   <div class="us-list">
@@ -1140,21 +1174,37 @@ async function removeNetwork(n) {
                     </div>
                     <div v-if="!disk" class="st-empty">{{ diskError || 'Calculating…' }}</div>
                     <template v-else>
-                      <div class="st-total">
-                        <b>{{ formatBytes(diskTotal.size) }}</b>
-                        <span>used by Docker<template v-if="diskTotal.reclaimable"> · {{ formatBytes(diskTotal.reclaimable) }} can be freed</template></span>
-                      </div>
-                      <div class="st-rows">
-                        <div v-for="k in DISK_KINDS" :key="k.key" class="st-row">
-                          <span class="st-icon"><Icon :name="k.icon" :size="14" /></span>
-                          <div class="st-meta">
-                            <div class="st-line">
-                              <span>{{ k.label }} <em>{{ disk[k.key].count }}</em></span>
-                              <b>{{ formatBytes(disk[k.key].size) }}</b>
-                            </div>
-                            <div class="bar thin"><i class="disk" :style="{ width: (diskTotal.size ? (disk[k.key].size / diskTotal.size) * 100 : 0) + '%' }"></i></div>
+                      <div class="st-body">
+                        <div class="st-donut">
+                          <svg viewBox="0 0 42 42" aria-hidden="true">
+                            <circle cx="21" cy="21" r="15.915" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="5" />
+                            <circle
+                              v-for="seg in diskSegments"
+                              :key="seg.key"
+                              cx="21" cy="21" r="15.915"
+                              fill="none"
+                              :stroke="seg.color"
+                              stroke-width="5"
+                              :stroke-dasharray="`${seg.pct} ${100 - seg.pct}`"
+                              :stroke-dashoffset="25 - seg.start"
+                            />
+                          </svg>
+                          <div class="st-donut-label">
+                            <b>{{ formatBytes(diskTotal.size) }}</b>
+                            <span>used</span>
                           </div>
                         </div>
+                        <div class="st-rows">
+                          <div v-for="k in DISK_KINDS" :key="k.key" class="st-row">
+                            <span class="st-swatch" :style="{ background: k.color }"></span>
+                            <span class="st-name">{{ k.label }} <em>{{ disk[k.key].count }}</em></span>
+                            <b>{{ formatBytes(disk[k.key].size) }}</b>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="st-free">
+                        <template v-if="diskTotal.reclaimable"><b>{{ formatBytes(diskTotal.reclaimable) }}</b> can be freed</template>
+                        <template v-else>Nothing to clean up</template>
                       </div>
                     </template>
                   </section>
@@ -1286,7 +1336,7 @@ async function removeNetwork(n) {
                       <span v-if="img.containers > 0" class="pill running"><i></i>In use</span>
                       <span v-else class="pill stopped">Unused</span>
                     </div>
-                    <div class="c-sub">{{ img.shortID }} · {{ formatBytes(img.size) }}</div>
+                    <div class="c-sub">{{ img.shortId }} · {{ formatBytes(img.size) }}</div>
                   </div>
                   <div class="item-actions">
                     <ActionMenu :items="imageMenu(img)" />
@@ -1568,6 +1618,8 @@ async function removeNetwork(n) {
 .us-total { padding: 10px 12px; border-radius: var(--r-md); background: var(--c-surface); border: 1px solid var(--c-border); display: flex; flex-direction: column; gap: 7px; }
 .us-total-top { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-sm); color: var(--c-text-2); }
 .us-total-top b { font-size: var(--fs-lg); color: var(--c-text); font-variant-numeric: tabular-nums; }
+.us-total-top b small { font-size: 11.5px; font-weight: 400; color: var(--c-text-3); }
+.us-chart { height: 64px; margin: 0 -2px; }
 .us-total-sub { font-size: 11px; color: var(--c-text-3); }
 .us-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .us-scroll { flex: 1; min-height: 0; overflow-y: auto; }
@@ -1588,25 +1640,28 @@ async function removeNetwork(n) {
 .us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--c-text-2); }
 .us-empty { padding: 24px 0; }
 .bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.bar.thin { height: 4px; }
 .bar i { display: block; height: 100%; border-radius: 99px; transition: width 0.4s ease; }
 .bar i.cpu { background: #60a5fa; }
 .bar i.mem { background: #a78bfa; }
-.bar i.disk { background: #2dd4bf; }
 
-.storage { display: flex; flex-direction: column; gap: 12px; }
+.storage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .st-head { display: flex; align-items: center; justify-content: space-between; }
 .st-empty { font-size: var(--fs-sm); color: var(--c-text-3); padding: 12px 0; }
-.st-total { display: flex; flex-direction: column; gap: 2px; }
-.st-total b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.st-total span { font-size: 12px; color: var(--c-text-3); }
-.st-rows { display: flex; flex-direction: column; gap: 10px; }
-.st-row { display: flex; align-items: center; gap: 10px; }
-.st-icon { width: 26px; height: 26px; flex: none; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; background: rgba(45, 212, 191, 0.14); color: #5eead4; }
-.st-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.st-line { display: flex; justify-content: space-between; font-size: var(--fs-sm); }
-.st-line em { font-style: normal; color: var(--c-text-3); margin-left: 4px; font-size: 11px; }
-.st-line b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.st-body { flex: 1; display: flex; align-items: center; gap: 20px; min-height: 0; }
+.st-donut { position: relative; width: 116px; height: 116px; flex: none; }
+.st-donut svg { width: 100%; height: 100%; transform: rotate(0deg); }
+.st-donut circle { transition: stroke-dasharray 0.4s ease; }
+.st-donut-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.st-donut-label b { font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-donut-label span { font-size: 11px; color: var(--c-text-3); }
+.st-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.st-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.st-swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.st-name { flex: 1; min-width: 0; white-space: nowrap; }
+.st-name em { font-style: normal; color: var(--c-text-3); margin-left: 4px; font-size: 11px; }
+.st-row b { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-free { font-size: 12px; color: var(--c-text-3); border-top: 1px solid var(--c-border); padding-top: 10px; }
+.st-free b { color: var(--c-text); font-weight: 600; }
 
 .engine { display: flex; flex-direction: column; gap: 12px; }
 .eng-list { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }

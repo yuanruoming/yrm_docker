@@ -112,10 +112,11 @@ func (c *Client) GetDiskUsage(ctx context.Context) (DiskUsage, error) {
 }
 
 // Prune removes unused objects of one kind and returns the bytes freed.
-//   containers: stopped containers
-//   images:     images not used by any container (not only dangling ones)
-//   buildcache: unused build cache
-//   volumes:    volumes not used by any container (named ones too)
+//
+//	containers: stopped containers
+//	images:     images not used by any container (not only dangling ones)
+//	buildcache: unused build cache
+//	volumes:    volumes not used by any container (named ones too)
 func (c *Client) Prune(ctx context.Context, kind string) (int64, error) {
 	var path string
 	switch kind {
@@ -137,4 +138,23 @@ func (c *Client) Prune(ctx context.Context, kind string) (int64, error) {
 		return 0, err
 	}
 	return res.SpaceReclaimed, nil
+}
+
+// RemoveDanglingImage deletes an image only if it has no tags and no container uses it
+// (no force). Used to clean the previous image after an update. Returns true if removed.
+func (c *Client) RemoveDanglingImage(ctx context.Context, id string) (bool, error) {
+	var img struct {
+		RepoTags []string `json:"RepoTags"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/images/"+url.PathEscape(id)+"/json", nil, &img); err != nil {
+		return false, err
+	}
+	if len(img.RepoTags) > 0 {
+		return false, nil
+	}
+	// Without force Docker refuses to delete an image a container still uses.
+	if err := c.doJSON(ctx, http.MethodDelete, "/images/"+url.PathEscape(id), nil, nil); err != nil {
+		return false, err
+	}
+	return true, nil
 }

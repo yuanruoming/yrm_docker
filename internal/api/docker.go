@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -192,6 +193,16 @@ func (s *Server) handleDockerImages(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
+	}
+	// /images/json reports Containers as -1 unless asked to compute it; count from containers instead.
+	if containers, err := s.docker.ListContainers(ctx); err == nil {
+		used := map[string]int64{}
+		for _, c := range containers {
+			used[c.ImageID]++
+		}
+		for i := range images {
+			images[i].Containers = used[images[i].ID]
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"images": images})
 }
@@ -452,15 +463,27 @@ func (s *Server) handleDockerRemoveNetwork(w http.ResponseWriter, r *http.Reques
 }
 
 // handleDockerStats samples CPU/memory of all running containers in parallel.
-func (s *Server) handleDockerStats(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	containers, err := s.docker.ListContainers(ctx)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+// handleDockerStatsStream pushes live usage as Server-Sent Events while the Overview is open:
+//
+//	event "host"       every second: whole-host CPU % and memory
+//	event "containers" every 2 seconds: per running container CPU % and memory
+//
+// Container numbers come from Docker's own streaming stats (one stream per container),
+// which is far cheaper than asking for a fresh one-shot sample each time.
+func (s *Server) handleDockerStatsStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no") // keep nginx / NPM from buffering
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	ctx, cancelAll := context.WithCancel(r.Context())
+	defer cancelAll()
 
 	type statEntry struct {
 		ID      string `json:"id"`
@@ -468,33 +491,100 @@ func (s *Server) handleDockerStats(w http.ResponseWriter, r *http.Request) {
 		Project string `json:"project"`
 		docker.ContainerStats
 	}
-	var (
-		mu  sync.Mutex
-		wg  sync.WaitGroup
-		out = []statEntry{}
-		sem = make(chan struct{}, 8)
-	)
-	for _, c := range containers {
-		if c.State != "running" {
-			continue
+	var mu sync.Mutex
+	latest := map[string]statEntry{}
+	streams := map[string]context.CancelFunc{}
+
+	syncContainers := func() {
+		lctx, lcancel := context.WithTimeout(ctx, 5*time.Second)
+		list, err := s.docker.ListContainers(lctx)
+		lcancel()
+		if err != nil {
+			return
 		}
-		wg.Add(1)
-		go func(c docker.ContainerSummary) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			cctx, ccancel := context.WithTimeout(ctx, 6*time.Second)
-			defer ccancel()
-			st, err := s.docker.GetContainerStats(cctx, c.ID)
-			if err != nil {
-				return // skip containers that stopped or timed out
+		running := map[string]bool{}
+		for _, c := range list {
+			if c.State != "running" {
+				continue
 			}
-			mu.Lock()
-			out = append(out, statEntry{ID: c.ID, Name: c.Name, Project: c.ComposeProject, ContainerStats: st})
-			mu.Unlock()
-		}(c)
+			running[c.ID] = true
+			if _, ok := streams[c.ID]; ok {
+				continue
+			}
+			cctx, ccancel := context.WithCancel(ctx)
+			streams[c.ID] = ccancel
+			c := c
+			go func() {
+				_ = s.docker.StreamContainerStats(cctx, c.ID, func(st docker.ContainerStats) {
+					mu.Lock()
+					latest[c.ID] = statEntry{ID: c.ID, Name: c.Name, Project: c.ComposeProject, ContainerStats: st}
+					mu.Unlock()
+				})
+			}()
+		}
+		for id, cancel := range streams {
+			if !running[id] {
+				cancel()
+				delete(streams, id)
+				mu.Lock()
+				delete(latest, id)
+				mu.Unlock()
+			}
+		}
 	}
-	wg.Wait()
-	sort.Slice(out, func(i, j int) bool { return out[i].CPUPercent > out[j].CPUPercent })
-	writeJSON(w, http.StatusOK, map[string]any{"stats": out})
+
+	send := func(event string, v any) bool {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+	syncContainers()
+	prevBusy, prevTotal, _ := docker.HostCPUTimes()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for n := 1; ; n++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		host := map[string]any{}
+		if busy, total, err := docker.HostCPUTimes(); err == nil {
+			if total > prevTotal {
+				host["cpu"] = float64(busy-prevBusy) / float64(total-prevTotal) * 100
+			}
+			prevBusy, prevTotal = busy, total
+		}
+		if used, total, err := docker.HostMemory(); err == nil {
+			host["memUsed"] = used
+			host["memTotal"] = total
+		}
+		if !send("host", host) {
+			return
+		}
+
+		if n%2 == 0 {
+			mu.Lock()
+			out := make([]statEntry, 0, len(latest))
+			for _, e := range latest {
+				out = append(out, e)
+			}
+			mu.Unlock()
+			sort.Slice(out, func(i, j int) bool { return out[i].CPUPercent > out[j].CPUPercent })
+			if !send("containers", out) {
+				return
+			}
+		}
+		if n%5 == 0 {
+			syncContainers()
+		}
+	}
 }

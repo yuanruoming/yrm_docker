@@ -204,6 +204,15 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - 以后再考虑：应用分组（用已有的 categories 表）+ Launchpad 按分组显示、打字搜索、拖动排序（链接多了再做）；Dock 图标显示对应容器的运行状态（`docker_container` 字段）、镜像更新检查、Volumes 页、容器详情。
 - Logo / favicon：YRM 是用户的个人标志（yuanruoming，虚构人名，有对应的 .com）。设计要围绕 YRM，不急。
 
+- 第 6 批实测：清理通过，Docker 整体没有违和感。反馈 → 第 6.1 批。
+- **第 6.1 批**（🧪 代码已完成，等待实测）
+  - 修：镜像 In use（`/images/json` 的 Containers 是 -1，改由容器的 ImageID 统计）；前端 `shortID` → `shortId`。
+  - 更新后删旧镜像：Compose Update 对有变化的服务删除旧镜像（`RemoveDanglingImage`：无 tag 才删、不 force）。自更新：辅助脚本把旧镜像 ID 写入 `DATA_DIR/self-update.log.old-images`，新版启动 30s 后读取并删除（辅助容器自身还在用旧镜像，所以不能由它删）。
+  - 实时用量改 SSE：`GET /api/docker/stats/stream`（host 事件每秒：/proc/stat、/proc/meminfo 的整机 CPU / 内存；containers 事件每 2 秒：每个运行中容器一条 Docker 流式 stats）。旧的 `/api/docker/stats` 已删除。前端只在 Overview 可见时连接。
+  - Overview：Host CPU / Host Memory 两张 2 分钟折线图（`LiveChart.vue`）；右栏 Storage 卡撑满（环形图 + 图例 + 可释放空间），与左栏底边对齐。
+- **第 7 批（已定）**：Compose / Container 详情页（窗口内跳转，顶部 `Compose › name` 面包屑，Esc 返回）。点卡片进入，去掉展开；卡片保留主按钮、端口链接、•••（快捷操作，Logs/Terminal 改为跳到详情页对应标签）。Compose 标签：Overview / Logs（合并日志，每行 `服务名 |` 前缀、按服务着色、顶部服务筛选）/ YAML / Terminal（先选服务）。Container 标签：Logs / Terminal / Info。删除底部抽屉。
+- **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
+
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
 
 **3. External Compose 可控**
