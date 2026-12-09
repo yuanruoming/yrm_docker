@@ -157,7 +157,14 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - 右键：`App.vue` 全局 `contextmenu` 监听。input/textarea/select/pre/code/链接/xterm 保留原生菜单，其余位置屏蔽原生菜单。桌面空白处（壁纸 / Dock 底板）弹出桌面菜单；App 图标（Dock、Launchpad）弹出 Open / Open in New Tab / Edit / Pin·Unpin / Delete；Docker 的 Compose 卡片、容器、镜像、Overview 停止列表的右键菜单 = 主操作 + ••• 里的项目。需要登录的操作走 `requireAuth` / `openProtected({ name: 'settings', action, tab })`。
 - SettingsModal 通过 defineExpose 暴露 `openTab / openAddApp / openEditApp`。
 
-### ⏳ 第 3 批剩余（第 6、8 项）—— 3C
+3B.1 实测：Toast、右键菜单通过。
+
+### 🧪 3C：Overview + Network —— 代码已完成，等待用户实测
+- 后端：`GET /api/docker/stats`（运行中的容器并发 8 个，每个 `stats?stream=false` 超时 6s，CPU% 计算方式同 `docker stats`，内存扣除 inactive_file）；`POST /api/docker/networks`（bridge，可选 subnet/gateway/internal）；`DELETE /api/docker/networks/{id}`（拒绝 bridge/host/none 和使用中的网络）。`ContainerSummary.networks` 来自 `/containers/json` 的 NetworkSettings，`/api/docker/networks` 用它反推每个网络挂载的容器和 IP；ports 改为结构化字段（hostPort/containerPort/protocol/project）。
+- Overview：Health 卡（绿 / 橙：有正常停止的容器 / 红：退出码非 0、dead、restarting、unhealthy；列出问题容器，附 Logs、Start 按钮）+ Engine 卡 + Resource Usage（只在 Overview 页打开时每 5s 刷新，可按 CPU / Memory 排序）。
+- Network：`Networks | Ports` 分段切换；网络卡片可展开查看容器和 IP，••• 和右键里有 Delete；顶栏 `+ New Network`；Ports 按主机端口排序，端口可点击打开。
+
+### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
 
 **3. External Compose 可控**
 - 原因：容器只挂载了 `/docker`，在 `/home/...`、`/tmp/...` 等目录启动的 Compose，YAML 文件在容器里看不到，CLI 无法操作。

@@ -3,9 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -244,26 +249,202 @@ func (s *Server) handleDockerNetworks(w http.ResponseWriter, r *http.Request) {
 	}
 	containers, _ := s.docker.ListContainers(ctx)
 
-	type portEntry struct {
-		Mapping   string `json:"mapping"`
-		Container string `json:"container"`
-		State     string `json:"state"`
+	// /networks does not report attachments; derive them from each container.
+	byID := make(map[string]int, len(networks))
+	byName := make(map[string]int, len(networks))
+	for i, n := range networks {
+		byID[n.ID] = i
+		byName[n.Name] = i
 	}
-	var ports []portEntry
+
+	type portEntry struct {
+		HostPort      int    `json:"hostPort"`
+		ContainerPort int    `json:"containerPort"`
+		Protocol      string `json:"protocol"`
+		Mapping       string `json:"mapping"`
+		Container     string `json:"container"`
+		Project       string `json:"project"`
+		State         string `json:"state"`
+	}
+	ports := []portEntry{}
 	for _, c := range containers {
-		for _, p := range c.Ports {
-			if strings.Contains(p, "→") {
-				ports = append(ports, portEntry{
-					Mapping:   p,
-					Container: c.Name,
-					State:     c.State,
-				})
+		for _, cn := range c.Networks {
+			idx, ok := byID[cn.NetworkID]
+			if !ok {
+				idx, ok = byName[cn.Name]
 			}
+			if !ok {
+				continue
+			}
+			networks[idx].Containers = append(networks[idx].Containers, docker.NetContainer{
+				ID: c.ID, Name: c.Name, IP: cn.IP, State: c.State,
+			})
+		}
+		for _, p := range c.Ports {
+			// "8080→80/tcp"
+			hostPart, rest, ok := strings.Cut(p, "→")
+			if !ok {
+				continue
+			}
+			ctrPart, proto, _ := strings.Cut(rest, "/")
+			hp, _ := strconv.Atoi(hostPart)
+			cp, _ := strconv.Atoi(ctrPart)
+			ports = append(ports, portEntry{
+				HostPort: hp, ContainerPort: cp, Protocol: proto, Mapping: p,
+				Container: c.Name, Project: c.ComposeProject, State: c.State,
+			})
 		}
 	}
+	for i := range networks {
+		sort.Slice(networks[i].Containers, func(a, b int) bool {
+			return networks[i].Containers[a].Name < networks[i].Containers[b].Name
+		})
+	}
+	sort.Slice(ports, func(i, j int) bool {
+		if ports[i].HostPort != ports[j].HostPort {
+			return ports[i].HostPort < ports[j].HostPort
+		}
+		return ports[i].Protocol < ports[j].Protocol
+	})
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"networks": networks,
 		"ports":    ports,
 	})
+}
+
+var networkNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
+
+func (s *Server) handleDockerCreateNetwork(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name     string `json:"name"`
+		Driver   string `json:"driver"`
+		Subnet   string `json:"subnet"`
+		Gateway  string `json:"gateway"`
+		Internal bool   `json:"internal"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if !networkNameRe.MatchString(name) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid network name (letters, digits, _ . - only)"})
+		return
+	}
+	driver := strings.TrimSpace(body.Driver)
+	if driver != "" && driver != "bridge" && driver != "macvlan" && driver != "ipvlan" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported driver"})
+		return
+	}
+	subnet := strings.TrimSpace(body.Subnet)
+	gateway := strings.TrimSpace(body.Gateway)
+	if subnet != "" {
+		if _, _, err := net.ParseCIDR(subnet); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid subnet, use CIDR like 172.30.0.0/16"})
+			return
+		}
+	}
+	if gateway != "" && (subnet == "" || net.ParseIP(gateway) == nil) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "gateway needs a valid IP and a subnet"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := s.docker.CreateNetwork(ctx, name, driver, subnet, gateway, body.Internal); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDockerRemoveNetwork(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	networks, err := s.docker.ListNetworks(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	var target *docker.NetworkSummary
+	for i := range networks {
+		if networks[i].ID == id || networks[i].Name == id {
+			target = &networks[i]
+			break
+		}
+	}
+	if target == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "network not found"})
+		return
+	}
+	if target.System {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "built-in networks cannot be deleted"})
+		return
+	}
+	if containers, err := s.docker.ListContainers(ctx); err == nil {
+		for _, c := range containers {
+			for _, cn := range c.Networks {
+				if cn.NetworkID == target.ID || cn.Name == target.Name {
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "network is in use by " + c.Name})
+					return
+				}
+			}
+		}
+	}
+	if err := s.docker.RemoveNetwork(ctx, target.ID); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleDockerStats samples CPU/memory of all running containers in parallel.
+func (s *Server) handleDockerStats(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	containers, err := s.docker.ListContainers(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+
+	type statEntry struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Project string `json:"project"`
+		docker.ContainerStats
+	}
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out = []statEntry{}
+		sem = make(chan struct{}, 8)
+	)
+	for _, c := range containers {
+		if c.State != "running" {
+			continue
+		}
+		wg.Add(1)
+		go func(c docker.ContainerSummary) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			cctx, ccancel := context.WithTimeout(ctx, 6*time.Second)
+			defer ccancel()
+			st, err := s.docker.GetContainerStats(cctx, c.ID)
+			if err != nil {
+				return // skip containers that stopped or timed out
+			}
+			mu.Lock()
+			out = append(out, statEntry{ID: c.ID, Name: c.Name, Project: c.ComposeProject, ContainerStats: st})
+			mu.Unlock()
+		}(c)
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].CPUPercent > out[j].CPUPercent })
+	writeJSON(w, http.StatusOK, map[string]any{"stats": out})
 }

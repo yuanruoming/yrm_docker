@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
@@ -24,7 +24,6 @@ const loading = ref(false)
 
 // Overview & Containers
 const overview = ref({ available: false })
-const stoppedList = ref([])
 const containers = ref([])
 const query = ref('')
 
@@ -106,7 +105,6 @@ async function loadData() {
       apiFetch('/api/docker/compose/settings'),
     ])
     overview.value = ov.overview || { available: false }
-    stoppedList.value = ov.stopped || []
     composeProjects.value = comp.projects || []
     defaultComposeRoot.value = cfg.defaultRoot || comp.defaultRoot || '/docker'
     dockerHostInput.value = cfg.dockerHost || 'unix:///var/run/docker.sock'
@@ -684,6 +682,200 @@ watch(() => props.open, (val) => {
     loadData()
   }
 })
+
+// ---- Overview: health, engine info, live resource usage ----
+function exitCode(c) {
+  const m = /Exited \((-?\d+)\)/.exec(c.status || '')
+  return m ? Number(m[1]) : null
+}
+
+function isAbnormal(c) {
+  if (c.state === 'dead' || c.state === 'restarting') return true
+  if (/\(unhealthy\)/.test(c.status || '')) return true
+  return c.state === 'exited' && (exitCode(c) ?? 0) !== 0
+}
+
+const health = computed(() => {
+  const list = containers.value
+  const abnormal = list.filter(isAbnormal)
+  const stopped = list.filter((c) => c.state !== 'running' && !isAbnormal(c))
+  const running = list.filter((c) => c.state === 'running').length
+  let level = 'ok'
+  let title = 'Healthy'
+  let detail = list.length ? 'All containers are running.' : 'No containers yet.'
+  if (abnormal.length) {
+    level = 'bad'
+    title = 'Needs attention'
+    detail = `${abnormal.length} container${abnormal.length > 1 ? 's' : ''} crashed or unhealthy.`
+  } else if (stopped.length) {
+    level = 'warn'
+    title = 'Mostly healthy'
+    detail = `${stopped.length} container${stopped.length > 1 ? 's are' : ' is'} stopped.`
+  }
+  return { level, title, detail, abnormal, stopped, running, total: list.length }
+})
+
+const healthIssues = computed(() => [...health.value.abnormal, ...health.value.stopped])
+
+function issueText(c) {
+  if (/\(unhealthy\)/.test(c.status || '')) return 'Unhealthy'
+  if (c.state === 'restarting') return 'Restarting repeatedly'
+  if (c.state === 'dead') return 'Dead'
+  const code = exitCode(c)
+  if (code !== null && code !== 0) return `Crashed (exit code ${code})`
+  if (c.state === 'created') return 'Created, never started'
+  return 'Stopped'
+}
+
+const projectSummary = computed(() => {
+  const list = composeProjects.value
+  return { total: list.length, running: list.filter((p) => (p.running || 0) > 0).length }
+})
+
+const imagesSize = computed(() => images.value.reduce((sum, i) => sum + (i.size || 0), 0))
+
+const stats = ref([])
+const statsSort = ref('cpu')
+const statsLoaded = ref(false)
+let statsTimer = null
+let statsBusy = false
+
+const sortedStats = computed(() => {
+  const list = [...stats.value]
+  if (statsSort.value === 'mem') list.sort((a, b) => b.memUsage - a.memUsage)
+  else list.sort((a, b) => b.cpuPercent - a.cpuPercent)
+  return list
+})
+
+async function loadStats() {
+  if (statsBusy) return
+  statsBusy = true
+  try {
+    const data = await apiFetch('/api/docker/stats')
+    stats.value = data.stats || []
+    statsLoaded.value = true
+  } catch {
+    // Keep the last sample; the health card already shows engine errors.
+  } finally {
+    statsBusy = false
+  }
+}
+
+function stopStats() {
+  if (statsTimer) clearInterval(statsTimer)
+  statsTimer = null
+}
+
+watch(() => props.open && tab.value === 'overview', (active) => {
+  stopStats()
+  if (!active) return
+  loadStats()
+  statsTimer = setInterval(loadStats, 5000)
+}, { immediate: true })
+
+onUnmounted(stopStats)
+
+function cpuBar(st) {
+  const cores = overview.value.ncpu || 1
+  return Math.min(100, st.cpuPercent / cores)
+}
+
+function memBar(st) {
+  const limit = st.memLimit || overview.value.memTotalBytes || 0
+  return limit ? Math.min(100, (st.memUsage / limit) * 100) : 0
+}
+
+function formatMem(bytes) {
+  if (!bytes) return '0 MB'
+  const mb = bytes / (1024 * 1024)
+  return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB'
+}
+
+// ---- Network: networks list + ports ----
+const netSub = ref('networks')
+const netExpanded = ref({})
+const showNewNetwork = ref(false)
+const creatingNetwork = ref(false)
+const netForm = reactive({ name: '', subnet: '', gateway: '', internal: false })
+
+const filteredNetworks = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return networks.value
+  return networks.value.filter((n) =>
+    n.name.toLowerCase().includes(q) ||
+    (n.subnet || '').includes(q) ||
+    n.containers.some((c) => c.name.toLowerCase().includes(q))
+  )
+})
+
+const filteredPorts = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return occupiedPorts.value
+  return occupiedPorts.value.filter((p) =>
+    String(p.hostPort).includes(q) || p.container.toLowerCase().includes(q) || (p.project || '').toLowerCase().includes(q)
+  )
+})
+
+function toggleNet(n) {
+  netExpanded.value = { ...netExpanded.value, [n.id]: !netExpanded.value[n.id] }
+}
+
+function portHref(p) {
+  return p.protocol === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${p.hostPort}` : ''
+}
+
+function networkMenu(n) {
+  const inUse = n.containers.length > 0
+  return [
+    {
+      label: 'Delete',
+      icon: 'trash',
+      danger: true,
+      disabled: n.system || inUse,
+      hint: n.system ? 'Built-in networks cannot be deleted.' : 'Network is in use. Remove its containers first.',
+      action: () => removeNetwork(n),
+    },
+  ]
+}
+
+function openNewNetwork() {
+  Object.assign(netForm, { name: '', subnet: '', gateway: '', internal: false })
+  showNewNetwork.value = true
+}
+
+async function createNetwork() {
+  if (creatingNetwork.value) return
+  creatingNetwork.value = true
+  try {
+    await apiFetch('/api/docker/networks', {
+      method: 'POST',
+      body: JSON.stringify({ ...netForm, name: netForm.name.trim(), driver: 'bridge' }),
+    })
+    showNewNetwork.value = false
+    toast.success(`Network ${netForm.name.trim()} created`)
+    await loadData()
+  } catch (e) {
+    toast.error(e.message || 'Failed to create network')
+  } finally {
+    creatingNetwork.value = false
+  }
+}
+
+async function removeNetwork(n) {
+  if (!(await confirmDialog({
+    title: 'Delete network?',
+    message: `"${n.name}" will be removed.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch(`/api/docker/networks/${encodeURIComponent(n.id)}`, { method: 'DELETE' })
+    toast.success(`Network ${n.name} deleted`)
+    await loadData()
+  } catch (e) {
+    toast.error(e.message || 'Failed to delete network')
+  }
+}
 </script>
 
 <template>
@@ -717,7 +909,7 @@ watch(() => props.open, (val) => {
           <div class="dw-right">
 
             <input
-              v-if="tab === 'compose' || tab === 'containers' || tab === 'images'"
+              v-if="tab === 'compose' || tab === 'containers' || tab === 'images' || tab === 'network'"
               v-model="query"
               class="head-search"
               placeholder="Search..."
@@ -725,6 +917,10 @@ watch(() => props.open, (val) => {
 
             <button v-if="tab !== 'settings'" class="btn small" :disabled="loading" @click="loadData">
               {{ loading ? 'Loading...' : 'Refresh' }}
+            </button>
+
+            <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork">
+              + New Network
             </button>
 
             <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose">
@@ -775,50 +971,97 @@ watch(() => props.open, (val) => {
               <button class="btn small" @click="switchTab('settings')">Configure Source in Settings</button>
             </div>
             <template v-else>
-              <div class="stats-grid">
-                <div class="stat-card">
-                  <div class="stat-label">Running</div>
-                  <div class="stat-val green">{{ overview.running || 0 }}</div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-label">Stopped</div>
-                  <div class="stat-val" :class="{ red: (overview.stopped || 0) > 0 }">{{ overview.stopped || 0 }}</div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-label">Containers</div>
-                  <div class="stat-val">{{ overview.containersTotal || 0 }}</div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-label">Images</div>
-                  <div class="stat-val">{{ overview.images || 0 }}</div>
-                </div>
-              </div>
-
-              <div class="engine-bar">
-                <span>Docker {{ overview.serverVersion }}</span>
-                <span>{{ overview.operatingSystem }} ({{ overview.architecture }})</span>
-                <span>{{ overview.ncpu }} CPU · {{ formatBytes(overview.memTotalBytes) }} RAM</span>
-              </div>
-
-              <div class="panel list-panel">
-                <h3 class="panel-title">Stopped Containers ({{ stoppedList.length }})</h3>
-                <div v-if="stoppedList.length" class="c-list">
-                  <div v-for="c in stoppedList" :key="c.id" class="c-row" @contextmenu="containerContextMenu($event, c)">
-                    <span class="state-dot" :class="c.state"></span>
-                    <div class="c-meta">
-                      <div class="c-title">
-                        <span>{{ c.name }}</span>
-                        <span v-if="c.composeProject" class="badge compose">Compose: {{ c.composeProject }}</span>
-                        <span v-else class="badge">Standalone</span>
-                      </div>
-                      <div class="c-sub">{{ c.status }} · {{ c.image }}</div>
+              <div class="ov-top">
+                <!-- Health -->
+                <section class="ov-card health" :class="health.level">
+                  <div class="hl-head">
+                    <div class="hl-badge">
+                      <Icon :name="health.level === 'ok' ? 'check' : 'alert'" :size="30" :stroke="2.4" />
                     </div>
-                    <button class="btn small act" @click="runContainerAction(c, 'start')">Start</button>
-                    <button class="btn small act" @click="openLogs(c)">Logs</button>
+                    <div>
+                      <div class="hl-title">{{ health.title }}</div>
+                      <div class="hl-detail">{{ health.detail }}</div>
+                    </div>
+                  </div>
+                  <div class="hl-stats">
+                    <button class="hl-stat" @click="switchTab('compose')">
+                      <span class="hl-num">{{ projectSummary.running }}<small>/{{ projectSummary.total }}</small></span>
+                      <span class="hl-lbl">Projects running</span>
+                    </button>
+                    <button class="hl-stat" @click="switchTab('containers')">
+                      <span class="hl-num">{{ health.running }}<small>/{{ health.total }}</small></span>
+                      <span class="hl-lbl">Containers running</span>
+                    </button>
+                    <button class="hl-stat" @click="switchTab('images')">
+                      <span class="hl-num">{{ images.length }}</span>
+                      <span class="hl-lbl">Images · {{ formatBytes(imagesSize) }}</span>
+                    </button>
+                  </div>
+                  <div v-if="healthIssues.length" class="hl-issues">
+                    <div
+                      v-for="c in healthIssues"
+                      :key="c.id"
+                      class="hl-issue"
+                      @contextmenu="containerContextMenu($event, c)"
+                    >
+                      <span class="dot" :class="isAbnormal(c) ? 'bad' : 'stopped'"></span>
+                      <div class="c-meta">
+                        <div class="sub-name">{{ c.name }}</div>
+                        <div class="c-sub">{{ issueText(c) }}</div>
+                      </div>
+                      <button class="mini-btn" title="Logs" @click="openLogs(c)"><Icon name="logs" :size="14" /></button>
+                      <button class="mini-btn" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /></button>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Engine -->
+                <section class="ov-card engine">
+                  <h3 class="ov-h">Engine</h3>
+                  <dl class="eng-list">
+                    <div><dt>Docker</dt><dd>{{ overview.serverVersion || '—' }}</dd></div>
+                    <div><dt>System</dt><dd>{{ overview.operatingSystem || '—' }}</dd></div>
+                    <div><dt>Architecture</dt><dd>{{ overview.architecture || '—' }}</dd></div>
+                    <div><dt>CPU</dt><dd>{{ overview.ncpu || 0 }} cores</dd></div>
+                    <div><dt>Memory</dt><dd>{{ formatBytes(overview.memTotalBytes) }}</dd></div>
+                    <div><dt>Compose root</dt><dd><code>{{ defaultComposeRoot }}</code></dd></div>
+                  </dl>
+                </section>
+              </div>
+
+              <!-- Resource usage -->
+              <section class="ov-card usage">
+                <div class="us-head">
+                  <h3 class="ov-h">Resource Usage <span class="us-live">live · 5s</span></h3>
+                  <div class="seg">
+                    <button :class="{ on: statsSort === 'cpu' }" @click="statsSort = 'cpu'">CPU</button>
+                    <button :class="{ on: statsSort === 'mem' }" @click="statsSort = 'mem'">Memory</button>
                   </div>
                 </div>
-                <div v-else class="empty-ok">All containers are running.</div>
-              </div>
+                <div class="us-list">
+                  <div class="us-row us-cols">
+                    <span>Container</span><span>CPU</span><span>Memory</span>
+                  </div>
+                  <div v-for="st in sortedStats" :key="st.id" class="us-row">
+                    <div class="us-name">
+                      <span class="dot running"></span>
+                      <span class="c-name">{{ st.name }}</span>
+                      <span v-if="st.project" class="us-proj">{{ st.project }}</span>
+                    </div>
+                    <div class="us-metric">
+                      <div class="bar"><i class="cpu" :style="{ width: cpuBar(st) + '%' }"></i></div>
+                      <span>{{ st.cpuPercent.toFixed(1) }}%</span>
+                    </div>
+                    <div class="us-metric">
+                      <div class="bar"><i class="mem" :style="{ width: memBar(st) + '%' }"></i></div>
+                      <span>{{ formatMem(st.memUsage) }}</span>
+                    </div>
+                  </div>
+                  <div v-if="!sortedStats.length" class="empty-ok us-empty">
+                    {{ statsLoaded ? 'No running containers.' : 'Collecting usage…' }}
+                  </div>
+                </div>
+              </section>
             </template>
           </div>
 
@@ -942,37 +1185,72 @@ watch(() => props.open, (val) => {
           </div>
 
           <!-- NETWORK -->
-          <div v-else-if="tab === 'network'" class="net-page">
-            <div class="panel list-panel">
-              <h3 class="panel-title">Occupied Ports ({{ occupiedPorts.length }})</h3>
-              <div class="c-list">
-                <div v-for="(p, idx) in occupiedPorts" :key="idx" class="c-row">
-                  <span class="state-dot" :class="p.state"></span>
-                  <div class="c-meta">
-                    <div class="c-title"><code>{{ p.mapping }}</code></div>
-                    <div class="c-sub">{{ p.container }}</div>
-                  </div>
-                </div>
-                <div v-if="!occupiedPorts.length" class="empty-ok">No published ports.</div>
-              </div>
+          <div v-else-if="tab === 'network'" class="ct-page">
+            <div class="seg net-seg">
+              <button :class="{ on: netSub === 'networks' }" @click="netSub = 'networks'">Networks ({{ networks.length }})</button>
+              <button :class="{ on: netSub === 'ports' }" @click="netSub = 'ports'">Ports ({{ occupiedPorts.length }})</button>
             </div>
 
-            <div class="panel list-panel">
-              <h3 class="panel-title">Docker Networks ({{ networks.length }})</h3>
-              <div class="c-list">
-                <div v-for="n in networks" :key="n.id" class="c-row">
+            <div v-if="netSub === 'networks'" class="card-list">
+              <div
+                v-for="n in filteredNetworks"
+                :key="n.id"
+                class="item-card"
+                :class="{ open: netExpanded[n.id] }"
+              >
+                <div class="item-main" @click="toggleNet(n)" @contextmenu="openContextMenu($event, networkMenu(n))">
+                  <Icon name="chevron" :size="15" class="chev" />
+                  <div class="item-icon"><Icon name="network" :size="17" /></div>
                   <div class="c-meta">
                     <div class="c-title">
-                      <span>{{ n.name }}</span>
-                      <span class="badge">{{ n.driver }}</span>
+                      <span class="c-name">{{ n.name }}</span>
+                      <span class="pill stopped">{{ n.driver }}</span>
+                      <span v-if="n.system" class="badge">Built-in</span>
+                      <span v-if="n.internal" class="badge">Internal</span>
+                      <span v-if="n.project" class="badge compose">{{ n.project }}</span>
                     </div>
                     <div class="c-sub">
-                      {{ n.containers?.length ? n.containers.join(', ') : 'No attached containers' }}
+                      <template v-if="n.subnet">{{ n.subnet }}<template v-if="n.gateway"> · gateway {{ n.gateway }}</template></template>
+                      <template v-else>No subnet</template>
+                    </div>
+                  </div>
+                  <span class="net-count" :class="{ zero: !n.containers.length }">
+                    {{ n.containers.length }} container{{ n.containers.length === 1 ? '' : 's' }}
+                  </span>
+                  <div class="item-actions" @click.stop>
+                    <ActionMenu :items="networkMenu(n)" />
+                  </div>
+                </div>
+                <div v-if="netExpanded[n.id]" class="item-detail">
+                  <div v-for="c in n.containers" :key="c.id" class="sub-row">
+                    <span class="dot" :class="c.state === 'running' ? 'running' : ''"></span>
+                    <div class="c-meta"><div class="sub-name">{{ c.name }}</div></div>
+                    <code v-if="c.ip" class="net-ip">{{ c.ip }}</code>
+                  </div>
+                  <div v-if="!n.containers.length" class="sub-empty">No containers attached.</div>
+                </div>
+              </div>
+              <div v-if="!filteredNetworks.length" class="empty-ok">No networks found.</div>
+            </div>
+
+            <div v-else class="card-list">
+              <div v-for="(p, idx) in filteredPorts" :key="idx" class="item-card">
+                <div class="item-main static port-row">
+                  <a v-if="portHref(p)" class="port-big" :href="portHref(p)" target="_blank" rel="noopener">
+                    {{ p.hostPort }}<Icon name="link" :size="11" />
+                  </a>
+                  <span v-else class="port-big muted">{{ p.hostPort }}</span>
+                  <span class="port-arrow">→ {{ p.containerPort }}/{{ p.protocol }}</span>
+                  <div class="c-meta">
+                    <div class="c-title">
+                      <span class="dot" :class="p.state === 'running' ? 'running' : ''"></span>
+                      <span class="c-name">{{ p.container }}</span>
+                      <span v-if="p.project" class="badge compose">{{ p.project }}</span>
                     </div>
                   </div>
                 </div>
-                <div v-if="!networks.length" class="empty-ok">No networks found.</div>
               </div>
+              <div v-if="!filteredPorts.length" class="empty-ok">No published ports.</div>
             </div>
           </div>
 
@@ -997,6 +1275,40 @@ watch(() => props.open, (val) => {
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- New Network Modal -->
+    <div v-if="showNewNetwork" class="sub-backdrop">
+      <form class="sub-modal" @submit.prevent="createNetwork">
+        <div class="sub-head">
+          <h3>New Network</h3>
+          <button type="button" class="close-x" @click="showNewNetwork = false">×</button>
+        </div>
+        <label class="nf-field">
+          <span>Name</span>
+          <input v-model="netForm.name" class="text-in" placeholder="my-network" autofocus required />
+        </label>
+        <div class="nf-row">
+          <label class="nf-field">
+            <span>Subnet <em>(optional)</em></span>
+            <input v-model="netForm.subnet" class="text-in" placeholder="172.30.0.0/16" />
+          </label>
+          <label class="nf-field">
+            <span>Gateway <em>(optional)</em></span>
+            <input v-model="netForm.gateway" class="text-in" placeholder="172.30.0.1" :disabled="!netForm.subnet" />
+          </label>
+        </div>
+        <label class="nf-check">
+          <input v-model="netForm.internal" type="checkbox" />
+          <span>Isolated (no internet access)</span>
+        </label>
+        <div class="row end">
+          <button type="button" class="btn" @click="showNewNetwork = false">Cancel</button>
+          <button type="submit" class="btn primary" :disabled="creatingNetwork || !netForm.name.trim()">
+            {{ creatingNetwork ? 'Creating…' : 'Create' }}
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Add / Pull Image Modal -->
@@ -1189,35 +1501,131 @@ watch(() => props.open, (val) => {
 .offline-box p { font-size: 12px; color: rgba(255, 255, 255, 0.48); }
 
 .ov-page, .ct-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.net-page { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .settings-page { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
 .cfg-card { display: flex; flex-direction: column; gap: 8px; }
 .cfg-card h3 { font-size: 14px; }
 .cfg-desc { font-size: 12px; color: rgba(255, 255, 255, 0.58); }
 .cfg-desc code { background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 5px; }
 
-.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; flex-shrink: 0; }
-.stat-card {
+/* Overview */
+.ov-page { overflow-y: auto; }
+.ov-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; flex-shrink: 0; }
+.ov-card {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 14px;
-  padding: 14px 16px;
+  border-radius: 16px;
+  padding: 16px 18px;
 }
-.stat-label { font-size: 12px; color: rgba(255, 255, 255, 0.6); margin-bottom: 6px; }
-.stat-val { font-size: 24px; font-weight: 600; }
-.stat-val.green { color: #4ade80; }
-.stat-val.red { color: #f87171; }
-.engine-bar {
+.ov-h { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.health { display: flex; flex-direction: column; gap: 14px; --hl: #22c55e; --hl-soft: rgba(34, 197, 94, 0.16); }
+.health.warn { --hl: #f59e0b; --hl-soft: rgba(245, 158, 11, 0.16); }
+.health.bad { --hl: #ef4444; --hl-soft: rgba(239, 68, 68, 0.16); }
+.health { border-color: color-mix(in srgb, var(--hl) 35%, transparent); }
+.hl-head { display: flex; align-items: center; gap: 14px; }
+.hl-badge {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  border-radius: 50%;
   display: flex;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.72);
-  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background: var(--hl-soft);
+  color: var(--hl);
 }
+.hl-title { font-size: 20px; font-weight: 600; color: var(--hl); }
+.hl-detail { font-size: 12.5px; color: rgba(255, 255, 255, 0.65); margin-top: 2px; }
+.hl-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hl-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+.hl-stat:hover { background: rgba(255, 255, 255, 0.07); }
+.hl-num { font-size: 20px; font-weight: 600; }
+.hl-num small { font-size: 13px; font-weight: 400; color: rgba(255, 255, 255, 0.45); }
+.hl-lbl { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.hl-issues { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; }
+.hl-issue { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; }
+.hl-issue:hover { background: rgba(255, 255, 255, 0.04); }
+.dot.bad { background: #ef4444; }
+.dot.stopped { background: #94a3b8; }
+.engine { display: flex; flex-direction: column; gap: 12px; }
+.eng-list { display: flex; flex-direction: column; gap: 9px; font-size: 12.5px; }
+.eng-list > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.eng-list > div:last-child { border-bottom: none; padding-bottom: 0; }
+.eng-list dt { color: rgba(255, 255, 255, 0.55); }
+.eng-list dd { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-list code { font-size: 11.5px; background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 5px; }
+.usage { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+.us-head { display: flex; align-items: center; justify-content: space-between; }
+.us-live { font-weight: 400; font-size: 11px; color: rgba(255, 255, 255, 0.4); margin-left: 6px; }
+.us-list { display: flex; flex-direction: column; }
+.us-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding: 8px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12.5px;
+}
+.us-row:last-child { border-bottom: none; }
+.us-cols { font-size: 11px; color: rgba(255, 255, 255, 0.45); padding-top: 0; }
+.us-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.us-proj { font-size: 11px; color: rgba(255, 255, 255, 0.4); white-space: nowrap; }
+.us-metric { display: flex; align-items: center; gap: 10px; }
+.us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.8); }
+.bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 99px; transition: width 0.4s ease; }
+.bar i.cpu { background: #60a5fa; }
+.bar i.mem { background: #a78bfa; }
+.us-empty { padding: 24px 0; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); align-self: flex-start; flex-shrink: 0; }
+.seg button {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+/* Network */
+.net-count { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); white-space: nowrap; }
+.net-count.zero { color: rgba(255, 255, 255, 0.35); }
+.net-ip { font-size: 11.5px; color: rgba(255, 255, 255, 0.7); background: rgba(255, 255, 255, 0.06); padding: 1px 7px; border-radius: 6px; }
+.port-row { gap: 14px; }
+.port-big {
+  min-width: 74px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #93c5fd;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+a.port-big:hover { color: #bfdbfe; }
+.port-big.muted { color: rgba(255, 255, 255, 0.6); }
+.port-arrow { font-size: 12px; color: rgba(255, 255, 255, 0.5); min-width: 90px; }
+.nf-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.75); flex: 1; }
+.nf-field em { font-style: normal; color: rgba(255, 255, 255, 0.4); }
+.nf-row { display: flex; gap: 10px; }
+.nf-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+.nf-check input { accent-color: #3b82f6; }
+.text-in:disabled { opacity: 0.45; }
 .panel {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);

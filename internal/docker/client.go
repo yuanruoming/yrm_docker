@@ -160,6 +160,15 @@ type ContainerSummary struct {
 	// Host-side compose metadata, used for external projects and update checks.
 	ComposeConfigFiles string `json:"composeConfigFiles,omitempty"`
 	ComposeWorkingDir  string `json:"composeWorkingDir,omitempty"`
+	// Networks the container is attached to (from NetworkSettings.Networks).
+	Networks []ContainerNet `json:"networks"`
+}
+
+// ContainerNet is one network attachment of a container.
+type ContainerNet struct {
+	Name      string `json:"name"`
+	NetworkID string `json:"networkId"`
+	IP        string `json:"ip"`
 }
 
 // GetOverview fetches /info from Docker Engine.
@@ -210,6 +219,12 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			PrivatePort int    `json:"PrivatePort"`
 			Type        string `json:"Type"`
 		} `json:"Ports"`
+		NetworkSettings struct {
+			Networks map[string]struct {
+				NetworkID string `json:"NetworkID"`
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
+		} `json:"NetworkSettings"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/containers/json?all=1", nil, &raw); err != nil {
 		return nil, err
@@ -242,6 +257,12 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 		}
 		sort.Strings(ports)
 
+		nets := make([]ContainerNet, 0, len(item.NetworkSettings.Networks))
+		for nName, n := range item.NetworkSettings.Networks {
+			nets = append(nets, ContainerNet{Name: nName, NetworkID: n.NetworkID, IP: n.IPAddress})
+		}
+		sort.Slice(nets, func(i, j int) bool { return nets[i].Name < nets[j].Name })
+
 		out = append(out, ContainerSummary{
 			ID:             item.ID,
 			ShortID:        shortID,
@@ -257,6 +278,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 
 			ComposeConfigFiles: item.Labels["com.docker.compose.project.config_files"],
 			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],
+			Networks:           nets,
 		})
 	}
 	return out, nil
@@ -423,14 +445,32 @@ type ImageSummary struct {
 	Containers int64    `json:"containers"`
 }
 
-// NetworkSummary represents a Docker network.
+// NetworkSummary represents a Docker network. Containers is filled by the API
+// layer from container NetworkSettings, because /networks does not list them.
 type NetworkSummary struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Driver     string   `json:"driver"`
-	Scope      string   `json:"scope"`
-	Containers []string `json:"containers"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Driver     string         `json:"driver"`
+	Scope      string         `json:"scope"`
+	Internal   bool           `json:"internal"`
+	Created    string         `json:"created"`
+	Subnet     string         `json:"subnet"`
+	Gateway    string         `json:"gateway"`
+	Project    string         `json:"project"`
+	System     bool           `json:"system"`
+	Containers []NetContainer `json:"containers"`
 }
+
+// NetContainer is a container attached to a network.
+type NetContainer struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	IP    string `json:"ip"`
+	State string `json:"state"`
+}
+
+// SystemNetworks cannot be removed.
+var SystemNetworks = map[string]bool{"bridge": true, "host": true, "none": true}
 
 // ListImages returns all local Docker images.
 func (c *Client) ListImages(ctx context.Context) ([]ImageSummary, error) {
@@ -502,37 +542,139 @@ func (c *Client) PullImage(ctx context.Context, ref string) error {
 	return nil
 }
 
-// ListNetworks returns Docker networks and attached container names.
+// ListNetworks returns Docker networks (without attached containers).
 func (c *Client) ListNetworks(ctx context.Context) ([]NetworkSummary, error) {
 	var raw []struct {
-		ID         string `json:"Id"`
-		Name       string `json:"Name"`
-		Driver     string `json:"Driver"`
-		Scope      string `json:"Scope"`
-		Containers map[string]struct {
-			Name string `json:"Name"`
-		} `json:"Containers"`
+		ID       string            `json:"Id"`
+		Name     string            `json:"Name"`
+		Driver   string            `json:"Driver"`
+		Scope    string            `json:"Scope"`
+		Internal bool              `json:"Internal"`
+		Created  string            `json:"Created"`
+		Labels   map[string]string `json:"Labels"`
+		IPAM     struct {
+			Config []struct {
+				Subnet  string `json:"Subnet"`
+				Gateway string `json:"Gateway"`
+			} `json:"Config"`
+		} `json:"IPAM"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/networks", nil, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]NetworkSummary, 0, len(raw))
 	for _, n := range raw {
-		var attached []string
-		for _, cInfo := range n.Containers {
-			if cInfo.Name != "" {
-				attached = append(attached, cInfo.Name)
+		var subnets, gateways []string
+		for _, cfg := range n.IPAM.Config {
+			if cfg.Subnet != "" {
+				subnets = append(subnets, cfg.Subnet)
+			}
+			if cfg.Gateway != "" {
+				gateways = append(gateways, cfg.Gateway)
 			}
 		}
-		sort.Strings(attached)
 		out = append(out, NetworkSummary{
 			ID:         n.ID,
 			Name:       n.Name,
 			Driver:     n.Driver,
 			Scope:      n.Scope,
-			Containers: attached,
+			Internal:   n.Internal,
+			Created:    n.Created,
+			Subnet:     strings.Join(subnets, ", "),
+			Gateway:    strings.Join(gateways, ", "),
+			Project:    n.Labels["com.docker.compose.project"],
+			System:     SystemNetworks[n.Name],
+			Containers: []NetContainer{},
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// CreateNetwork creates a user-defined network. subnet/gateway are optional.
+func (c *Client) CreateNetwork(ctx context.Context, name, driver, subnet, gateway string, internal bool) error {
+	if driver == "" {
+		driver = "bridge"
+	}
+	body := map[string]any{
+		"Name":           name,
+		"Driver":         driver,
+		"Internal":       internal,
+		"CheckDuplicate": true,
+	}
+	if subnet != "" {
+		cfg := map[string]string{"Subnet": subnet}
+		if gateway != "" {
+			cfg["Gateway"] = gateway
+		}
+		body["IPAM"] = map[string]any{"Driver": "default", "Config": []map[string]string{cfg}}
+	}
+	return c.doJSON(ctx, http.MethodPost, "/networks/create", body, nil)
+}
+
+// RemoveNetwork deletes a network by ID or name.
+func (c *Client) RemoveNetwork(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/networks/"+url.PathEscape(id), nil, nil)
+}
+
+// ContainerStats is a one-shot resource sample for a running container.
+type ContainerStats struct {
+	CPUPercent float64 `json:"cpuPercent"`
+	MemUsage   int64   `json:"memUsage"`
+	MemLimit   int64   `json:"memLimit"`
+}
+
+// GetContainerStats samples CPU and memory once (the daemon takes ~1s to compute CPU).
+func (c *Client) GetContainerStats(ctx context.Context, id string) (ContainerStats, error) {
+	var raw struct {
+		CPUStats struct {
+			CPUUsage struct {
+				TotalUsage  uint64   `json:"total_usage"`
+				PercpuUsage []uint64 `json:"percpu_usage"`
+			} `json:"cpu_usage"`
+			SystemUsage uint64 `json:"system_cpu_usage"`
+			OnlineCPUs  int    `json:"online_cpus"`
+		} `json:"cpu_stats"`
+		PreCPUStats struct {
+			CPUUsage struct {
+				TotalUsage uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
+			SystemUsage uint64 `json:"system_cpu_usage"`
+		} `json:"precpu_stats"`
+		MemoryStats struct {
+			Usage uint64            `json:"usage"`
+			Limit uint64            `json:"limit"`
+			Stats map[string]uint64 `json:"stats"`
+		} `json:"memory_stats"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/stats?stream=false", nil, &raw); err != nil {
+		return ContainerStats{}, err
+	}
+
+	var out ContainerStats
+	cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage) - float64(raw.PreCPUStats.CPUUsage.TotalUsage)
+	sysDelta := float64(raw.CPUStats.SystemUsage) - float64(raw.PreCPUStats.SystemUsage)
+	online := raw.CPUStats.OnlineCPUs
+	if online == 0 {
+		online = len(raw.CPUStats.CPUUsage.PercpuUsage)
+	}
+	if online == 0 {
+		online = 1
+	}
+	if cpuDelta > 0 && sysDelta > 0 {
+		out.CPUPercent = cpuDelta / sysDelta * float64(online) * 100
+	}
+
+	// Same as `docker stats`: exclude page cache (cgroup v2: inactive_file, v1: total_inactive_file).
+	usage := raw.MemoryStats.Usage
+	cache := raw.MemoryStats.Stats["inactive_file"]
+	if cache == 0 {
+		cache = raw.MemoryStats.Stats["total_inactive_file"]
+	}
+	if cache < usage {
+		usage -= cache
+	}
+	out.MemUsage = int64(usage)
+	out.MemLimit = int64(raw.MemoryStats.Limit)
 	return out, nil
 }
