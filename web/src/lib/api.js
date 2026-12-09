@@ -1,4 +1,10 @@
 let csrfToken = ''
+let onUnauthorized = null
+
+// Called when any protected request returns 401 (session expired): App shows the login page.
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn
+}
 
 export function setCsrfToken(token) {
   csrfToken = token || ''
@@ -22,6 +28,9 @@ export async function apiFetch(path, options = {}) {
     data = text ? JSON.parse(text) : {}
   } catch {
     data = { error: text }
+  }
+  if (res.status === 401 && onUnauthorized && !path.startsWith('/api/auth/')) {
+    onUnauthorized()
   }
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`)

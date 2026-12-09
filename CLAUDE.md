@@ -175,7 +175,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - `IsAllowedPath` 会解析符号链接（用 resolveExisting 处理还不存在的路径）。
   - 显示名称为 **YRM Home**（标签页标题、site_title 默认值）。代码和容器的标识仍是 `yrm_home`。
   - 不做：初始化时间窗口、Compose 根目录设置向导、私有首页、HTTP 警告。
-- **第 5 批：UI 统一（一）**：tokens.css + base.css + BaseModal；Settings、Account、登录框、各种小弹窗换装。
+- 第 4 批实测：标签页、NPM、部署通过。登录方式不符合预期 → 第 4.1 批。
+- **第 4.1 批：打开网址就登录**（🧪 代码已完成，等待实测）
+  - 新增 `LoginScreen.vue`：全屏登录页（模糊壁纸 + 时钟 + 卡片），没有管理员时显示 Setup 表单。旧的 Unlock / Initial Setup 弹窗已删除。
+  - 未登录时 `/api/bootstrap` 只返回 setupRequired 和 lockScreenSettings（标题 + 一张静态壁纸），不返回 apps、categories、wallpapers。
+  - `lib/api.js` 的 `setUnauthorizedHandler`：任何受保护请求返回 401 时，App 关闭所有窗口，回到登录页。
+  - App.vue 去掉了 openProtected / requireAuth / pendingTarget，统一使用 `openTarget`。Dock、Launchpad、Settings、Docker 只在已登录时渲染。
+- **第 5 批：UI 统一（一）**：tokens.css + base.css + BaseModal；**Settings 和 Docker 共用窗口外壳**（左侧边栏，顶部 SVG logo 用 Dock 上的同款图标：齿轮 / 鲸鱼）；Account 改成列表式（头像首字母 + 用户名 + Administrator；Username / Password 两行，各带 [Change] 按钮，点击后弹出 BaseModal。**不做「This device / Remembered until」那一行**）；删除闲置的头像代码（`avatar_*` 设置和 `/avatar/upload`）；换装登录页和各种小弹窗。
 - **第 6 批：UI 统一（二）**：Docker 窗口换装，同时做 Overview 改版（状态横幅、四个数字块、Usage 占满高度并带汇总、Storage 卡用 `/system/df`，附一键清理）。
 - 以后再考虑：Dock 图标显示对应容器的运行状态（`docker_container` 字段）、镜像更新检查、Volumes 页、容器详情。
 - Logo / favicon：YRM 是用户的个人标志（yuanruoming，虚构人名，有对应的 .com）。设计要围绕 YRM，不急。

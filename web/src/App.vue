@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { apiFetch, setCsrfToken } from './lib/api'
+import { apiFetch, setCsrfToken, setUnauthorizedHandler } from './lib/api'
 import AppIcon from './components/AppIcon.vue'
 import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
 import SettingsModal from './components/SettingsModal.vue'
@@ -8,6 +8,7 @@ import DockerModal from './components/DockerModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import MenuHost from './components/MenuHost.vue'
+import LoginScreen from './components/LoginScreen.vue'
 import { toast } from './lib/toast'
 import { confirmDialog } from './lib/confirm'
 import { openContextMenu } from './lib/menu'
@@ -22,23 +23,13 @@ let slideTimer = null
 const showLaunchpad = ref(false)
 const showSettings = ref(false)
 const showDocker = ref(false)
-const showLogin = ref(false)
-const pendingTarget = ref(null)
 const settingsRef = ref(null)
 const desktopRef = ref(null)
 
+// Until the first bootstrap returns we show nothing, to avoid flashing the login page.
+const ready = ref(false)
 const setupRequired = ref(false)
 const setupTokenRequired = ref(false)
-const showSetup = ref(false)
-const setupForm = ref({ username: '', password: '', confirm: '', token: '' })
-const setupError = ref('')
-const setupBusy = ref(false)
-
-const username = ref('')
-const password = ref('')
-const rememberMe = ref(true)
-const loginError = ref('')
-const loginBusy = ref(false)
 
 const pinnedApps = computed(() => apps.value.filter((a) => a.pinned))
 
@@ -90,7 +81,15 @@ function resetSlideTimer() {
 
 
 async function loadBootstrap() {
-  const data = await apiFetch('/api/bootstrap')
+  let data
+  try {
+    data = await apiFetch('/api/bootstrap')
+  } catch (e) {
+    toast.error(e.message || 'Failed to load')
+    return
+  } finally {
+    ready.value = true
+  }
   authenticated.value = !!data.authenticated
   setupRequired.value = !!data.setupRequired
   setupTokenRequired.value = !!data.setupTokenRequired
@@ -110,14 +109,10 @@ function launchApp(app) {
   }
 }
 
-// target: 'settings' | 'docker' | { name: 'settings', tab?, action?: 'add'|'edit', app? } | { name: 'run', fn }
+// target: 'settings' | 'docker' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
 function openTarget(target) {
   if (!target) return
   const t = typeof target === 'string' ? { name: target } : target
-  if (t.name === 'run') {
-    t.fn?.()
-    return
-  }
   showLaunchpad.value = false
   if (t.name === 'docker') showDocker.value = true
   if (t.name === 'settings') {
@@ -137,112 +132,15 @@ function openTarget(target) {
   }
 }
 
-// Run fn now if unlocked, otherwise after login/setup.
-function requireAuth(fn) {
-  openProtected({ name: 'run', fn })
-}
-
-function openProtected(target) {
-  if (!authenticated.value) {
-    pendingTarget.value = target
-    if (setupRequired.value) {
-      setupError.value = ''
-      setupForm.value = { username: '', password: '', confirm: '', token: '' }
-      showSetup.value = true
-    } else {
-      loginError.value = ''
-      showLogin.value = true
-    }
-    return
-  }
-  openTarget(target)
-}
-
-function finishAuth(data) {
-  authenticated.value = true
-  setupRequired.value = false
-  setCsrfToken(data.csrfToken || '')
-  const target = pendingTarget.value
-  pendingTarget.value = null
-  openTarget(target)
-}
-
-async function handleLogin() {
-  if (loginBusy.value) return
-  loginError.value = ''
-  loginBusy.value = true
-  try {
-    const data = await apiFetch('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username: username.value.trim(), password: password.value, remember: rememberMe.value }),
-    })
-    password.value = ''
-    showLogin.value = false
-    finishAuth(data)
-  } catch (e) {
-    if (e.status === 409) {
-      // Server says no admin exists yet: switch to Initial Setup.
-      showLogin.value = false
-      setupRequired.value = true
-      openProtected(pendingTarget.value || 'settings')
-      return
-    }
-    loginError.value = e.message || 'Login failed'
-  } finally {
-    loginBusy.value = false
-  }
-}
-
-async function handleSetup() {
-  if (setupBusy.value) return
-  setupError.value = ''
-  const f = setupForm.value
-  if (!f.username.trim()) {
-    setupError.value = 'Username is required'
-    return
-  }
-  if (/\s/.test(f.username.trim())) {
-    setupError.value = 'Username cannot contain spaces'
-    return
-  }
-  if (f.password.length < 8) {
-    setupError.value = 'Password must be at least 8 characters'
-    return
-  }
-  if (f.password !== f.confirm) {
-    setupError.value = 'Passwords do not match'
-    return
-  }
-  setupBusy.value = true
-  try {
-    const data = await apiFetch('/api/auth/setup', {
-      method: 'POST',
-      body: JSON.stringify({ username: f.username.trim(), password: f.password, setupToken: f.token.trim() }),
-    })
-    setupForm.value = { username: '', password: '', confirm: '', token: '' }
-    showSetup.value = false
-    toast.success('Admin account created')
-    finishAuth(data)
-  } catch (e) {
-    if (e.status === 403) {
-      // Someone already finished setup: fall back to normal login.
-      showSetup.value = false
-      setupRequired.value = false
-      loginError.value = 'Setup was already completed. Please log in.'
-      showLogin.value = true
-      return
-    }
-    setupError.value = e.message || 'Setup failed'
-  } finally {
-    setupBusy.value = false
-  }
-}
-
+// Session gone (expired, password changed elsewhere): close everything, show the login page.
 function handleLoggedOut() {
+  if (!authenticated.value) return
   authenticated.value = false
   setCsrfToken('')
   showSettings.value = false
   showDocker.value = false
+  showLaunchpad.value = false
+  apps.value = []
   loadBootstrap()
 }
 
@@ -277,12 +175,12 @@ function appContextMenu(ev, app) {
     { label: 'Open', icon: 'link', action: () => launchApp(app) },
     { label: 'Open in New Tab', icon: 'tab', action: () => window.open(app.url, '_blank', 'noopener,noreferrer') },
     { sep: true },
-    { label: 'Edit…', icon: 'edit', action: () => openProtected({ name: 'settings', action: 'edit', app }) },
+    { label: 'Edit…', icon: 'edit', action: () => openTarget({ name: 'settings', action: 'edit', app }) },
     app.pinned
-      ? { label: 'Unpin from Dock', icon: 'unpin', action: () => requireAuth(() => setPinned(app, false)) }
-      : { label: 'Pin to Dock', icon: 'pin', action: () => requireAuth(() => setPinned(app, true)) },
+      ? { label: 'Unpin from Dock', icon: 'unpin', action: () => setPinned(app, false) }
+      : { label: 'Pin to Dock', icon: 'pin', action: () => setPinned(app, true) },
     { sep: true },
-    { label: 'Delete…', icon: 'trash', danger: true, action: () => requireAuth(() => deleteApp(app)) },
+    { label: 'Delete…', icon: 'trash', danger: true, action: () => deleteApp(app) },
   ])
 }
 
@@ -290,11 +188,11 @@ function desktopContextMenu(ev) {
   openContextMenu(ev, [
     { label: 'Open Launchpad', icon: 'overview', action: () => { showLaunchpad.value = true } },
     { sep: true },
-    { label: 'Add App…', icon: 'plus', action: () => openProtected({ name: 'settings', action: 'add' }) },
-    { label: 'Change Wallpaper…', icon: 'image', action: () => openProtected({ name: 'settings', tab: 'personalize' }) },
+    { label: 'Add App…', icon: 'plus', action: () => openTarget({ name: 'settings', action: 'add' }) },
+    { label: 'Change Wallpaper…', icon: 'image', action: () => openTarget({ name: 'settings', tab: 'personalize' }) },
     { sep: true },
-    { label: 'Docker', icon: 'containers', action: () => openProtected('docker') },
-    { label: 'Settings', icon: 'settings', action: () => openProtected('settings') },
+    { label: 'Docker', icon: 'containers', action: () => openTarget('docker') },
+    { label: 'Settings', icon: 'settings', action: () => openTarget('settings') },
     { sep: true },
     { label: 'Refresh', icon: 'restart', action: () => window.location.reload() },
   ])
@@ -309,21 +207,21 @@ function onContextMenu(ev) {
   if (!(t instanceof Element)) return
   if (t.closest(NATIVE_MENU)) return
   ev.preventDefault()
+  if (!authenticated.value) return
   if (t === desktopRef.value || DESKTOP_SURFACE.some((c) => t.classList.contains(c))) {
     desktopContextMenu(ev)
   }
 }
 
 function onKeyDown(ev) {
+  if (!authenticated.value) return
   if (ev.key === 'Escape') {
     showLaunchpad.value = false
-    showLogin.value = false
-    showSetup.value = false
     return
   }
   const tag = (ev.target?.tagName || '').toLowerCase()
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
-  if (!typing && !showSettings.value && !showDocker.value && !showLogin.value && !showSetup.value) {
+  if (!typing && !showSettings.value && !showDocker.value) {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault()
       showLaunchpad.value = !showLaunchpad.value
@@ -335,6 +233,7 @@ function onKeyDown(ev) {
 }
 
 onMounted(() => {
+  setUnauthorizedHandler(handleLoggedOut)
   loadBootstrap()
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('contextmenu', onContextMenu)
@@ -361,7 +260,7 @@ onUnmounted(() => {
     </Transition>
     <div class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
-    <footer class="dock-shell">
+    <footer v-if="authenticated" class="dock-shell">
       <div class="dock">
         <!-- Native macOS Launchpad 3x3 grid icon -->
         <button class="dock-btn" data-label="ALL" @click="showLaunchpad = !showLaunchpad">
@@ -396,7 +295,7 @@ onUnmounted(() => {
         <div class="dock-sep"></div>
 
         <!-- Docker Center Icon -->
-        <button class="dock-btn" data-label="Docker" @click="openProtected('docker')">
+        <button class="dock-btn" data-label="Docker" @click="openTarget('docker')">
           <div class="system-tile docker-tile">
             <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="4" y="10" width="3.5" height="3.2" rx="0.5" />
@@ -409,7 +308,7 @@ onUnmounted(() => {
         </button>
 
         <!-- Settings Icon -->
-        <button class="dock-btn" data-label="Settings" @click="openProtected('settings')">
+        <button class="dock-btn" data-label="Settings" @click="openTarget('settings')">
           <div class="system-tile settings-tile">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -420,6 +319,15 @@ onUnmounted(() => {
       </div>
     </footer>
 
+    <LoginScreen
+      v-if="ready && !authenticated"
+      :setup-required="setupRequired"
+      :setup-token-required="setupTokenRequired"
+      :title="settings.site_title || 'YRM Home'"
+      @authenticated="loadBootstrap"
+    />
+
+    <template v-if="authenticated">
     <LaunchpadOverlay
       :open="showLaunchpad"
       :apps="apps"
@@ -442,44 +350,11 @@ onUnmounted(() => {
       :open="showDocker"
       @close="showDocker = false"
     />
+    </template>
 
     <ConfirmDialog />
     <MenuHost />
     <ToastHost />
-
-    <div v-if="showLogin" class="modal-backdrop">
-      <form class="modal-card" @submit.prevent="handleLogin">
-        <h2>Unlock</h2>
-        <input v-model="username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
-        <input v-model="password" type="password" placeholder="Password" autocomplete="current-password" required />
-        <label class="remember">
-          <input v-model="rememberMe" type="checkbox" />
-          <span>Remember me</span>
-        </label>
-        <p v-if="loginError" class="error">{{ loginError }}</p>
-        <div class="modal-actions">
-          <button type="button" class="pill-btn secondary" @click="showLogin = false">Cancel</button>
-          <button type="submit" class="pill-btn primary" :disabled="loginBusy">{{ loginBusy ? 'Unlocking…' : 'Unlock' }}</button>
-        </div>
-      </form>
-    </div>
-
-    <div v-if="showSetup" class="modal-backdrop">
-      <form class="modal-card setup-card" @submit.prevent="handleSetup">
-        <h2>Initial Setup</h2>
-        <p class="hint">No admin account exists yet. Create one to manage Settings and Docker.</p>
-        <input v-model="setupForm.username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
-        <input v-model="setupForm.password" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password" required />
-        <input v-model="setupForm.confirm" type="password" placeholder="Confirm Password" autocomplete="new-password" required />
-        <input v-if="setupTokenRequired" v-model="setupForm.token" type="text" placeholder="Setup Token (from container logs)" autocomplete="off" spellcheck="false" required />
-        <p v-if="setupError" class="error">{{ setupError }}</p>
-        <div class="modal-actions">
-          <button type="button" class="pill-btn secondary" @click="showSetup = false">Cancel</button>
-          <button type="submit" class="pill-btn primary" :disabled="setupBusy">{{ setupBusy ? 'Saving…' : 'Create Admin' }}</button>
-        </div>
-      </form>
-    </div>
-
   </div>
 </template>
 
@@ -600,51 +475,4 @@ input, textarea, select, [contenteditable="true"], pre, code {
   background: rgba(255, 255, 255, 0.2);
   flex-shrink: 0;
 }
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.modal-card {
-  width: 320px;
-  padding: 24px;
-  border-radius: 20px;
-  background: rgba(22, 28, 42, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.modal-card h2 { font-size: 18px; }
-.modal-card input {
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  outline: none;
-}
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.pill-btn {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  padding: 6px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-  font-size: 13px;
-}
-.pill-btn.primary { background: #3b82f6; border-color: #60a5fa; }
-.pill-btn.secondary { background: rgba(255, 255, 255, 0.08); }
-.error { color: #fca5a5; font-size: 13px; }
-.hint { color: rgba(255, 255, 255, 0.62); font-size: 12.5px; line-height: 1.5; }
-.setup-card { width: 360px; }
-.remember { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, 0.8); cursor: pointer; align-self: flex-start; }
-.modal-card .remember input { width: auto; padding: 0; border: none; background: none; accent-color: #3b82f6; }
-.pill-btn:disabled { opacity: 0.6; cursor: default; }
 </style>

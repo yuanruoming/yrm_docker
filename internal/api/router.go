@@ -126,12 +126,27 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// handleBootstrap returns everything the home page needs. Visitors who are not
+// signed in only get what the full-screen login page needs (title + wallpaper).
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.store.GetPublicSettings()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load settings"})
 		return
 	}
+	wallpapers, _ := s.store.ListWallpapers()
+
+	sess, authenticated := s.auth.CheckAndRenew(w, r)
+	if !authenticated || sess == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"authenticated":      false,
+			"setupRequired":      s.auth.IsSetupRequired(),
+			"setupTokenRequired": s.auth.SetupTokenRequired(),
+			"settings":           lockScreenSettings(settings, wallpapers),
+		})
+		return
+	}
+
 	categories, err := s.store.ListCategories()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load categories"})
@@ -142,24 +157,46 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load apps"})
 		return
 	}
-	wallpapers, _ := s.store.ListWallpapers()
-
-	sess, authenticated := s.auth.CheckAndRenew(w, r)
-	csrfToken := ""
-	if authenticated && sess != nil {
-		csrfToken = sess.CSRFToken
-	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"authenticated":      authenticated,
-		"setupRequired":      s.auth.IsSetupRequired(),
-		"setupTokenRequired": s.auth.SetupTokenRequired(),
-		"csrfToken":          csrfToken,
+		"authenticated":      true,
+		"setupRequired":      false,
+		"setupTokenRequired": false,
+		"csrfToken":          sess.CSRFToken,
 		"settings":           settings,
 		"categories":         categories,
 		"apps":               apps,
 		"wallpapers":         wallpapers,
 	})
+}
+
+// lockScreenSettings picks the title and a single static wallpaper for the login page.
+func lockScreenSettings(all map[string]string, wallpapers []string) map[string]string {
+	out := map[string]string{}
+	for _, k := range []string{"site_title", "wallpaper_pos_x", "wallpaper_pos_y", "wallpaper_scale", "wallpaper_blur", "wallpaper_dim"} {
+		out[k] = all[k]
+	}
+	url := all["wallpaper_url"]
+	if all["wallpaper_mode"] == "slideshow" {
+		var playlist []string
+		_ = json.Unmarshal([]byte(all["wallpaper_playlist"]), &playlist)
+		exists := map[string]bool{}
+		for _, wp := range wallpapers {
+			exists[wp] = true
+		}
+		url = ""
+		for _, u := range playlist {
+			if exists[u] {
+				url = u
+				break
+			}
+		}
+		if url == "" && len(wallpapers) > 0 {
+			url = wallpapers[0]
+		}
+	}
+	out["wallpaper_url"] = url
+	return out
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
