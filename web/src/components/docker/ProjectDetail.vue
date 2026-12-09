@@ -12,7 +12,7 @@ import { useLiveStats } from './liveStats'
 import {
   view, loadData, containersOf, projectStatus, containerStatus, portLinks, externalHint, SELF_HINT,
   composeMenu, runComposeAction, runServiceAction, openContainer, containerContextMenu, formatMem,
-  allRunning, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard,
+  allRunning, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard, addToHomeItem,
 } from './useDocker'
 import { openContextMenu } from '../../lib/menu'
 
@@ -162,6 +162,8 @@ function serviceMenu(ev, c) {
     { label: 'Terminal', icon: 'terminal', disabled: !on, hint: 'Service is not running.', action: () => showTerminal(c) },
     { label: 'Logs', icon: 'logs', action: () => showLogs(c) },
     { label: 'Open Container', icon: 'containers', action: () => openContainer(c) },
+    { sep: true },
+    addToHomeItem(c),
   ])
 }
 

@@ -101,6 +101,9 @@ function hasBuildSection(yamlText) {
   return /^\s+build\s*:/m.test(yamlText)
 }
 
+// After Save & Start, create home apps for services that publish a web port.
+const addToHome = ref(true)
+
 function submit(start) {
   const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
   emit('saved', {
@@ -108,6 +111,7 @@ function submit(start) {
     filename: form.filename,
     content: form.content,
     mode,
+    addToHome: start && props.isNew && addToHome.value,
   })
 }
 
@@ -176,6 +180,10 @@ watch(() => props.open, (val) => {
 
       <div class="ce-actions">
         <button class="btn" @click="emit('close')">Cancel</button>
+        <label v-if="isNew" class="check ce-home" title="When it starts, services with a web port get an icon on the home page">
+          <input v-model="addToHome" type="checkbox" />
+          <span>Add web services to Home</span>
+        </label>
         <div class="spacer"></div>
         <button class="btn" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(false)">Save</button>
         <button class="btn primary" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(true)">Save &amp; Start</button>
@@ -192,6 +200,7 @@ watch(() => props.open, (val) => {
 </template>
 
 <style scoped>
+.ce-home { margin-left: 8px; font-size: var(--fs-sm); color: var(--c-text-2); }
 .ce-backdrop {
   position: fixed;
   inset: 0;

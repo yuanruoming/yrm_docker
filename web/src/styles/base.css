@@ -75,3 +75,6 @@
 .muted { color: var(--c-text-3); }
 .form-error { color: var(--c-danger-text); font-size: var(--fs-sm); }
 .form-hint { color: var(--c-text-3); font-size: var(--fs-xs); line-height: 1.5; }
+
+/* Native dropdown lists follow the dark theme (Windows renders them separately). */
+select option { background-color: #1b2130; color: #f1f5f9; }

@@ -12,6 +12,7 @@ import LoginScreen from './components/LoginScreen.vue'
 import SystemTile from './components/SystemTile.vue'
 import { toast } from './lib/toast'
 import { confirmDialog } from './lib/confirm'
+import { appsChanged } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
 import { useEscape } from './lib/escape'
 
@@ -141,6 +142,9 @@ watch(() => [authenticated.value, apps.value], ([on]) => {
   if (on) startStatusPolling()
   else clearInterval(statusTimer)
 })
+
+// Apps created from the Docker window (Add to Home).
+watch(appsChanged, () => loadBootstrap())
 
 // Docker window closed: something may have been started / stopped there.
 watch(showDocker, (on) => { if (!on) loadAppStatus() })

@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
+import { lookupIcon, prettyName } from '../lib/homeApps'
 import AppIcon from './AppIcon.vue'
 import FramingModal from './FramingModal.vue'
 import WindowShell from './WindowShell.vue'
@@ -44,7 +45,7 @@ const containerOptions = ref([])
 async function loadContainerOptions() {
   try {
     const data = await apiFetch('/api/docker/containers')
-    containerOptions.value = (data.containers || []).map((c) => ({ name: c.name, ports: c.ports || [], state: c.state }))
+    containerOptions.value = (data.containers || []).map((c) => ({ name: c.name, ports: c.ports || [], state: c.state, image: c.image, service: c.composeService }))
       .sort((a, b) => a.name.localeCompare(b.name))
   } catch {
     containerOptions.value = []
@@ -53,7 +54,7 @@ async function loadContainerOptions() {
 
 // Guess the container from the URL's port (published host port) or the app name.
 const suggestedContainer = computed(() => {
-  if (appForm.dockerContainer || !containerOptions.value.length) return ''
+  if (!containerOptions.value.length) return ''
   let port = ''
   try {
     const u = new URL(appForm.url)
@@ -70,6 +71,42 @@ const suggestedContainer = computed(() => {
   }
   return ''
 })
+
+// Container line: linked automatically; the picker only opens on "Change".
+const pickingContainer = ref(false)
+const containerAuto = ref(false) // linked by the guess, not by hand
+const linkedOption = computed(() => containerOptions.value.find((c) => c.name === appForm.dockerContainer) || null)
+
+function pickContainer(name) {
+  appForm.dockerContainer = name
+  containerAuto.value = false
+  pickingContainer.value = false
+}
+
+// Paste a URL → fill container, icon and name (only fields that are still empty).
+let lastAutoUrl = ''
+async function autoFill() {
+  const url = appForm.url.trim()
+  if (!/^https?:\/\/[^/]+/i.test(url) || url === lastAutoUrl) return
+  lastAutoUrl = url
+  if (containerOptions.value.length === 0) await loadContainerOptions()
+  if (!appForm.dockerContainer && suggestedContainer.value) {
+    appForm.dockerContainer = suggestedContainer.value
+    containerAuto.value = true
+  }
+  if (!appForm.icon || !appForm.name) {
+    const c = linkedOption.value
+    fetchingIcon.value = true
+    const found = await lookupIcon(url, appForm.name || c?.service || c?.name || '', c?.image || '')
+    fetchingIcon.value = false
+    if (!appForm.icon && found.icon) appForm.icon = found.icon
+    if (!appForm.name) appForm.name = found.title || prettyName(c?.service || c?.name || '')
+  }
+}
+
+function onUrlPaste() {
+  setTimeout(autoFill, 0) // after the pasted text lands in the field
+}
 
 // Personalize
 const wallpapers = ref([])
@@ -193,6 +230,9 @@ function openAddApp() {
     sortOrder: 0,
     dockerContainer: '',
   })
+  lastAutoUrl = ''
+  containerAuto.value = false
+  pickingContainer.value = false
   showAppModal.value = true
   loadContainerOptions()
 }
@@ -208,6 +248,9 @@ function openEditApp(app) {
     sortOrder: app.sortOrder || 0,
     dockerContainer: app.dockerContainer || '',
   })
+  lastAutoUrl = app.url
+  containerAuto.value = false
+  pickingContainer.value = false
   showAppModal.value = true
   loadContainerOptions()
 }
@@ -216,12 +259,14 @@ async function fetchFavicon() {
   if (!appForm.url) return
   fetchingIcon.value = true
   try {
+    const c = linkedOption.value
     const data = await apiFetch('/api/icons/fetch', {
       method: 'POST',
-      body: JSON.stringify({ url: appForm.url }),
+      body: JSON.stringify({ url: appForm.url, name: appForm.name || c?.service || '', image: c?.image || '' }),
     })
     appForm.icon = data.icon
-    notify('Icon fetched')
+    if (!appForm.name && data.title) appForm.name = data.title
+    notify(data.source === 'library' ? 'Icon found in the icon library' : 'Icon fetched')
   } catch (e) {
     fail(e)
   } finally {
@@ -570,7 +615,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
     <label class="field">
       <span>URL</span>
       <div class="row">
-        <input v-model="appForm.url" class="text-in" placeholder="https://..." required />
+        <input v-model="appForm.url" class="text-in" placeholder="https://..." required @blur="autoFill" @paste="onUrlPaste" />
         <button type="button" class="btn" :disabled="fetchingIcon || !appForm.url" @click="fetchFavicon">
           {{ fetchingIcon ? 'Fetching…' : 'Fetch Icon' }}
         </button>
@@ -591,23 +636,27 @@ defineExpose({ openTab, openAddApp, openEditApp })
         </label>
       </div>
     </div>
-    <label class="field">
-      <span>Container <em>(optional — shows a dot when it is stopped)</em></span>
-      <select v-model="appForm.dockerContainer" class="text-in">
+    <div class="field">
+      <span>Container <em>(shows a dot on the icon when it is stopped)</em></span>
+      <select v-if="pickingContainer" class="text-in" :value="appForm.dockerContainer" @change="pickContainer($event.target.value)">
         <option value="">None</option>
         <option v-for="c in containerOptions" :key="c.name" :value="c.name">{{ c.name }}{{ c.state !== 'running' ? ' (stopped)' : '' }}</option>
         <option
-          v-if="appForm.dockerContainer && !containerOptions.some((c) => c.name === appForm.dockerContainer)"
+          v-if="appForm.dockerContainer && !linkedOption"
           :value="appForm.dockerContainer"
         >{{ appForm.dockerContainer }} (not found)</option>
       </select>
-      <button
-        v-if="suggestedContainer"
-        type="button"
-        class="link-btn"
-        @click="appForm.dockerContainer = suggestedContainer"
-      >Use {{ suggestedContainer }}?</button>
-    </label>
+      <div v-else class="ct-line">
+        <template v-if="appForm.dockerContainer">
+          <i class="ct-dot" :class="linkedOption ? (linkedOption.state === 'running' ? 'on' : 'off') : 'gone'"></i>
+          <span class="ct-name">{{ appForm.dockerContainer }}</span>
+          <em v-if="containerAuto" class="ct-auto">auto</em>
+          <em v-else-if="!linkedOption" class="ct-auto">not found</em>
+        </template>
+        <span v-else class="ct-none">None</span>
+        <button type="button" class="link-btn" @click="pickingContainer = true">{{ appForm.dockerContainer ? 'Change' : 'Link…' }}</button>
+      </div>
+    </div>
     <div class="row checks">
       <label class="check"><input type="checkbox" v-model="appForm.pinned" /> Pin to Dock</label>
       <label class="check"><input type="checkbox" v-model="appForm.openNewTab" /> Open in new tab</label>
@@ -633,6 +682,14 @@ defineExpose({ openTab, openAddApp, openEditApp })
 <style scoped>
 .link-btn { align-self: flex-start; border: none; background: none; padding: 2px 0; color: var(--c-accent-text, #93c5fd); font-size: 12px; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
+.ct-line { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 2px; font-size: var(--fs-md); }
+.ct-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex: none; }
+.ct-dot.on { background: var(--c-success, #22c55e); }
+.ct-dot.off { background: #ef4444; }
+.ct-name { font-weight: 500; }
+.ct-auto { font-style: normal; font-size: 11px; color: var(--c-text-3); padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); }
+.ct-none { color: var(--c-text-3); }
+.ct-line .link-btn { margin-left: auto; align-self: center; }
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .section-label { font-size: var(--fs-sm); }
 .section-label { font-weight: 500; color: var(--c-text-2); }

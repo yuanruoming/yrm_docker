@@ -1,5 +1,6 @@
 /* Design tokens shared by every window, dialog and control. */
 :root {
+  color-scheme: dark; /* native selects, scrollbars, date pickers */
   /* Surfaces */
   --c-backdrop: rgba(0, 0, 0, 0.5);
   --c-window: rgba(20, 25, 38, 0.94);

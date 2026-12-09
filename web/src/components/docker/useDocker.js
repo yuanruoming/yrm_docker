@@ -5,6 +5,7 @@ import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
+import { addContainersToHome, webPort } from '../../lib/homeApps'
 
 // ---------------------------------------------------------------- data
 export const loading = ref(false)
@@ -237,7 +238,7 @@ export function openEditCompose(p) {
   Object.assign(editor, { open: true, isNew: false, dir: p.dir })
 }
 
-export async function handleComposeSaved({ dir, filename, content, mode }) {
+export async function handleComposeSaved({ dir, filename, content, mode, addToHome }) {
   editor.open = false
   if (mode === 'save') {
     try {
@@ -252,7 +253,11 @@ export async function handleComposeSaved({ dir, filename, content, mode }) {
     }
     return
   }
-  await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode })
+  const ok = await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode })
+  if (ok && addToHome) {
+    const p = composeProjects.value.find((x) => x.dir === dir)
+    if (p) await addContainersToHome(containersOf(p), { silentWhenNone: true })
+  }
 }
 
 // ---------------------------------------------------------------- task runner (progress modal)
@@ -424,6 +429,7 @@ async function streamTask(kind, subtitle, url, body, quiet = false) {
         : def.done
   finishTask(t)
   await loadData()
+  return ok
 }
 
 // ---------------------------------------------------------------- compose actions
@@ -583,9 +589,28 @@ export function composeMenu(p, inDetail = false) {
       { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
     ]),
     { sep: true },
+    {
+      label: 'Add to Home',
+      icon: 'plus',
+      disabled: !containersOf(p).some((c) => webPort(c)),
+      hint: 'No service publishes a web port.',
+      action: () => addContainersToHome(containersOf(p)),
+    },
+    { sep: true },
     { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', note: 'Remove containers and networks. Files and data stay.', action: () => runComposeAction(p, 'down') },
     { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, hint: ext ? extHint : SELF_HINT, action: () => openDeleteProject(p) },
   ]
+}
+
+// Shared "Add to Home" item for containers / services.
+export function addToHomeItem(c) {
+  return {
+    label: 'Add to Home',
+    icon: 'plus',
+    disabled: !webPort(c),
+    hint: 'No web port is published.',
+    action: () => addContainersToHome([c]),
+  }
 }
 
 export function containerMenu(c) {
@@ -594,6 +619,8 @@ export function containerMenu(c) {
     { label: 'Restart', icon: 'restart', disabled: !running, hint: 'Container is not running.', action: () => runContainerAction(c, 'restart') },
     { label: 'Logs', icon: 'logs', action: () => openContainer(c, 'logs') },
     { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Container is not running.', action: () => openContainer(c, 'terminal') },
+    { sep: true },
+    addToHomeItem(c),
     { sep: true },
     { label: 'Delete', icon: 'trash', danger: true, action: () => runContainerAction(c, 'remove') },
   ]

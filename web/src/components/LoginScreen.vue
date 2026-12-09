@@ -91,6 +91,7 @@ async function setup() {
     </div>
 
     <form v-if="mode === 'login'" class="ls-card" @submit.prevent="login">
+      <img class="ls-logo" src="/favicon.svg" alt="" />
       <h1 class="ls-title">{{ title }}</h1>
       <p class="ls-sub">Sign in to continue</p>
       <input ref="userRef" v-model="form.username" class="text-in ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
@@ -104,6 +105,7 @@ async function setup() {
     </form>
 
     <form v-else class="ls-card" @submit.prevent="setup">
+      <img class="ls-logo" src="/favicon.svg" alt="" />
       <h1 class="ls-title">Welcome</h1>
       <p class="ls-sub">Create the admin account for {{ title }}</p>
       <input ref="userRef" v-model="form.username" class="text-in ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
@@ -117,6 +119,7 @@ async function setup() {
 </template>
 
 <style scoped>
+.ls-logo { width: 52px; height: 52px; align-self: center; margin-bottom: 4px; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35)); }
 .ls {
   position: fixed;
   inset: 0;

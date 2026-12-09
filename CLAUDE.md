@@ -254,7 +254,14 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 首页每 30 秒轮询（页面可见时；关闭 Docker 窗口、切回标签页时也刷新）。AppIcon 新增 `status`：停止 = 红点 + 图标变灰，问题 = 橙点，找不到容器 = 灰点；运行中不显示。
   - 点击已停止的应用：确认「Start & Open」→ 先开空白标签页（保留用户点击）→ 启动容器 → 等 1.5 秒 → 跳到应用网址。
   - Add / Edit App 新增 Container 下拉框（列出所有容器），按 URL 端口或名称给出「Use xxx?」建议。
-- Logo：方案图在 scratchpad 的 logo-options.html（A 精修现有 / B 节点 / C 实心字母 / D 屋顶），等用户选。
+- 第 8 批实测：基本通过（第 7 条未测）。Logo 定为 **A（精修现有 Y）**，用户偏好简洁，其余方案都不要。
+- **第 8.1 批**（🧪 代码已完成，等待实测）
+  - `tokens.css` 加 `color-scheme: dark`，`base.css` 给 `select option` 深色底（修 Windows 下拉框白底白字）。
+  - 图标抓取重写（`favicon.go`）：先取网页 `<title>`（跟随跳转）；候选按清晰度排序（SVG > manifest 大图 > apple-touch-icon > favicon.ico）；**按文件内容判断是不是图片**（单页应用对任何路径都回 HTML）；网站没有就用 Dashboard Icons（jsDelivr，`homarr-labs/dashboard-icons`，按镜像名 / 应用名 / 标题 / 域名前缀猜 slug）；失败时说明原因（连不上 / 没有图标）。请求体可带 `name`、`image`，返回 `{icon, title, source: site|library}`。
+  - `lib/homeApps.js`：`webPort`（跳过数据库 / 消息队列端口）、`addContainersToHome`（按容器名去重，默认 Pin，Toast 带 Undo）、`appsChanged`（App.vue 监听后重载）。
+  - 入口：新建 Compose 编辑器底部「Add web services to Home」（默认勾，Save & Start 成功后执行）；容器 •••、Compose •••、服务行右键都有 Add to Home。
+  - Add App：贴上 / 离开 URL 输入框自动关联容器（按端口）、抓图标、填名字（只填空的字段）；容器平时显示一行（状态点 + 名字 + auto），点 Change 才出现下拉框。
+  - Logo A：`web/public/favicon.svg` 更新；`apple-touch-icon.png`（180，满版）和 `icon-512.png`（圆角，给以后 PWA）用 scratchpad 的 `render_icon.py`（纯 Python）生成；登录卡片顶部加 logo。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
