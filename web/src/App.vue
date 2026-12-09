@@ -428,6 +428,14 @@ html, body, #app {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: radial-gradient(circle at 20% 20%, #1d2b4a, #0b101b 70%);
   color: #f3f6fc;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Keep copyable: form fields, logs/output and code paths. */
+input, textarea, select, [contenteditable="true"], pre, code {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .desktop {
   position: relative;

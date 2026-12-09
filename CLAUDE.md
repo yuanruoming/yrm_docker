@@ -1,0 +1,150 @@
+# CLAUDE.md — yrm_home
+
+## 工作规则（必须遵守）
+
+- **Claude 只负责写代码**。不执行 `git commit` / `git push`，不运行部署，不重启服务。
+- **调试、运行、部署、Git 提交全部由用户手动完成**。
+- 项目处于 **Beta** 阶段。每次只做一小批（一到两个页面或功能），做完交给用户测试，拿到反馈再继续下一批。
+- 用户把每次更新 commit 到虚拟机上直接实测，然后回来反馈。
+
+### 每次更新结束时，Claude 必须给出以下四项
+
+1. **改动摘要**：简短说明改了什么、涉及哪些文件。
+2. **测试清单**：按页面列出，每条写清「具体操作 → 预期结果」。
+3. **怎么回复**：
+   - 对每条测试回复「通过」或「不通过」
+   - 不通过时附截图
+   - 后端问题附 `docker logs yrm_home --tail 50` 的输出
+4. **可直接使用的 git commit message**：Conventional Commits 风格，英文标题，正文列出要点。
+
+---
+
+## 项目概览
+
+yrm_home 是一个自托管的「主页导航 + Docker / Compose 管理面板」，打包为单个镜像 `ghcr.io/yuanruoming/yrm_home`。
+
+- **后端**：Go 1.24 + chi 路由；SQLite（modernc，纯 Go，无 CGO）保存设置、分类、应用、会话。通过挂载的 `docker.sock` 直接调用 Docker Engine HTTP API（自写轻量客户端 `internal/docker/client.go`）。日志和终端走 WebSocket。Compose 操作调用镜像内的 `docker compose` CLI，项目从 `STACK_ROOTS`（默认 `/docker`）中扫描。
+- **前端**：Vue 3 + Vite，xterm.js 实现终端。构建产物通过 `go:embed` 打进二进制（`web/embed.go`）。
+- **功能**：首页是壁纸 + 头像 + Dock + Launchpad 导航；管理员解锁后可以进入 Settings（Apps / Personalize / Account）和 Docker 中心（Overview / Compose / Containers / Images / Network）。
+
+### 目录结构
+
+```
+cmd/server/main.go          入口
+internal/api/               HTTP 处理器
+  router.go                 路由、认证接口、/media、SPA
+  security.go               真实 IP、WebSocket 同源校验、安全响应头（第 1 批新增）
+  docker.go                 容器、镜像、网络、日志/终端 WS
+  compose.go                Compose 扫描、YAML 读写、执行
+  settings_apps.go          设置、应用、上传
+  favicon.go                抓取网站图标
+internal/auth/auth.go       管理员凭据、会话、限速
+internal/db/                SQLite 迁移、存取
+internal/docker/client.go   Docker Engine API 客户端
+internal/compose/manager.go Compose 目录与 CLI
+web/src/App.vue             首页、登录、Initial Setup
+web/src/components/
+  DockerModal.vue           Docker 中心（第 2、3 批的主要改动文件）
+  SettingsModal.vue         设置（含 Account 页）
+  LogDrawer / TerminalDrawer / ComposeEditorModal / ComposeOutputDrawer / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon
+```
+
+### 构建与运行（由用户执行）
+
+```bash
+docker compose up -d --build              # 三阶段 Dockerfile：node 构建前端 → go 编译 → alpine + docker-cli
+# 本地开发
+cd web && npm install && npm run dev      # :5173，代理 /api 到 :8080
+go run ./cmd/server                       # 需先 npm run build 生成 web/dist
+```
+
+Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编译，但不做部署和提交。
+
+### 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `LISTEN_ADDR` | `:8080` | 监听地址 |
+| `DATA_DIR` | `/app/data` | SQLite、壁纸、图标目录 |
+| `STACK_ROOTS` | `/docker` | Compose 根目录（逗号分隔） |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
+| `REQUIRE_SETUP_TOKEN` | 关 | 设为 `true` 时，初始化需要输入日志中打印的一次性令牌 |
+| `SETUP_TOKEN` | 空 | 直接指定初始化令牌 |
+| `TRUSTED_PROXIES` | 空 | 反代的 IP/CIDR；只信任来自这些地址的 `X-Forwarded-*` |
+| `ALLOWED_ORIGINS` | 空 | 额外允许的 WebSocket 来源 |
+
+---
+
+## 进度
+
+### ✅ 第 1 批：安全加固 + 账号初始化（已完成，用户已应用）
+
+- 去掉默认密码 `admin` 和 `ADMIN_PASSWORD`。无管理员时，点击 Settings 或 Docker 会弹出 Initial Setup（用户名、密码、确认密码，至少 8 位，bcrypt 存储）。旧库只有密码、没有用户名时，也视为需要初始化。
+- 解锁弹窗改为 Username + Password。
+- Settings 新增 Account 页：修改用户名和密码（需要当前密码），登出、登出所有设备。改密码后其他会话失效。
+- WebSocket（日志、终端）做同源校验。
+- 登录限速改为按真实 IP（不含端口）计数。移除了 chi 的 `middleware.RealIP`，`X-Forwarded-For` 只信任 `TRUSTED_PROXIES`。
+- 会话 token 以 SHA-256 哈希存储（迁移时清空旧会话）。
+- 安全响应头：CSP、X-Frame-Options、nosniff。`/media` 使用沙箱 CSP。修复 `/media` 路径前缀校验。
+- `/api/bootstrap` 不再返回 `admin_*` 字段。
+- 新增 README.md，`docker-compose.yml` 中加入可选环境变量注释。
+
+### 🧪 第 2 批：快速 UI 改动（第 1、4、5、9 项）—— 代码已完成，等待用户实测
+
+> 实现：全局 `user-select` 在 `App.vue` 的非 scoped 样式中；删除按钮用 `.del-btn`（内联 SVG）；旧库 `site_title` 仅当值恰为 `YRM Home` 时迁移为 `yrm_home`。
+
+**1. 全局防误选高亮**
+- 原因：界面文字没有禁止选中，按钮、弹窗标题、提示文字一碰就出现蓝底高亮。
+- 做法：全局设置 `user-select: none`，只对 `input`、`textarea`、日志内容（`pre`）和 `code` 路径保留可选中复制。
+- 现状：只有 `AppIcon.vue`、`FramingModal.vue` 两处局部设置。
+
+**4. `Del` → 垃圾桶 SVG + `Delete`**
+- 做法：全站按钮的 `Del` 统一换成垃圾桶 SVG 图标加完整单词 `Delete`。
+- 现状：剩 3 处，分别在 `SettingsModal.vue` 应用列表、`DockerModal.vue` 容器列表和镜像列表。
+
+**5. 删掉 Docker Source 描述**
+- 做法：去掉 `Unix socket or TCP endpoint used to connect to the Docker Engine.`（`DockerModal.vue` 中的 `.cfg-desc`），只保留标题和输入框。
+
+**9. 统一命名 `yrm_home`**
+- 做法：`docker-compose.yml`、容器名、站点标题、内部标识统一为 `yrm_home`。
+- 现状：剩下的不一致有 `db.go` 默认 `site_title` 为 `YRM Home`、`main.go` 日志写的是 `yrm-home`、`web/package.json` 的 name 为 `yrm-home-web`、favicon 抓取的 UA 是 `YRM-Home/2.0`。注意：已有数据库中的 `site_title` 不会被默认值覆盖。
+
+### ⏳ 第 3 批：大功能（第 3、6、7、8 项）
+
+**3. External Compose 可控**
+- 原因：容器只挂载了 `/docker`，在 `/home/...`、`/tmp/...` 等目录启动的 Compose，YAML 文件在容器里看不到，CLI 无法操作。
+- 已定决策：
+  - External 项目通过 Docker Engine API 按 `com.docker.compose.project` 标签批量 **Start / Stop / Restart**。
+  - **YAML、Pull、Down 置灰**，鼠标悬停时显示 `com.docker.compose.project.config_files` 里的宿主机路径，提示挂载对应目录即可编辑。没有 YAML 就无法正确执行 pull/down，硬做会残留网络。
+- 现状：`compose.go` 已把 External 项目列出来（`Dir` 为空），但前端按钮照常显示，点击会失败。`ContainerSummary` 还没读取 `config_files` 标签。
+
+**6. Overview 改版**
+- 去掉 `Stopped Containers (N)` 卡片，改成顶部两栏 + 下方监控：
+  - 左上 Health 卡：全部运行时显示绿色大勾「Healthy」，加项目、容器、镜像汇总；有容器异常停止时变橙或红，并列出异常项。
+  - 右上 Engine 卡：Docker 版本、OS、CPU 核数、总内存、Compose 默认根目录。
+  - 下方：运行中容器的实时 CPU% 和内存占用列表，按占用排序。
+- 现状：后端没有统计接口。需要新增，用 `/containers/{id}/stats?stream=false` 并发拉取，注意超时。
+
+**7. Containers / Compose 按钮收敛**
+- 每行只保留一个主按钮（SVG）：运行中显示停止/电源图标，已停止显示播放三角。
+- 其余操作放进 `•••` 更多菜单（每项带 SVG 图标）：
+  - Containers：Restart / Logs / Terminal / Delete
+  - Compose：YAML / Restart / Pull / Terminal / Down
+- 现状：容器每行 6 个按钮，Compose 每行 7 个按钮。Images 页已有一个 `•••` 菜单，可以参考。
+
+**8. Network**
+- Bug：所有网络都显示 `No attached containers`，因为 Docker `/networks` 列表接口不返回挂载信息（`client.go` 的 `ListNetworks`）。
+- 已定决策：改为从容器 inspect 的 `NetworkSettings.Networks` 反推每个网络下的容器。
+- 做成全宽可展开的网络列表，显示名称、Driver、子网/网关、挂载容器。
+- 右上角增加 `+ New Network`，并允许删除未使用的自定义网络（`bridge`、`host`、`none` 不可删）。
+- 把 Occupied Ports 从并排双栏中拿出来，页面顶部做 `Networks | Ports` 子标签，两个视图各自全宽。
+
+---
+
+## 已知注意事项
+
+- **TRUSTED_PROXIES**：通过 Nginx、Caddy 等反代访问时必须配置。否则所有请求都被当作来自代理 IP，登录限速可能误锁所有人，Cookie 也不会带 Secure。反代如果改写了 Host，WebSocket 同源校验依赖 `X-Forwarded-Host`（同样需要代理在可信列表中）或 `ALLOWED_ORIGINS`。
+- **Ubuntu 宿主机**：需要安装 `docker-compose-v2`（`docker compose` 插件），旧的 `docker-compose` v1 不兼容。
+- **Docker 相关页面未经实机测试**：第 1 批的开发环境没有 Docker 引擎，Docker 中心的所有行为都以用户虚拟机上的实测为准。
+- **安全边界**：挂载 `docker.sock` 等于 root。面板不要直接暴露到公网，应放在 VPN 或带认证的反代后面。
+- CSP 是 `script-src 'self'`：不要引入内联脚本或 CDN 脚本，也不要用 `eval`。外部图片允许加载。

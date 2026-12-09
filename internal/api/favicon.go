@@ -70,7 +70,7 @@ func discoverIconCandidates(client *http.Client, base *url.URL) []string {
 
 	req, err := http.NewRequest(http.MethodGet, base.String(), nil)
 	if err == nil {
-		req.Header.Set("User-Agent", "Mozilla/5.0 YRM-Home/2.0")
+		req.Header.Set("User-Agent", "Mozilla/5.0 yrm_home/2.0")
 		if resp, err := client.Do(req); err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
@@ -105,7 +105,7 @@ func (s *Server) downloadAndCacheIcon(client *http.Client, iconURL string) (stri
 	if err != nil {
 		return "", false
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 YRM-Home/2.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0 yrm_home/2.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", false

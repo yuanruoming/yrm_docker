@@ -54,7 +54,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("yrm-home listening on %s (data=%s)", addr, dataDir)
+		log.Printf("yrm_home listening on %s (data=%s)", addr, dataDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}

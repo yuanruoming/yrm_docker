@@ -520,7 +520,7 @@ watch(() => props.open, (val) => {
                   <button class="btn small act" @click="runContainerAction(c, 'restart')">Restart</button>
                   <button class="btn small act" @click="openLogs(c)">Logs</button>
                   <button class="btn small act" :disabled="c.state !== 'running'" @click="openTerminal(c)">Terminal</button>
-                  <button class="btn small act danger" @click="runContainerAction(c, 'remove')">Del</button>
+                  <button class="btn small act danger del-btn" @click="runContainerAction(c, 'remove')"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete</span></button>
                 </div>
                 <div v-if="!filteredContainers.length" class="empty-ok">No containers found.</div>
               </div>
@@ -539,7 +539,7 @@ watch(() => props.open, (val) => {
                     </div>
                     <div class="c-sub">{{ img.shortID }} · {{ formatBytes(img.size) }}</div>
                   </div>
-                  <button class="btn small act danger" @click="removeImage(img)">Del</button>
+                  <button class="btn small act danger del-btn" @click="removeImage(img)"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete</span></button>
                 </div>
                 <div v-if="!filteredImages.length" class="empty-ok">No local images.</div>
               </div>
@@ -585,7 +585,6 @@ watch(() => props.open, (val) => {
           <div v-else-if="tab === 'settings'" class="settings-page">
             <div class="panel cfg-card">
               <h3>Docker Source</h3>
-              <p class="cfg-desc">Unix socket or TCP endpoint used to connect to the Docker Engine.</p>
               <div class="row">
                 <input v-model="dockerHostInput" class="text-in" placeholder="unix:///var/run/docker.sock" />
                 <button class="btn primary" @click="saveDockerSettings()">Save</button>
@@ -896,6 +895,8 @@ watch(() => props.open, (val) => {
 .btn.primary { background: #3b82f6; border-color: #60a5fa; }
 .btn.green { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.45); color: #bbf7d0; }
 .btn.danger { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+.del-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.del-btn .ic { flex: none; }
 .empty-ok { margin: auto; font-size: 13px; color: rgba(255, 255, 255, 0.55); }
 
 .sub-backdrop {

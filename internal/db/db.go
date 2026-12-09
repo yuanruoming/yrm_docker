@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 func (s *Store) seedDefaults() error {
 	defaults := map[string]string{
-		"site_title":           "YRM Home",
+		"site_title":           "yrm_home",
 		"wallpaper_url":        "",
 		"wallpaper_pos_x":      "50",
 		"wallpaper_pos_y":      "50",
@@ -127,6 +127,10 @@ func (s *Store) seedDefaults() error {
 		if _, err := s.DB.Exec(`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`, k, v); err != nil {
 			return fmt.Errorf("seed setting %s: %w", k, err)
 		}
+	}
+	// Rename the old untouched default title; custom titles are left alone.
+	if _, err := s.DB.Exec(`UPDATE settings SET value = 'yrm_home' WHERE key = 'site_title' AND value = 'YRM Home'`); err != nil {
+		return fmt.Errorf("migrate site_title: %w", err)
 	}
 
 	return nil

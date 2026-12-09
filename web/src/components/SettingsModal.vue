@@ -396,7 +396,7 @@ async function togglePlaylistItem(wp) {
                 {{ app.pinned ? 'Pinned' : 'Pin' }}
               </button>
               <button class="btn small act-btn" @click="openEditApp(app)">Edit</button>
-              <button class="btn small act-btn danger" @click="deleteApp(app)">Del</button>
+              <button class="btn small danger del-btn" @click="deleteApp(app)"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete</span></button>
             </div>
             <div v-if="!apps.length" class="empty-state">
               No apps yet. Click <strong>Add +</strong> to create one.
@@ -835,6 +835,8 @@ async function togglePlaylistItem(wp) {
 .btn.small { padding: 5px 9px; }
 .pin-btn { width: 64px; text-align: center; }
 .act-btn { width: 48px; text-align: center; }
+.del-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.del-btn .ic { flex: none; }
 .btn.active { background: rgba(46, 204, 113, 0.25); border-color: rgba(46, 204, 113, 0.5); }
 .upload-btn { display: inline-flex; align-items: center; }
 
