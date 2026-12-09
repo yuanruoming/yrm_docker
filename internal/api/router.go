@@ -91,6 +91,8 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/docker/networks", s.handleDockerCreateNetwork)
 			protected.Delete("/docker/networks/{id}", s.handleDockerRemoveNetwork)
 			protected.Get("/docker/stats", s.handleDockerStats)
+			protected.Get("/docker/disk-usage", s.handleDockerDiskUsage)
+			protected.Post("/docker/cleanup", s.handleDockerCleanup)
 
 			protected.Get("/docker/compose/settings", s.handleComposeSettings)
 			protected.Put("/docker/compose/settings", s.handleUpdateComposeSettings)

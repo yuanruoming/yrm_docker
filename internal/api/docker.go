@@ -238,6 +238,56 @@ func (s *Server) handleDockerPruneImages(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"reclaimed": reclaimed})
 }
 
+// handleDockerDiskUsage returns `docker system df` totals for the Overview storage card.
+func (s *Server) handleDockerDiskUsage(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	du, err := s.docker.GetDiskUsage(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, du)
+}
+
+// handleDockerCleanup prunes the chosen kinds of unused objects. Stopped containers go
+// first so the images they held can be freed in the same run.
+func (s *Server) handleDockerCleanup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Targets []string `json:"targets"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	want := map[string]bool{}
+	for _, t := range body.Targets {
+		want[t] = true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+
+	var total int64
+	var errs []string
+	for _, kind := range []string{"containers", "images", "buildcache", "volumes"} {
+		if !want[kind] {
+			continue
+		}
+		n, err := s.docker.Prune(ctx, kind)
+		if err != nil {
+			errs = append(errs, kind+": "+err.Error())
+			continue
+		}
+		total += n
+	}
+	if len(errs) > 0 && total == 0 {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": strings.Join(errs, "; ")})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reclaimed": total, "errors": errs})
+}
+
 func (s *Server) handleDockerNetworks(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()

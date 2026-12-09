@@ -40,7 +40,6 @@ const showDefaultRootPicker = ref(false)
 
 // Images & Network
 const images = ref([])
-const showImagesMenu = ref(false)
 const showPullModal = ref(false)
 const pullImageRef = ref('')
 const pulling = ref(false)
@@ -590,11 +589,18 @@ function containerContextMenu(ev, c) {
   ])
 }
 
-function imageContextMenu(ev, img) {
-  openContextMenu(ev, [
-    { label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) },
-  ])
+function imageMenu(img) {
+  return [{ label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) }]
 }
+
+function imageContextMenu(ev, img) {
+  openContextMenu(ev, imageMenu(img))
+}
+
+const imagesHeaderMenu = computed(() => [
+  { label: 'Prune Dangling Images', icon: 'trash', action: pruneImages },
+  { label: 'Clean Up Disk…', icon: 'trash', action: openCleanup },
+])
 
 async function saveDockerSettings(newRoot) {
   try {
@@ -655,7 +661,6 @@ async function removeImage(img) {
 }
 
 async function pruneImages() {
-  showImagesMenu.value = false
   if (!(await confirmDialog({
     title: 'Prune dangling images?',
     message: 'All unused dangling (<none>) images will be removed.',
@@ -674,12 +679,10 @@ async function pruneImages() {
 function switchTab(next) {
   tab.value = next
   query.value = ''
-  showImagesMenu.value = false
 }
 
 // The window is only hidden when closed, so tab / search / expanded cards survive.
 watch(() => props.open, (val) => {
-  showImagesMenu.value = false
   if (val) {
     loadData()
   } else {
@@ -797,6 +800,104 @@ function formatMem(bytes) {
   return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB'
 }
 
+const usageTotals = computed(() => {
+  let cpu = 0
+  let mem = 0
+  for (const st of stats.value) {
+    cpu += st.cpuPercent || 0
+    mem += st.memUsage || 0
+  }
+  const cores = overview.value.ncpu || 1
+  const memTotal = overview.value.memTotalBytes || 0
+  return {
+    cpu,
+    cpuOfHost: Math.min(100, cpu / cores),
+    mem,
+    memTotal,
+    memOfHost: memTotal ? Math.min(100, (mem / memTotal) * 100) : 0,
+  }
+})
+
+// ---- Overview: storage (docker system df) + cleanup ----
+const disk = ref(null)
+const diskLoading = ref(false)
+const diskError = ref('')
+
+const DISK_KINDS = [
+  { key: 'images', label: 'Images', icon: 'images', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
+  { key: 'containers', label: 'Containers', icon: 'containers', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
+  { key: 'volumes', label: 'Volumes', icon: 'compose', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
+  { key: 'buildCache', label: 'Build Cache', icon: 'pull', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
+]
+
+const diskTotal = computed(() => {
+  if (!disk.value) return { size: 0, reclaimable: 0 }
+  let size = 0
+  let reclaimable = 0
+  for (const k of DISK_KINDS) {
+    size += disk.value[k.key]?.size || 0
+    reclaimable += disk.value[k.key]?.reclaimable || 0
+  }
+  return { size, reclaimable }
+})
+
+async function loadDiskUsage() {
+  if (diskLoading.value) return
+  diskLoading.value = true
+  diskError.value = ''
+  try {
+    disk.value = await apiFetch('/api/docker/disk-usage')
+  } catch (e) {
+    diskError.value = e.message || 'Failed to read disk usage'
+  } finally {
+    diskLoading.value = false
+  }
+}
+
+// Disk usage is slow-ish to compute, so it loads when Overview opens, not on a timer.
+watch(() => props.open && tab.value === 'overview', (active) => {
+  if (active) loadDiskUsage()
+}, { immediate: true })
+
+const showCleanup = ref(false)
+const cleaning = ref(false)
+const cleanupSel = reactive({ containers: true, images: true, buildcache: true, volumes: false })
+
+const cleanupTotal = computed(() => {
+  if (!disk.value) return 0
+  return DISK_KINDS.reduce((sum, k) => sum + (cleanupSel[k.prune] ? disk.value[k.key]?.reclaimable || 0 : 0), 0)
+})
+
+function openCleanup() {
+  Object.assign(cleanupSel, { containers: true, images: true, buildcache: true, volumes: false })
+  showCleanup.value = true
+  loadDiskUsage()
+}
+
+async function runCleanup() {
+  const targets = Object.keys(cleanupSel).filter((k) => cleanupSel[k])
+  if (!targets.length) return
+  if (cleanupSel.volumes && !(await confirmDialog({
+    title: 'Delete unused volumes?',
+    message: 'Data stored in volumes that no container uses will be deleted permanently.',
+    confirmText: 'Delete Volumes',
+    danger: true,
+  }))) return
+  cleaning.value = true
+  try {
+    const res = await apiFetch('/api/docker/cleanup', { method: 'POST', body: JSON.stringify({ targets }) })
+    showCleanup.value = false
+    if (res.errors?.length) toast.error(`Freed ${formatBytes(res.reclaimed)}, but some steps failed: ${res.errors.join('; ')}`)
+    else toast.success(`Clean up finished · freed ${formatBytes(res.reclaimed)}`)
+  } catch (e) {
+    toast.error(e.message || 'Clean up failed')
+  } finally {
+    cleaning.value = false
+    loadDiskUsage()
+    loadData()
+  }
+}
+
 // ---- Network: networks list + ports ----
 const netSub = ref('networks')
 const netExpanded = ref({})
@@ -895,14 +996,13 @@ async function removeNetwork(n) {
     :heading="tabTitle"
     @select="switchTab"
     @close="emit('close')"
-    @click="showImagesMenu = false"
   >
     <template #actions>
 
             <input
               v-if="tab === 'compose' || tab === 'containers' || tab === 'images' || tab === 'network'"
               v-model="query"
-              class="head-search"
+              class="text-in head-search"
               placeholder="Search..."
             />
 
@@ -918,13 +1018,10 @@ async function removeNetwork(n) {
               + New Compose
             </button>
 
-            <div v-if="tab === 'images'" class="img-actions" @click.stop>
-              <button class="btn small" @click="showImagesMenu = !showImagesMenu">•••</button>
-              <button class="btn primary small" @click="showPullModal = true">+ Add Image</button>
-              <div v-if="showImagesMenu" class="pop-menu">
-                <button @click="pruneImages">Prune Unused</button>
-              </div>
-            </div>
+            <template v-if="tab === 'images'">
+              <ActionMenu :items="imagesHeaderMenu" />
+              <button class="btn primary small" @click="showPullModal = true"><Icon name="plus" :size="13" /><span>Add Image</span></button>
+            </template>
 
     </template>
 
@@ -936,97 +1033,144 @@ async function removeNetwork(n) {
               <button class="btn small" @click="switchTab('settings')">Configure Source in Settings</button>
             </div>
             <template v-else>
-              <div class="ov-top">
-                <!-- Health -->
-                <section class="ov-card health" :class="health.level">
-                  <div class="hl-head">
-                    <div class="hl-badge">
-                      <Icon :name="health.level === 'ok' ? 'check' : 'alert'" :size="30" :stroke="2.4" />
-                    </div>
-                    <div>
-                      <div class="hl-title">{{ health.title }}</div>
-                      <div class="hl-detail">{{ health.detail }}</div>
-                    </div>
-                  </div>
-                  <div class="hl-stats">
-                    <button class="hl-stat" @click="switchTab('compose')">
-                      <span class="hl-num">{{ projectSummary.running }}<small>/{{ projectSummary.total }}</small></span>
-                      <span class="hl-lbl">Projects running</span>
-                    </button>
-                    <button class="hl-stat" @click="switchTab('containers')">
-                      <span class="hl-num">{{ health.running }}<small>/{{ health.total }}</small></span>
-                      <span class="hl-lbl">Containers running</span>
-                    </button>
-                    <button class="hl-stat" @click="switchTab('images')">
-                      <span class="hl-num">{{ images.length }}</span>
-                      <span class="hl-lbl">Images · {{ formatBytes(imagesSize) }}</span>
-                    </button>
-                  </div>
-                  <div v-if="healthIssues.length" class="hl-issues">
-                    <div
-                      v-for="c in healthIssues"
-                      :key="c.id"
-                      class="hl-issue"
-                      @contextmenu="containerContextMenu($event, c)"
-                    >
-                      <span class="dot" :class="isAbnormal(c) ? 'bad' : 'stopped'"></span>
-                      <div class="c-meta">
-                        <div class="sub-name">{{ c.name }}</div>
-                        <div class="c-sub">{{ issueText(c) }}</div>
-                      </div>
-                      <button class="mini-btn" title="Logs" @click="openLogs(c)"><Icon name="logs" :size="14" /></button>
-                      <button class="mini-btn" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /></button>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- Engine -->
-                <section class="ov-card engine">
-                  <h3 class="ov-h">Engine</h3>
-                  <dl class="eng-list">
-                    <div><dt>Docker</dt><dd>{{ overview.serverVersion || '—' }}</dd></div>
-                    <div><dt>System</dt><dd>{{ overview.operatingSystem || '—' }}</dd></div>
-                    <div><dt>Architecture</dt><dd>{{ overview.architecture || '—' }}</dd></div>
-                    <div><dt>CPU</dt><dd>{{ overview.ncpu || 0 }} cores</dd></div>
-                    <div><dt>Memory</dt><dd>{{ formatBytes(overview.memTotalBytes) }}</dd></div>
-                    <div><dt>Compose root</dt><dd><code>{{ defaultComposeRoot }}</code></dd></div>
-                  </dl>
-                </section>
-              </div>
-
-              <!-- Resource usage -->
-              <section class="ov-card usage">
-                <div class="us-head">
-                  <h3 class="ov-h">Resource Usage <span class="us-live">live · 5s</span></h3>
-                  <div class="seg">
-                    <button :class="{ on: statsSort === 'cpu' }" @click="statsSort = 'cpu'">CPU</button>
-                    <button :class="{ on: statsSort === 'mem' }" @click="statsSort = 'mem'">Memory</button>
+              <!-- Status banner -->
+              <section class="ov-banner" :class="health.level">
+                <div class="bn-main">
+                  <div class="bn-badge"><Icon :name="health.level === 'ok' ? 'check' : 'alert'" :size="22" :stroke="2.4" /></div>
+                  <div class="bn-text">
+                    <div class="bn-title">{{ health.title }}</div>
+                    <div class="bn-detail">{{ health.detail }}</div>
                   </div>
                 </div>
-                <div class="us-list">
-                  <div class="us-row us-cols">
-                    <span>Container</span><span>CPU</span><span>Memory</span>
-                  </div>
-                  <div v-for="st in sortedStats" :key="st.id" class="us-row">
-                    <div class="us-name">
-                      <span class="dot running"></span>
-                      <span class="c-name">{{ st.name }}</span>
-                      <span v-if="st.project" class="us-proj">{{ st.project }}</span>
-                    </div>
-                    <div class="us-metric">
-                      <div class="bar"><i class="cpu" :style="{ width: cpuBar(st) + '%' }"></i></div>
-                      <span>{{ st.cpuPercent.toFixed(1) }}%</span>
-                    </div>
-                    <div class="us-metric">
-                      <div class="bar"><i class="mem" :style="{ width: memBar(st) + '%' }"></i></div>
-                      <span>{{ formatMem(st.memUsage) }}</span>
-                    </div>
-                  </div>
-                  <div v-if="!sortedStats.length" class="empty-ok us-empty">
-                    {{ statsLoaded ? 'No running containers.' : 'Collecting usage…' }}
+                <div v-if="healthIssues.length" class="bn-issues">
+                  <div
+                    v-for="c in healthIssues"
+                    :key="c.id"
+                    class="bn-issue"
+                    @contextmenu="containerContextMenu($event, c)"
+                  >
+                    <span class="dot" :class="isAbnormal(c) ? 'bad' : 'stopped'"></span>
+                    <span class="bn-name">{{ c.name }}</span>
+                    <span class="bn-why">{{ issueText(c) }}</span>
+                    <button class="mini-btn" title="Logs" @click="openLogs(c)"><Icon name="logs" :size="14" /></button>
+                    <button class="mini-btn" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /></button>
                   </div>
                 </div>
               </section>
+
+              <!-- Key numbers -->
+              <div class="ov-kpis">
+                <button class="kpi" @click="switchTab('compose')">
+                  <span class="kpi-icon"><Icon name="compose" :size="17" /></span>
+                  <span class="kpi-num">{{ projectSummary.running }}<small> / {{ projectSummary.total }}</small></span>
+                  <span class="kpi-lbl">Projects running</span>
+                </button>
+                <button class="kpi" @click="switchTab('containers')">
+                  <span class="kpi-icon"><Icon name="containers" :size="17" /></span>
+                  <span class="kpi-num">{{ health.running }}<small> / {{ health.total }}</small></span>
+                  <span class="kpi-lbl">Containers running</span>
+                </button>
+                <button class="kpi" @click="switchTab('images')">
+                  <span class="kpi-icon"><Icon name="images" :size="17" /></span>
+                  <span class="kpi-num">{{ images.length }}</span>
+                  <span class="kpi-lbl">Images · {{ formatBytes(imagesSize) }}</span>
+                </button>
+                <button class="kpi" @click="openCleanup">
+                  <span class="kpi-icon"><Icon name="disk" :size="17" /></span>
+                  <span class="kpi-num">{{ disk ? formatBytes(diskTotal.size) : '…' }}</span>
+                  <span class="kpi-lbl">{{ disk && diskTotal.reclaimable ? formatBytes(diskTotal.reclaimable) + ' can be freed' : 'Docker disk usage' }}</span>
+                </button>
+              </div>
+
+              <div class="ov-grid">
+                <!-- Resource usage -->
+                <section class="ov-card usage">
+                  <div class="us-head">
+                    <h3 class="ov-h">Resource Usage <span class="us-live">live · 5s</span></h3>
+                    <div class="seg">
+                      <button :class="{ on: statsSort === 'cpu' }" @click="statsSort = 'cpu'">CPU</button>
+                      <button :class="{ on: statsSort === 'mem' }" @click="statsSort = 'mem'">Memory</button>
+                    </div>
+                  </div>
+                  <div class="us-totals">
+                    <div class="us-total">
+                      <div class="us-total-top"><span>CPU</span><b>{{ usageTotals.cpu.toFixed(1) }}%</b></div>
+                      <div class="bar"><i class="cpu" :style="{ width: usageTotals.cpuOfHost + '%' }"></i></div>
+                      <div class="us-total-sub">of {{ overview.ncpu || 0 }} cores · {{ usageTotals.cpuOfHost.toFixed(1) }}% of host</div>
+                    </div>
+                    <div class="us-total">
+                      <div class="us-total-top"><span>Memory</span><b>{{ formatMem(usageTotals.mem) }}</b></div>
+                      <div class="bar"><i class="mem" :style="{ width: usageTotals.memOfHost + '%' }"></i></div>
+                      <div class="us-total-sub">of {{ formatBytes(usageTotals.memTotal) }} · {{ usageTotals.memOfHost.toFixed(0) }}% of host</div>
+                    </div>
+                  </div>
+                  <div class="us-list">
+                    <div class="us-row us-cols">
+                      <span>Container</span><span>CPU</span><span>Memory</span>
+                    </div>
+                    <div class="us-scroll">
+                      <div v-for="st in sortedStats" :key="st.id" class="us-row">
+                        <div class="us-name">
+                          <span class="dot running"></span>
+                          <span class="c-name">{{ st.name }}</span>
+                          <span v-if="st.project" class="us-proj">{{ st.project }}</span>
+                        </div>
+                        <div class="us-metric">
+                          <div class="bar"><i class="cpu" :style="{ width: cpuBar(st) + '%' }"></i></div>
+                          <span>{{ st.cpuPercent.toFixed(1) }}%</span>
+                        </div>
+                        <div class="us-metric">
+                          <div class="bar"><i class="mem" :style="{ width: memBar(st) + '%' }"></i></div>
+                          <span>{{ formatMem(st.memUsage) }}</span>
+                        </div>
+                      </div>
+                      <div v-if="!sortedStats.length" class="empty-ok us-empty">
+                        {{ statsLoaded ? 'No running containers.' : 'Collecting usage…' }}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <div class="ov-side">
+                  <!-- Storage -->
+                  <section class="ov-card storage">
+                    <div class="st-head">
+                      <h3 class="ov-h">Storage</h3>
+                      <button class="btn small" :disabled="!disk" @click="openCleanup"><Icon name="broom" :size="13" /><span>Clean Up</span></button>
+                    </div>
+                    <div v-if="!disk" class="st-empty">{{ diskError || 'Calculating…' }}</div>
+                    <template v-else>
+                      <div class="st-total">
+                        <b>{{ formatBytes(diskTotal.size) }}</b>
+                        <span>used by Docker<template v-if="diskTotal.reclaimable"> · {{ formatBytes(diskTotal.reclaimable) }} can be freed</template></span>
+                      </div>
+                      <div class="st-rows">
+                        <div v-for="k in DISK_KINDS" :key="k.key" class="st-row">
+                          <span class="st-icon"><Icon :name="k.icon" :size="14" /></span>
+                          <div class="st-meta">
+                            <div class="st-line">
+                              <span>{{ k.label }} <em>{{ disk[k.key].count }}</em></span>
+                              <b>{{ formatBytes(disk[k.key].size) }}</b>
+                            </div>
+                            <div class="bar thin"><i class="disk" :style="{ width: (diskTotal.size ? (disk[k.key].size / diskTotal.size) * 100 : 0) + '%' }"></i></div>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                  </section>
+
+                  <!-- Engine -->
+                  <section class="ov-card engine">
+                    <h3 class="ov-h">Engine</h3>
+                    <dl class="eng-list">
+                      <div><dt>Docker</dt><dd>{{ overview.serverVersion || '—' }}</dd></div>
+                      <div><dt>System</dt><dd>{{ overview.operatingSystem || '—' }}</dd></div>
+                      <div><dt>Hardware</dt><dd>{{ overview.ncpu || 0 }} cores · {{ formatBytes(overview.memTotalBytes) }} · {{ overview.architecture || '—' }}</dd></div>
+                      <div><dt>Compose root</dt><dd><code>{{ defaultComposeRoot }}</code></dd></div>
+                    </dl>
+                  </section>
+                </div>
+              </div>
             </template>
           </div>
 
@@ -1132,20 +1276,24 @@ async function removeNetwork(n) {
 
           <!-- IMAGES -->
           <div v-else-if="tab === 'images'" class="ct-page">
-            <div class="panel list-panel">
-              <div class="c-list">
-                <div v-for="img in filteredImages" :key="img.id" class="c-row" @contextmenu="imageContextMenu($event, img)">
+            <div class="card-list">
+              <div v-for="img in filteredImages" :key="img.id" class="item-card" @contextmenu="imageContextMenu($event, img)">
+                <div class="item-main static">
+                  <div class="item-icon"><Icon name="images" :size="17" /></div>
                   <div class="c-meta">
                     <div class="c-title">
-                      <span>{{ img.repoTags[0] }}</span>
-                      <span v-if="img.containers > 0" class="badge compose">In Use</span>
+                      <span class="c-name">{{ img.repoTags[0] }}</span>
+                      <span v-if="img.containers > 0" class="pill running"><i></i>In use</span>
+                      <span v-else class="pill stopped">Unused</span>
                     </div>
                     <div class="c-sub">{{ img.shortID }} · {{ formatBytes(img.size) }}</div>
                   </div>
-                  <button class="btn small act danger del-btn" @click="removeImage(img)"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete</span></button>
+                  <div class="item-actions">
+                    <ActionMenu :items="imageMenu(img)" />
+                  </div>
                 </div>
-                <div v-if="!filteredImages.length" class="empty-ok">No local images.</div>
               </div>
+              <div v-if="!filteredImages.length" class="empty-ok">No local images.</div>
             </div>
           </div>
 
@@ -1268,6 +1416,28 @@ async function removeNetwork(n) {
       </template>
     </BaseModal>
 
+    <!-- Clean Up Disk -->
+    <BaseModal :open="showCleanup" title="Clean Up Disk" :width="460" form @close="showCleanup = false" @submit="runCleanup">
+      <p class="form-hint">Running containers and the images, volumes and cache they use are never touched.</p>
+      <div class="cu-list">
+        <label v-for="k in DISK_KINDS" :key="k.key" class="cu-row" :class="{ risky: k.risky }">
+          <input v-model="cleanupSel[k.prune]" type="checkbox" />
+          <div class="cu-meta">
+            <div class="cu-name">{{ k.pruneLabel }}</div>
+            <div class="cu-hint">{{ k.hint }}</div>
+          </div>
+          <span class="cu-size">{{ disk ? formatBytes(disk[k.key].reclaimable) : '…' }}</span>
+        </label>
+      </div>
+      <template #footer>
+        <span class="cu-total">Frees up to <b>{{ formatBytes(cleanupTotal) }}</b></span>
+        <button type="button" class="btn" @click="showCleanup = false">Cancel</button>
+        <button type="submit" class="btn primary" :disabled="cleaning || !Object.values(cleanupSel).some(Boolean)">
+          {{ cleaning ? 'Cleaning…' : 'Clean Up' }}
+        </button>
+      </template>
+    </BaseModal>
+
     <!-- Pull Image -->
     <BaseModal :open="showPullModal" title="Pull Image" form @close="showPullModal = false" @submit="pullImage">
       <label class="field">
@@ -1301,71 +1471,45 @@ async function removeNetwork(n) {
 </template>
 
 <style scoped>
-.head-search {
-  width: 210px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  font-size: 12px;
-  outline: none;
-}
-.img-actions { position: relative; display: flex; align-items: center; gap: 6px; }
-.pop-menu {
-  position: absolute;
-  top: 34px;
-  right: 92px;
-  background: rgba(22, 28, 42, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  padding: 4px;
-  z-index: 20;
-  min-width: 130px;
-}
-.pop-menu button {
-  width: 100%;
-  text-align: left;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: #fecaca;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pop-menu button:hover { background: rgba(239, 68, 68, 0.18); }
-
-.msg-ok { color: #86efac; font-size: 12px; }
-.msg-err { color: #fca5a5; font-size: 12px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.offline-box { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: rgba(255, 255, 255, 0.72); }
-.offline-box p { font-size: 12px; color: rgba(255, 255, 255, 0.48); }
+.head-search { width: 210px; padding: 6px 10px; font-size: 12px; }
+.offline-box { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--c-text-2); }
+.offline-box p { font-size: 12px; color: var(--c-text-3); }
 
 .ov-page, .ct-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .settings-page { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
 .cfg-card { display: flex; flex-direction: column; gap: 8px; }
 .cfg-card h3 { font-size: 14px; }
-.cfg-desc { font-size: 12px; color: rgba(255, 255, 255, 0.58); }
+.cfg-desc { font-size: 12px; color: var(--c-text-3); }
 .cfg-desc code { background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 5px; }
 
 /* Overview */
 .ov-page { overflow-y: auto; }
-.ov-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; flex-shrink: 0; }
 .ov-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 16px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
   padding: 16px 18px;
 }
-.ov-h { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
-.health { display: flex; flex-direction: column; gap: 14px; --hl: #22c55e; --hl-soft: rgba(34, 197, 94, 0.16); }
-.health.warn { --hl: #f59e0b; --hl-soft: rgba(245, 158, 11, 0.16); }
-.health.bad { --hl: #ef4444; --hl-soft: rgba(239, 68, 68, 0.16); }
-.health { border-color: color-mix(in srgb, var(--hl) 35%, transparent); }
-.hl-head { display: flex; align-items: center; gap: 14px; }
-.hl-badge {
-  width: 54px;
-  height: 54px;
+.ov-h { font-size: var(--fs-md); font-weight: 600; color: var(--c-text); }
+
+.ov-banner {
+  --hl: var(--c-success);
+  --hl-soft: rgba(34, 197, 94, 0.14);
+  flex-shrink: 0;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--hl) 35%, transparent);
+  background: linear-gradient(90deg, var(--hl-soft), transparent 70%);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ov-banner.warn { --hl: var(--c-warn); --hl-soft: rgba(245, 158, 11, 0.14); }
+.ov-banner.bad { --hl: var(--c-danger); --hl-soft: rgba(239, 68, 68, 0.14); }
+.bn-main { display: flex; align-items: center; gap: 12px; }
+.bn-badge {
+  width: 38px;
+  height: 38px;
   flex: none;
   border-radius: 50%;
   display: flex;
@@ -1374,42 +1518,59 @@ async function removeNetwork(n) {
   background: var(--hl-soft);
   color: var(--hl);
 }
-.hl-title { font-size: 20px; font-weight: 600; color: var(--hl); }
-.hl-detail { font-size: 12.5px; color: rgba(255, 255, 255, 0.65); margin-top: 2px; }
-.hl-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.hl-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.03);
-  color: #fff;
-  cursor: pointer;
+.bn-title { font-size: var(--fs-lg); font-weight: 600; color: var(--hl); }
+.bn-detail { font-size: var(--fs-sm); color: var(--c-text-2); }
+.bn-issues { display: flex; flex-direction: column; gap: 2px; max-height: 120px; overflow-y: auto; padding-left: 50px; }
+.bn-issue { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.bn-issue:hover { background: var(--c-hover); }
+.bn-name { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-why { flex: 1; color: var(--c-text-3); font-size: 12px; white-space: nowrap; }
+
+.ov-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; flex-shrink: 0; }
+.kpi {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface);
+  color: var(--c-text);
   text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
 }
-.hl-stat:hover { background: rgba(255, 255, 255, 0.07); }
-.hl-num { font-size: 20px; font-weight: 600; }
-.hl-num small { font-size: 13px; font-weight: 400; color: rgba(255, 255, 255, 0.45); }
-.hl-lbl { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
-.hl-issues { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; }
-.hl-issue { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; }
-.hl-issue:hover { background: rgba(255, 255, 255, 0.04); }
-.dot.bad { background: #ef4444; }
-.dot.stopped { background: #94a3b8; }
-.engine { display: flex; flex-direction: column; gap: 12px; }
-.eng-list { display: flex; flex-direction: column; gap: 9px; font-size: 12.5px; }
-.eng-list > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
-.eng-list > div:last-child { border-bottom: none; padding-bottom: 0; }
-.eng-list dt { color: rgba(255, 255, 255, 0.55); }
-.eng-list dd { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.eng-list code { font-size: 11.5px; background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 5px; }
-.usage { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+.kpi:hover { background: var(--c-surface-2); }
+.kpi-icon {
+  grid-row: 1 / 3;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+}
+.kpi-num { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-num small { font-size: 13px; font-weight: 400; color: var(--c-text-3); }
+.kpi-lbl { font-size: var(--fs-xs); color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ov-grid { flex: 1; min-height: 340px; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; }
+.ov-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+
+.usage { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .us-head { display: flex; align-items: center; justify-content: space-between; }
-.us-live { font-weight: 400; font-size: 11px; color: rgba(255, 255, 255, 0.4); margin-left: 6px; }
-.us-list { display: flex; flex-direction: column; }
+.us-live { font-weight: 400; font-size: 11px; color: var(--c-text-3); margin-left: 6px; }
+.us-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.us-total { padding: 10px 12px; border-radius: var(--r-md); background: var(--c-surface); border: 1px solid var(--c-border); display: flex; flex-direction: column; gap: 7px; }
+.us-total-top { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-sm); color: var(--c-text-2); }
+.us-total-top b { font-size: var(--fs-lg); color: var(--c-text); font-variant-numeric: tabular-nums; }
+.us-total-sub { font-size: 11px; color: var(--c-text-3); }
+.us-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.us-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .us-row {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -1417,35 +1578,82 @@ async function removeNetwork(n) {
   align-items: center;
   padding: 8px 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
-.us-row:last-child { border-bottom: none; }
-.us-cols { font-size: 11px; color: rgba(255, 255, 255, 0.45); padding-top: 0; }
+.us-scroll .us-row:last-child { border-bottom: none; }
+.us-cols { font-size: 11px; color: var(--c-text-3); padding-top: 0; }
 .us-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.us-proj { font-size: 11px; color: rgba(255, 255, 255, 0.4); white-space: nowrap; }
+.us-proj { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
 .us-metric { display: flex; align-items: center; gap: 10px; }
-.us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.8); }
+.us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--c-text-2); }
+.us-empty { padding: 24px 0; }
 .bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.bar.thin { height: 4px; }
 .bar i { display: block; height: 100%; border-radius: 99px; transition: width 0.4s ease; }
 .bar i.cpu { background: #60a5fa; }
 .bar i.mem { background: #a78bfa; }
-.us-empty { padding: 24px 0; }
-.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); align-self: flex-start; flex-shrink: 0; }
+.bar i.disk { background: #2dd4bf; }
+
+.storage { display: flex; flex-direction: column; gap: 12px; }
+.st-head { display: flex; align-items: center; justify-content: space-between; }
+.st-empty { font-size: var(--fs-sm); color: var(--c-text-3); padding: 12px 0; }
+.st-total { display: flex; flex-direction: column; gap: 2px; }
+.st-total b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-total span { font-size: 12px; color: var(--c-text-3); }
+.st-rows { display: flex; flex-direction: column; gap: 10px; }
+.st-row { display: flex; align-items: center; gap: 10px; }
+.st-icon { width: 26px; height: 26px; flex: none; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; background: rgba(45, 212, 191, 0.14); color: #5eead4; }
+.st-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.st-line { display: flex; justify-content: space-between; font-size: var(--fs-sm); }
+.st-line em { font-style: normal; color: var(--c-text-3); margin-left: 4px; font-size: 11px; }
+.st-line b { font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.engine { display: flex; flex-direction: column; gap: 12px; }
+.eng-list { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
+.eng-list > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 7px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.eng-list > div:last-child { border-bottom: none; padding-bottom: 0; }
+.eng-list dt { color: var(--c-text-3); white-space: nowrap; }
+.eng-list dd { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-list code { font-size: 11.5px; background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 5px; }
+
+.dot.bad { background: var(--c-danger); }
+.dot.stopped { background: #94a3b8; }
+
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.06); align-self: flex-start; flex-shrink: 0; }
 .seg button {
   padding: 5px 12px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--c-text-2);
   font-size: 12px;
   cursor: pointer;
 }
 .seg button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
 
+/* Clean up dialog */
+.cu-list { display: flex; flex-direction: column; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
+.cu-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
+.cu-row + .cu-row { border-top: 1px solid var(--c-border); }
+.cu-row:hover { background: var(--c-hover); }
+.cu-row input { accent-color: var(--c-accent); }
+.cu-meta { flex: 1; min-width: 0; }
+.cu-name { font-size: var(--fs-md); }
+.cu-hint { font-size: 11.5px; color: var(--c-text-3); }
+.cu-row.risky .cu-hint { color: var(--c-warn-text); }
+.cu-size { font-size: var(--fs-sm); color: var(--c-text-2); font-variant-numeric: tabular-nums; }
+.cu-total { margin-right: auto; align-self: center; font-size: var(--fs-sm); color: var(--c-text-3); }
+.cu-total b { color: var(--c-text); }
+
+@media (max-width: 980px) {
+  .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-grid { grid-template-columns: 1fr; }
+}
+
 /* Network */
-.net-count { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); white-space: nowrap; }
-.net-count.zero { color: rgba(255, 255, 255, 0.35); }
-.net-ip { font-size: 11.5px; color: rgba(255, 255, 255, 0.7); background: rgba(255, 255, 255, 0.06); padding: 1px 7px; border-radius: 6px; }
+.net-count { font-size: 11.5px; color: var(--c-text-2); white-space: nowrap; }
+.net-count.zero { color: var(--c-text-3); }
+.net-ip { font-size: 11.5px; color: var(--c-text-2); background: rgba(255, 255, 255, 0.06); padding: 1px 7px; border-radius: 6px; }
 .port-row { gap: 14px; }
 .port-big {
   min-width: 74px;
@@ -1454,50 +1662,21 @@ async function removeNetwork(n) {
   gap: 4px;
   font-size: 15px;
   font-weight: 600;
-  color: #93c5fd;
+  color: var(--c-accent-text);
   text-decoration: none;
   font-variant-numeric: tabular-nums;
 }
 a.port-big:hover { color: #bfdbfe; }
-.port-big.muted { color: rgba(255, 255, 255, 0.6); }
-.port-arrow { font-size: 12px; color: rgba(255, 255, 255, 0.5); min-width: 90px; }
+.port-big.muted { color: var(--c-text-2); }
+.port-arrow { font-size: 12px; color: var(--c-text-3); min-width: 90px; }
 .nf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.text-in:disabled { opacity: 0.45; }
 .panel {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 16px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
   padding: 14px;
 }
-.list-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.panel-title { font-size: 13px; margin-bottom: 10px; color: rgba(255, 255, 255, 0.85); }
 .row { display: flex; align-items: center; gap: 8px; }
-.row.end { justify-content: flex-end; }
-.text-in {
-  flex: 1;
-  width: 100%;
-  padding: 8px 11px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  font-size: 13px;
-  outline: none;
-}
-.c-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.c-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-.state-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
-.state-dot.running { background: #22c55e; }
-.state-dot.exited, .state-dot.dead, .state-dot.stopped { background: #ef4444; }
-.state-dot.restarting, .state-dot.paused, .state-dot.partial { background: #f59e0b; }
 .c-meta { flex: 1; min-width: 0; }
 .c-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
 .c-title code { font-size: 12px; }
@@ -1506,52 +1685,34 @@ a.port-big:hover { color: #bfdbfe; }
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.09);
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--c-text-2);
   font-weight: 400;
   border: none;
 }
 .badge.compose {
   background: rgba(59, 130, 246, 0.2);
   border: 1px solid rgba(96, 165, 250, 0.35);
-  color: #93c5fd;
+  color: var(--c-accent-text);
 }
 .badge.clickable { cursor: pointer; }
-.c-sub { font-size: 11px; color: rgba(255, 255, 255, 0.55); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btn {
-  padding: 7px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.small { padding: 5px 10px; }
-.btn.act { min-width: 54px; text-align: center; }
-.btn.primary { background: #3b82f6; border-color: #60a5fa; }
-.btn.green { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.45); color: #bbf7d0; }
-.btn.danger { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
-.del-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-.del-btn .ic { flex: none; }
-.empty-ok { margin: auto; font-size: 13px; color: rgba(255, 255, 255, 0.55); }
+.c-sub { font-size: 11px; color: var(--c-text-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-ok { margin: auto; font-size: 13px; color: var(--c-text-3); }
 
 /* Card lists (Compose / Containers) */
 .card-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
 .card-list > .empty-ok { padding: 40px 0; }
 .item-card {
   flex-shrink: 0;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 .item-card:hover { background: rgba(255, 255, 255, 0.06); }
 .item-card.open { border-color: rgba(96, 165, 250, 0.3); }
 .item-main { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
 .item-main.static { cursor: default; }
-.chev { color: rgba(255, 255, 255, 0.45); transform: rotate(-90deg); transition: transform 0.15s ease; }
+.chev { color: var(--c-text-3); transform: rotate(-90deg); transition: transform 0.15s ease; }
 .item-card.open .chev { transform: rotate(0deg); }
 .item-icon {
   width: 34px;
@@ -1562,7 +1723,7 @@ a.port-big:hover { color: #bfdbfe; }
   align-items: center;
   justify-content: center;
   background: rgba(59, 130, 246, 0.14);
-  color: #93c5fd;
+  color: var(--c-accent-text);
 }
 .c-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -1579,8 +1740,8 @@ a.port-big:hover { color: #bfdbfe; }
   color: #cbd5e1;
 }
 .pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.pill.running { background: rgba(34, 197, 94, 0.16); color: #86efac; }
-.pill.partial { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.pill.running { background: rgba(34, 197, 94, 0.16); color: var(--c-success-text); }
+.pill.partial { background: rgba(245, 158, 11, 0.16); color: var(--c-warn-text); }
 .pill.stopped { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
 .prim-btn {
   display: inline-flex;
@@ -1611,12 +1772,12 @@ a.port-big:hover { color: #bfdbfe; }
   padding: 2px 7px;
   border-radius: 6px;
   background: rgba(59, 130, 246, 0.14);
-  color: #93c5fd;
+  color: var(--c-accent-text);
   text-decoration: none;
   white-space: nowrap;
 }
 a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
-.port.muted { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.5); }
+.port.muted { background: rgba(255, 255, 255, 0.06); color: var(--c-text-3); }
 .item-detail {
   border-top: 1px solid rgba(255, 255, 255, 0.07);
   padding: 8px 14px 10px 54px;
@@ -1627,11 +1788,11 @@ a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
 .sub-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; }
 .sub-row:hover { background: rgba(255, 255, 255, 0.04); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #64748b; }
-.dot.running { background: #22c55e; }
-.dot.partial { background: #f59e0b; }
+.dot.running { background: var(--c-success); }
+.dot.partial { background: var(--c-warn); }
 .sub-name { font-size: 12.5px; font-weight: 500; }
-.sub-dim { font-weight: 400; font-size: 11px; color: rgba(255, 255, 255, 0.4); margin-left: 4px; }
-.sub-empty { font-size: 12px; color: rgba(255, 255, 255, 0.5); padding: 6px 8px; }
+.sub-dim { font-weight: 400; font-size: 11px; color: var(--c-text-3); margin-left: 4px; }
+.sub-empty { font-size: 12px; color: var(--c-text-3); padding: 6px 8px; }
 .mini-btn {
   width: 26px;
   height: 26px;
@@ -1642,7 +1803,7 @@ a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
   border-radius: 8px;
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--c-text-2);
   cursor: pointer;
 }
 .mini-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }

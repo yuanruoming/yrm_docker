@@ -195,7 +195,12 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - Slideshow 间隔下拉框常驻（关闭时 disabled，避免跳动）；去掉 Default 壁纸卡片，选中上传壁纸时顶栏出现 `Use Default`；Apps 页去掉「N apps」。
   - Esc 逐层关闭（`lib/escape.js`）；Compose 编辑器有未保存修改时先确认；进度窗口 Esc = Run in Background。
   - Settings / Docker 窗口关闭时只隐藏（WindowShell 用 v-show），保留页面、搜索、展开、滚动、最大化状态。窗口下方留出 Dock 空间，Dock 在窗口打开时 z-index 65，可直接切换窗口（同一时间只显示一个）；最大化时盖住 Dock。Docker 隐藏时关闭日志/终端抽屉，统计轮询自动停止。
-- **第 6 批：UI 统一（二）**：Docker 窗口换装，同时做 Overview 改版（状态横幅、四个数字块、Usage 占满高度并带汇总、Storage 卡用 `/system/df`，附一键清理）。
+- 第 5.1 批实测：全部通过。
+- **第 6 批：UI 统一（二）**（🧪 代码已完成，等待实测）
+  - 后端：`internal/docker/storage.go`（`GetDiskUsage` 汇总 `/system/df`，`Prune(kind)`）；`GET /api/docker/disk-usage`、`POST /api/docker/cleanup {targets:[containers|images|buildcache|volumes]}`（先删停止的容器再删镜像；images 用 dangling=false 删所有未使用镜像；volumes 用 all=true）。
+  - Overview：状态横幅（含问题容器列表）+ 四个数字块（Projects / Containers / Images / Docker 磁盘占用，点击磁盘块打开清理）+ 下方两栏：Resource Usage 占满高度（顶部 CPU / Memory 合计）| Storage 卡（四类占用 + Clean Up）+ Engine 卡。磁盘占用只在进入 Overview 时读取，不轮询。
+  - Clean Up Disk 弹窗：勾选清理项（默认不勾 Volumes，勾上会二次确认），显示可释放空间。
+  - Images 页改成卡片 + ••• 菜单；顶栏 ••• 用共用菜单（Prune Dangling Images / Clean Up Disk…）。Docker 的 scoped .btn / .text-in 删除，改用 base.css；颜色改用 tokens。
 - 以后再考虑：应用分组（用已有的 categories 表）+ Launchpad 按分组显示、打字搜索、拖动排序（链接多了再做）；Dock 图标显示对应容器的运行状态（`docker_container` 字段）、镜像更新检查、Volumes 页、容器详情。
 - Logo / favicon：YRM 是用户的个人标志（yuanruoming，虚构人名，有对应的 .com）。设计要围绕 YRM，不急。
 
