@@ -5,7 +5,9 @@ import { confirmDialog } from '../lib/confirm'
 import LogDrawer from './LogDrawer.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
 import ComposeEditorModal from './ComposeEditorModal.vue'
-import ComposeOutputDrawer from './ComposeOutputDrawer.vue'
+import TaskProgressModal from './TaskProgressModal.vue'
+import ActionMenu from './ActionMenu.vue'
+import Icon from './Icon.vue'
 import FolderPickerModal from './FolderPickerModal.vue'
 
 const props = defineProps({
@@ -35,7 +37,6 @@ const showComposeEditor = ref(false)
 const composeEditorIsNew = ref(true)
 const editingComposeDir = ref('')
 const showDefaultRootPicker = ref(false)
-const composeOut = ref({ open: false, title: '', output: '', running: false })
 
 // Images & Network
 const images = ref([])
@@ -51,6 +52,14 @@ const activeLogContainer = ref(null)
 const showLogs = ref(false)
 const activeTermContainer = ref(null)
 const showTerm = ref(false)
+
+const NAV = [
+  { key: 'overview', label: 'Overview', icon: 'overview' },
+  { key: 'compose', label: 'Compose', icon: 'compose' },
+  { key: 'containers', label: 'Containers', icon: 'containers' },
+  { key: 'images', label: 'Images', icon: 'images' },
+  { key: 'network', label: 'Network', icon: 'network' },
+]
 
 const tabTitle = computed(() => tab.value.charAt(0).toUpperCase() + tab.value.slice(1))
 
@@ -183,15 +192,109 @@ function openEditCompose(p) {
   showComposeEditor.value = true
 }
 
-async function readStreamResponse(res) {
-  const reader = res.body?.getReader()
-  if (!reader) return
-  const decoder = new TextDecoder()
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    composeOut.value.output += decoder.decode(value, { stream: true })
+// ---- Compose task runner (progress modal instead of raw log drawer) ----
+const COMPOSE_TASKS = {
+  up: {
+    title: 'Start project',
+    steps: [{ label: 'Preparing images', match: /Pull|Build/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
+    done: 'Project is up and running.',
+  },
+  build: {
+    title: 'Build & start project',
+    steps: [{ label: 'Building images', match: /Build|#\d/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
+    done: 'Images built and containers started.',
+  },
+  stop: { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
+  restart: { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  pull: { title: 'Pull images', steps: [{ label: 'Pulling images' }], done: null },
+  down: {
+    title: 'Shut down project',
+    steps: [{ label: 'Stopping containers', match: /Stop/i }, { label: 'Removing containers & networks', match: /Remov/i }],
+    done: 'Project stopped and removed.',
+  },
+}
+
+const task = ref({ open: false, title: '', subtitle: '', steps: [], running: false, ok: null, summary: '', output: '' })
+let taskMatchers = []
+
+function advanceSteps() {
+  const steps = task.value.steps
+  const out = task.value.output
+  let reached = 0
+  taskMatchers.forEach((m, i) => {
+    if (i > 0 && m && m.test(out)) reached = i
+  })
+  steps.forEach((st, i) => {
+    if (i < reached) st.state = 'done'
+    else if (i === reached) st.state = 'active'
+  })
+}
+
+function summarizeError(out) {
+  const lines = out.split('\n').map((l) => l.trim()).filter(Boolean)
+  const useful = lines.filter((l) => !/^\[error\] exit status/i.test(l) && !/^\$ docker compose/.test(l))
+  const errs = useful.filter((l) => /error|failed|denied|not found|no such|invalid/i.test(l))
+  const pick = (errs.length ? errs : useful).slice(-3)
+  return pick.join('\n') || 'The command failed.'
+}
+
+function summarizePull(out) {
+  return /Download complete|Pull complete|Downloaded newer/i.test(out)
+    ? 'New images downloaded. Stop and start the project to use them.'
+    : 'All images are already up to date.'
+}
+
+async function streamTask(kind, subtitle, url, body) {
+  const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
+  taskMatchers = def.steps.map((st) => st.match || null)
+  task.value = {
+    open: true,
+    title: def.title,
+    subtitle,
+    steps: def.steps.map((st, i) => ({ label: st.label, state: i === 0 ? 'active' : 'pending' })),
+    running: true,
+    ok: null,
+    summary: '',
+    output: '',
   }
+  let ok = false
+  try {
+    const csrf = await getCsrfHeader()
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`
+      try { msg = (await res.json()).error || msg } catch { /* not JSON */ }
+      throw new Error(msg)
+    }
+    const reader = res.body?.getReader()
+    const decoder = new TextDecoder()
+    while (reader) {
+      const { done, value } = await reader.read()
+      if (done) break
+      task.value.output += decoder.decode(value, { stream: true })
+      advanceSteps()
+    }
+    ok = /\n\[done\]\s*$/.test(task.value.output)
+  } catch (e) {
+    task.value.output += `\n[error] ${e.message}\n`
+  }
+  task.value.steps.forEach((st) => {
+    if (ok) st.state = 'done'
+    else if (st.state === 'active') st.state = 'error'
+  })
+  if (!ok && !task.value.steps.some((st) => st.state === 'error')) {
+    task.value.steps[task.value.steps.length - 1].state = 'error'
+  }
+  task.value.ok = ok
+  task.value.summary = ok
+    ? (kind === 'pull' ? summarizePull(task.value.output) : def.done)
+    : summarizeError(task.value.output)
+  task.value.running = false
+  await loadData()
 }
 
 async function getCsrfHeader() {
@@ -207,28 +310,14 @@ async function handleComposeSaved({ dir, filename, content, mode }) {
         method: 'POST',
         body: JSON.stringify({ dir, filename, content, mode: 'save' }),
       })
+      notify('Compose file saved')
       await loadData()
     } catch (e) {
       errorMsg.value = e.message
     }
     return
   }
-
-  composeOut.value = { open: true, title: `Compose ${mode} · ${dir}`, output: '', running: true }
-  try {
-    const csrf = await getCsrfHeader()
-    const res = await fetch('/api/docker/compose/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ dir, filename, content, mode }),
-    })
-    await readStreamResponse(res)
-  } catch (e) {
-    composeOut.value.output += `\n[error] ${e.message}\n`
-  } finally {
-    composeOut.value.running = false
-    await loadData()
-  }
+  await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode })
 }
 
 async function runComposeAction(p, action) {
@@ -238,21 +327,104 @@ async function runComposeAction(p, action) {
     confirmText: 'Down',
     danger: true,
   }))) return
-  composeOut.value = { open: true, title: `Compose ${action} · ${p.name}`, output: '', running: true }
-  try {
-    const csrf = await getCsrfHeader()
-    const res = await fetch('/api/docker/compose/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ dir: p.dir, filename: p.file, action }),
-    })
-    await readStreamResponse(res)
-  } catch (e) {
-    composeOut.value.output += `\n[error] ${e.message}\n`
-  } finally {
-    composeOut.value.running = false
-    await loadData()
-  }
+  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action })
+}
+
+// ---- Compose / container list helpers ----
+const expanded = ref({})
+
+function projectKey(p) {
+  return p.name + '|' + (p.dir || '')
+}
+
+function toggleExpand(p) {
+  const k = projectKey(p)
+  expanded.value = { ...expanded.value, [k]: !expanded.value[k] }
+}
+
+function containersOf(p) {
+  const name = p.name.toLowerCase()
+  return containers.value
+    .filter((c) => (c.composeProject || '').toLowerCase() === name)
+    .sort((a, b) => (a.composeService || a.name).localeCompare(b.composeService || b.name))
+}
+
+function projectStatus(p) {
+  if (!p.total) return { cls: 'stopped', label: 'Not created' }
+  if (p.status === 'running') return { cls: 'running', label: 'Running' }
+  if (p.status === 'partial') return { cls: 'partial', label: 'Partial' }
+  return { cls: 'stopped', label: 'Stopped' }
+}
+
+function containerStatus(c) {
+  const map = { running: 'Running', exited: 'Stopped', created: 'Created', paused: 'Paused', restarting: 'Restarting', dead: 'Dead', removing: 'Removing' }
+  const cls = c.state === 'running' ? 'running' : (c.state === 'restarting' || c.state === 'paused') ? 'partial' : 'stopped'
+  return { cls, label: map[c.state] || c.state }
+}
+
+// "8080→80/tcp" → { label: '8080', href: 'http://<host>:8080' }; unpublished ports have no link.
+function portLinks(c) {
+  return (c.ports || []).map((p) => {
+    const m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
+    if (!m) return { label: p, href: '' }
+    const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
+    return { label: `${m[1]}→${m[2]}`, href, title: p }
+  })
+}
+
+const EXTERNAL_HINT = 'External project: its compose file is outside the mounted stack roots.'
+
+function composeMenu(p) {
+  const ext = !p.dir
+  const running = (p.running || 0) > 0
+  return [
+    {
+      label: 'Edit YAML',
+      icon: 'edit',
+      disabled: ext || running,
+      hint: ext ? EXTERNAL_HINT : 'Stop the project before editing its compose file.',
+      action: () => openEditCompose(p),
+    },
+    {
+      label: 'Restart',
+      icon: 'restart',
+      disabled: ext || !running,
+      hint: ext ? EXTERNAL_HINT : 'Project is not running.',
+      action: () => runComposeAction(p, 'restart'),
+    },
+    {
+      label: 'Pull Images',
+      icon: 'pull',
+      disabled: ext,
+      hint: EXTERNAL_HINT,
+      action: () => runComposeAction(p, 'pull'),
+    },
+    {
+      label: 'Terminal',
+      icon: 'terminal',
+      disabled: !running,
+      hint: 'Project is not running.',
+      action: () => openComposeTerminal(p),
+    },
+    {
+      label: 'Down',
+      icon: 'power',
+      danger: true,
+      disabled: ext || !p.total,
+      hint: ext ? EXTERNAL_HINT : 'Project has no containers.',
+      action: () => runComposeAction(p, 'down'),
+    },
+  ]
+}
+
+function containerMenu(c) {
+  const running = c.state === 'running'
+  return [
+    { label: 'Restart', icon: 'restart', disabled: !running, hint: 'Container is not running.', action: () => runContainerAction(c, 'restart') },
+    { label: 'Logs', icon: 'logs', action: () => openLogs(c) },
+    { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Container is not running.', action: () => openTerminal(c) },
+    { label: 'Delete', icon: 'trash', danger: true, action: () => runContainerAction(c, 'remove') },
+  ]
 }
 
 async function saveDockerSettings(newRoot) {
@@ -357,15 +529,17 @@ watch(() => props.open, (val) => {
         </div>
 
         <nav class="dw-nav">
-          <button :class="{ active: tab === 'overview' }" @click="switchTab('overview')">Overview</button>
-          <button :class="{ active: tab === 'compose' }" @click="switchTab('compose')">Compose</button>
-          <button :class="{ active: tab === 'containers' }" @click="switchTab('containers')">Containers</button>
-          <button :class="{ active: tab === 'images' }" @click="switchTab('images')">Images</button>
-          <button :class="{ active: tab === 'network' }" @click="switchTab('network')">Network</button>
+          <button v-for="n in NAV" :key="n.key" :class="{ active: tab === n.key }" @click="switchTab(n.key)">
+            <Icon :name="n.icon" :size="15" />
+            <span>{{ n.label }}</span>
+          </button>
         </nav>
 
         <div class="dw-nav-bottom">
-          <button :class="{ active: tab === 'settings' }" @click="switchTab('settings')">Settings</button>
+          <button :class="{ active: tab === 'settings' }" @click="switchTab('settings')">
+            <Icon name="settings" :size="15" />
+            <span>Settings</span>
+          </button>
         </div>
       </aside>
 
@@ -485,66 +659,100 @@ watch(() => props.open, (val) => {
 
           <!-- COMPOSE -->
           <div v-else-if="tab === 'compose'" class="ct-page">
-            <div class="panel list-panel">
-              <div class="c-list">
-                <div v-for="p in filteredCompose" :key="p.name + p.dir" class="c-row">
-                  <span class="state-dot" :class="p.status"></span>
+            <div class="card-list">
+              <div
+                v-for="p in filteredCompose"
+                :key="projectKey(p)"
+                class="item-card"
+                :class="{ open: expanded[projectKey(p)] }"
+              >
+                <div class="item-main" @click="toggleExpand(p)">
+                  <Icon name="chevron" :size="15" class="chev" />
+                  <div class="item-icon"><Icon name="compose" :size="17" /></div>
                   <div class="c-meta">
                     <div class="c-title">
-                      <span>{{ p.name }}</span>
-                      <span class="badge">{{ p.running }}/{{ p.total }} running</span>
+                      <span class="c-name">{{ p.name }}</span>
+                      <span class="pill" :class="projectStatus(p).cls">
+                        <i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template>
+                      </span>
+                      <span v-if="!p.dir" class="badge" :title="EXTERNAL_HINT">External</span>
                     </div>
-                    <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : 'External compose project' }}</div>
+                    <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : 'Compose file not mounted in yrm_home' }}</div>
                   </div>
-
-                  <template v-if="p.dir">
-                    <button v-if="p.status !== 'running'" class="btn small act green" @click="runComposeAction(p, 'up')">Up</button>
-                    <button v-else class="btn small act" @click="runComposeAction(p, 'stop')">Stop</button>
-                    <button class="btn small act" @click="runComposeAction(p, 'restart')">Restart</button>
-                    <button class="btn small act" @click="runComposeAction(p, 'pull')">Pull</button>
-                    <button class="btn small act" @click="openEditCompose(p)">YAML</button>
-                    <button class="btn small act" @click="openComposeTerminal(p)">Terminal</button>
-                    <button class="btn small act danger" @click="runComposeAction(p, 'down')">Down</button>
-                  </template>
+                  <div class="item-actions" @click.stop>
+                    <button
+                      v-if="!p.running"
+                      class="prim-btn start"
+                      :disabled="!p.dir"
+                      :title="p.dir ? 'Start' : EXTERNAL_HINT"
+                      @click="runComposeAction(p, 'up')"
+                    ><Icon name="play" :size="12" /><span>Start</span></button>
+                    <button
+                      v-else
+                      class="prim-btn stop"
+                      :disabled="!p.dir"
+                      :title="p.dir ? 'Stop' : EXTERNAL_HINT"
+                      @click="runComposeAction(p, 'stop')"
+                    ><Icon name="stop" :size="11" /><span>Stop</span></button>
+                    <ActionMenu :items="composeMenu(p)" />
+                  </div>
                 </div>
-                <div v-if="!filteredCompose.length" class="empty-ok">
-                  No compose stacks found.
+
+                <div v-if="expanded[projectKey(p)]" class="item-detail">
+                  <div v-for="c in containersOf(p)" :key="c.id" class="sub-row">
+                    <span class="dot" :class="containerStatus(c).cls"></span>
+                    <div class="c-meta">
+                      <div class="sub-name">{{ c.composeService || c.name }} <span class="sub-dim">{{ c.name }}</span></div>
+                      <div class="c-sub">{{ c.image }} · {{ containerStatus(c).label }}</div>
+                    </div>
+                    <div class="ports">
+                      <template v-for="pl in portLinks(c)" :key="pl.label">
+                        <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                        <span v-else class="port muted">{{ pl.label }}</span>
+                      </template>
+                    </div>
+                    <button class="mini-btn" title="Logs" @click="openLogs(c)"><Icon name="logs" :size="14" /></button>
+                    <button class="mini-btn" title="Terminal" :disabled="c.state !== 'running'" @click="openTerminal(c)"><Icon name="terminal" :size="14" /></button>
+                  </div>
+                  <div v-if="!containersOf(p).length" class="sub-empty">No containers yet. Click Start to create them.</div>
                 </div>
               </div>
+              <div v-if="!filteredCompose.length" class="empty-ok">No compose stacks found.</div>
             </div>
           </div>
 
           <!-- CONTAINERS -->
           <div v-else-if="tab === 'containers'" class="ct-page">
-            <div class="panel list-panel">
-              <div class="c-list">
-                <div v-for="c in filteredContainers" :key="c.id" class="c-row">
-                  <span class="state-dot" :class="c.state"></span>
+            <div class="card-list">
+              <div v-for="c in filteredContainers" :key="c.id" class="item-card">
+                <div class="item-main static">
+                  <div class="item-icon"><Icon name="containers" :size="17" /></div>
                   <div class="c-meta">
                     <div class="c-title">
-                      <span>{{ c.name }}</span>
+                      <span class="c-name">{{ c.name }}</span>
+                      <span class="pill" :class="containerStatus(c).cls"><i></i>{{ containerStatus(c).label }}</span>
                       <button
                         v-if="c.composeProject"
                         class="badge compose clickable"
                         @click="switchTab('compose')"
-                      >Compose: {{ c.composeProject }}</button>
-                      <span v-else class="badge">Standalone</span>
+                      >{{ c.composeProject }}</button>
                     </div>
-                    <div class="c-sub">
-                      {{ c.image }}
-                      <span v-if="c.ports?.length"> · {{ c.ports.join(', ') }}</span>
-                    </div>
+                    <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
                   </div>
-
-                  <button v-if="c.state !== 'running'" class="btn small act green" @click="runContainerAction(c, 'start')">Start</button>
-                  <button v-else class="btn small act" @click="runContainerAction(c, 'stop')">Stop</button>
-                  <button class="btn small act" @click="runContainerAction(c, 'restart')">Restart</button>
-                  <button class="btn small act" @click="openLogs(c)">Logs</button>
-                  <button class="btn small act" :disabled="c.state !== 'running'" @click="openTerminal(c)">Terminal</button>
-                  <button class="btn small act danger del-btn" @click="runContainerAction(c, 'remove')"><svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete</span></button>
+                  <div class="ports">
+                    <template v-for="pl in portLinks(c)" :key="pl.label">
+                      <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                      <span v-else class="port muted">{{ pl.label }}</span>
+                    </template>
+                  </div>
+                  <div class="item-actions">
+                    <button v-if="c.state !== 'running'" class="prim-btn start" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
+                    <button v-else class="prim-btn stop" title="Stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+                    <ActionMenu :items="containerMenu(c)" />
+                  </div>
                 </div>
-                <div v-if="!filteredContainers.length" class="empty-ok">No containers found.</div>
               </div>
+              <div v-if="!filteredContainers.length" class="empty-ok">No containers found.</div>
             </div>
           </div>
 
@@ -658,13 +866,7 @@ watch(() => props.open, (val) => {
       @close="showComposeEditor = false"
       @saved="handleComposeSaved"
     />
-    <ComposeOutputDrawer
-      :open="composeOut.open"
-      :title="composeOut.title"
-      :output="composeOut.output"
-      :running="composeOut.running"
-      @close="composeOut.open = false"
-    />
+    <TaskProgressModal :task="task" @close="task.open = false" />
     <FolderPickerModal
       :open="showDefaultRootPicker"
       :initialPath="defaultComposeRoot"
@@ -730,6 +932,9 @@ watch(() => props.open, (val) => {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 .dw-nav button, .dw-nav-bottom button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   text-align: left;
   padding: 9px 12px;
   border-radius: 10px;
@@ -919,6 +1124,117 @@ watch(() => props.open, (val) => {
 .del-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .del-btn .ic { flex: none; }
 .empty-ok { margin: auto; font-size: 13px; color: rgba(255, 255, 255, 0.55); }
+
+/* Card lists (Compose / Containers) */
+.card-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.card-list > .empty-ok { padding: 40px 0; }
+.item-card {
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.item-card:hover { background: rgba(255, 255, 255, 0.06); }
+.item-card.open { border-color: rgba(96, 165, 250, 0.3); }
+.item-main { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
+.item-main.static { cursor: default; }
+.chev { color: rgba(255, 255, 255, 0.45); transform: rotate(-90deg); transition: transform 0.15s ease; }
+.item-card.open .chev { transform: rotate(0deg); }
+.item-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+}
+.c-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+.pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.running { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+.pill.partial { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.pill.stopped { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+.prim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 74px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.prim-btn.start { background: rgba(34, 197, 94, 0.2); border-color: rgba(74, 222, 128, 0.45); color: #bbf7d0; }
+.prim-btn.start:hover:not(:disabled) { background: rgba(34, 197, 94, 0.3); }
+.prim-btn.stop { background: rgba(239, 68, 68, 0.14); border-color: rgba(248, 113, 113, 0.4); color: #fecaca; }
+.prim-btn.stop:hover:not(:disabled) { background: rgba(239, 68, 68, 0.24); }
+.prim-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+.ports { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 260px; }
+.port {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
+.port.muted { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.5); }
+.item-detail {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 8px 14px 10px 54px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sub-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; }
+.sub-row:hover { background: rgba(255, 255, 255, 0.04); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #64748b; }
+.dot.running { background: #22c55e; }
+.dot.partial { background: #f59e0b; }
+.sub-name { font-size: 12.5px; font-weight: 500; }
+.sub-dim { font-weight: 400; font-size: 11px; color: rgba(255, 255, 255, 0.4); margin-left: 4px; }
+.sub-empty { font-size: 12px; color: rgba(255, 255, 255, 0.5); padding: 6px 8px; }
+.mini-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+}
+.mini-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.mini-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
 .sub-backdrop {
   position: fixed;

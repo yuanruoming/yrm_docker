@@ -895,33 +895,38 @@ async function togglePlaylistItem(wp) {
 .upload-btn { display: inline-flex; align-items: center; }
 
 /* Account Tab */
-.account-page { flex: 1; min-height: 0; overflow-y: auto; }
+.account-page { flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; }
 .account-wrap {
-  width: min(480px, 100%);
-  margin: 0 auto;
-  padding: 4px 0 8px;
-  display: flex;
-  flex-direction: column;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  align-items: stretch;
 }
-.acc-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
-.acc-profile { flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .account-page { align-items: flex-start; }
+  .account-wrap { grid-template-columns: 1fr; }
+}
+.acc-card { display: flex; flex-direction: column; gap: 12px; padding: 18px; }
+.acc-card .row.end { margin-top: auto; }
+.acc-profile { align-items: center; justify-content: center; text-align: center; gap: 14px; }
 .acc-avatar {
-  width: 44px;
-  height: 44px;
+  width: 64px;
+  height: 64px;
   flex: none;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 26px;
   font-weight: 600;
   background: linear-gradient(135deg, #3b82f6, #8b5cf6);
 }
-.acc-who { flex: 1; min-width: 120px; }
+.acc-who { max-width: 100%; }
 .acc-label { font-size: 11.5px; color: rgba(255, 255, 255, 0.55); }
-.acc-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acc-actions { display: flex; gap: 8px; }
+.acc-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
+.acc-actions .btn { width: 100%; padding: 8px 10px; }
 .acc-title { font-size: 14px; font-weight: 600; }
 .acc-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.75); }
 .acc-field em { font-style: normal; color: rgba(255, 255, 255, 0.45); }

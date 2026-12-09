@@ -6,7 +6,7 @@
 - **调试、运行、部署、Git 提交全部由用户手动完成**。
 - 项目处于 **Beta** 阶段。每次只做一小批（一到两个页面或功能），做完交给用户测试，拿到反馈再继续下一批。
 - 用户把每次更新 commit 到虚拟机上直接实测，然后回来反馈。
-- **语言**：改动摘要、测试清单、说明一律用中文；代码和 commit message 用英文。
+- **语言**：给用户的回复（改动摘要、测试清单、说明）用中文；**产品界面文字、代码、commit message 一律英文**（项目长期保持英文界面）。
 - **节奏**：一批做完后先说明下一步计划，等用户说「开始」再动手。测试清单要精简，按页面分组。
 
 ### 每次更新结束时，Claude 必须给出以下四项
@@ -48,7 +48,11 @@ web/src/App.vue             首页、登录、Initial Setup
 web/src/components/
   DockerModal.vue           Docker 中心（第 2、3 批的主要改动文件）
   SettingsModal.vue         设置（含 Account 页）
-  LogDrawer / TerminalDrawer / ComposeEditorModal / ComposeOutputDrawer / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon
+  LogDrawer / TerminalDrawer / ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon
+  ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
+  Icon.vue          内置 SVG 图标集（按 name 取 path）
+  ActionMenu.vue    ••• 菜单（Teleport 到 body，fixed 定位；item 支持 disabled + hint 悬停提示）
+  TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
 ```
 
 ### 构建与运行（由用户执行）
@@ -118,7 +122,20 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - `web/src/lib/confirm.js` + `components/ConfirmDialog.vue`（挂在 `App.vue`，z-index 100）。用法：`if (!(await confirmDialog({ title, message, confirmText, danger: true }))) return`。**以后不要再用原生 `confirm()/alert()`。**
 - Account 页改为居中三张卡片：身份+登出 / 改用户名 / 改密码（各自需要当前密码，后端接口不变）。
 
-### ⏳ 第 3 批：大功能（第 3、6、7、8 项）—— 建议顺序：7+3 → 6 → 8
+第 2.5 批实测：确认弹窗通过；Account 逻辑通过，要求改横排 → 并入 3A。
+
+### 方向调整：Docker 管理改版（参考 Synology DSM / fnOS：不必很专业，日常功能齐全，结果用人话说，原始日志按需展开）
+- 侧边栏本来就有，保留；导航名保持 `Compose`（不改名 Projects）。
+- 拆分：**3A** 框架+卡片+••• 菜单+进度窗口（含原第 7 项） → **3B** Update（pull + up -d，比较前后镜像 ID；yrm_home 自更新用辅助容器执行）+ External 可控（原第 3 项）→ **3C** Overview（原第 6 项）+ Network（原第 8 项）。
+- 自动检查更新（比对 registry digest、显示 Update available）推迟到 3C 之后。
+
+### 🧪 3A —— 代码已完成，等待用户实测
+- Account 三栏横排。侧边栏加图标。Compose / Containers 改为卡片：一个主按钮（Start/Stop）+ ••• 菜单。
+- Compose 菜单：Edit YAML（**仅在项目完全停止时可用**）/ Restart（需运行）/ Pull Images / Terminal（需运行）/ Down。External 项目全部置灰并提示原因（3B 再放开 Start/Stop/Restart）。
+- 点击 Compose 卡片展开：服务列表、状态、端口链接（`http://当前主机:公开端口`）、Logs / Terminal。
+- 纯前端，后端未改。
+
+### ⏳ 第 3 批剩余（第 3、6、8 项）——见上面的 3B / 3C
 
 **3. External Compose 可控**
 - 原因：容器只挂载了 `/docker`，在 `/home/...`、`/tmp/...` 等目录启动的 Compose，YAML 文件在容器里看不到，CLI 无法操作。
