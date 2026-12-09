@@ -6,6 +6,8 @@
 - **调试、运行、部署、Git 提交全部由用户手动完成**。
 - 项目处于 **Beta** 阶段。每次只做一小批（一到两个页面或功能），做完交给用户测试，拿到反馈再继续下一批。
 - 用户把每次更新 commit 到虚拟机上直接实测，然后回来反馈。
+- **语言**：改动摘要、测试清单、说明一律用中文；代码和 commit message 用英文。
+- **节奏**：一批做完后先说明下一步计划，等用户说「开始」再动手。测试清单要精简，按页面分组。
 
 ### 每次更新结束时，Claude 必须给出以下四项
 
@@ -109,7 +111,14 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - 做法：`docker-compose.yml`、容器名、站点标题、内部标识统一为 `yrm_home`。
 - 现状：剩下的不一致有 `db.go` 默认 `site_title` 为 `YRM Home`、`main.go` 日志写的是 `yrm-home`、`web/package.json` 的 name 为 `yrm-home-web`、favicon 抓取的 UA 是 `YRM-Home/2.0`。注意：已有数据库中的 `site_title` 不会被默认值覆盖。
 
-### ⏳ 第 3 批：大功能（第 3、6、7、8 项）
+第 2 批实测：第 1、2 项通过。反馈带出第 2.5 批。
+
+### 🧪 第 2.5 批：自定义确认弹窗 + Account 排版 —— 代码已完成，等待用户实测
+
+- `web/src/lib/confirm.js` + `components/ConfirmDialog.vue`（挂在 `App.vue`，z-index 100）。用法：`if (!(await confirmDialog({ title, message, confirmText, danger: true }))) return`。**以后不要再用原生 `confirm()/alert()`。**
+- Account 页改为居中三张卡片：身份+登出 / 改用户名 / 改密码（各自需要当前密码，后端接口不变）。
+
+### ⏳ 第 3 批：大功能（第 3、6、7、8 项）—— 建议顺序：7+3 → 6 → 8
 
 **3. External Compose 可控**
 - 原因：容器只挂载了 `/docker`，在 `/home/...`、`/tmp/...` 等目录启动的 Compose，YAML 文件在容器里看不到，CLI 无法操作。

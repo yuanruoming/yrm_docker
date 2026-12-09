@@ -5,6 +5,7 @@ import AppIcon from './components/AppIcon.vue'
 import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import DockerModal from './components/DockerModal.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 
 const authenticated = ref(false)
 const settings = ref({})
@@ -382,6 +383,8 @@ onUnmounted(() => {
       :open="showDocker"
       @close="showDocker = false"
     />
+
+    <ConfirmDialog />
 
     <div v-if="showLogin" class="modal-backdrop" @click.self="showLogin = false">
       <form class="modal-card" @submit.prevent="handleLogin">

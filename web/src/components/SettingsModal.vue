@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
+import { confirmDialog } from '../lib/confirm'
 import AppIcon from './AppIcon.vue'
 import FramingModal from './FramingModal.vue'
 
@@ -48,7 +49,8 @@ const showFraming = ref(false)
 
 // Account
 const accountUser = ref('')
-const accountForm = reactive({ currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
+const emptyAccountForm = () => ({ currentPassword: '', usernameCurrent: '', newUsername: '', newPassword: '', confirm: '' })
+const accountForm = reactive(emptyAccountForm())
 const accountBusy = ref(false)
 
 async function loadAccount() {
@@ -62,23 +64,35 @@ async function loadAccount() {
 
 function openAccountTab() {
   tab.value = 'account'
-  Object.assign(accountForm, { currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
+  Object.assign(accountForm, emptyAccountForm())
   loadAccount()
 }
 
-async function saveAccount() {
+async function saveAccount(kind) {
   statusMsg.value = ''
   errorMsg.value = ''
-  const newUsername = accountForm.newUsername.trim()
-  if (!newUsername && !accountForm.newPassword) {
-    errorMsg.value = 'Nothing to change'
-    return
-  }
-  if (newUsername && /\s/.test(newUsername)) {
-    errorMsg.value = 'Username cannot contain spaces'
-    return
-  }
-  if (accountForm.newPassword) {
+  const body = { currentPassword: '', newUsername: '', newPassword: '' }
+  if (kind === 'username') {
+    const newUsername = accountForm.newUsername.trim()
+    if (!newUsername || newUsername === accountUser.value) {
+      errorMsg.value = 'Enter a new username'
+      return
+    }
+    if (/\s/.test(newUsername)) {
+      errorMsg.value = 'Username cannot contain spaces'
+      return
+    }
+    if (!accountForm.usernameCurrent) {
+      errorMsg.value = 'Current password is required'
+      return
+    }
+    body.newUsername = newUsername
+    body.currentPassword = accountForm.usernameCurrent
+  } else {
+    if (!accountForm.currentPassword) {
+      errorMsg.value = 'Current password is required'
+      return
+    }
     if (accountForm.newPassword.length < 8) {
       errorMsg.value = 'New password must be at least 8 characters'
       return
@@ -87,20 +101,20 @@ async function saveAccount() {
       errorMsg.value = 'New passwords do not match'
       return
     }
+    body.newPassword = accountForm.newPassword
+    body.currentPassword = accountForm.currentPassword
   }
-  accountBusy.value = true
+  accountBusy.value = kind
   try {
     const data = await apiFetch('/api/auth/password', {
       method: 'POST',
-      body: JSON.stringify({
-        currentPassword: accountForm.currentPassword,
-        newUsername,
-        newPassword: accountForm.newPassword,
-      }),
+      body: JSON.stringify(body),
     })
     accountUser.value = data.username || accountUser.value
-    Object.assign(accountForm, { currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
-    statusMsg.value = 'Account updated. Other devices were signed out.'
+    Object.assign(accountForm, emptyAccountForm())
+    statusMsg.value = kind === 'username'
+      ? 'Username updated. Other devices were signed out.'
+      : 'Password updated. Other devices were signed out.'
   } catch (e) {
     errorMsg.value = e.message || 'Update failed'
   } finally {
@@ -109,7 +123,12 @@ async function saveAccount() {
 }
 
 async function logout(all) {
-  if (all && !confirm('Sign out all devices, including this one?')) return
+  if (all && !(await confirmDialog({
+    title: 'Log out all devices?',
+    message: 'Every session, including this one, will be signed out.',
+    confirmText: 'Log Out All',
+    danger: true,
+  }))) return
   try {
     await apiFetch(all ? '/api/auth/logout-all' : '/api/auth/logout', { method: 'POST' })
   } catch {
@@ -253,7 +272,12 @@ async function togglePin(app) {
 }
 
 async function deleteApp(app) {
-  if (!confirm(`Delete "${app.name}"?`)) return
+  if (!(await confirmDialog({
+    title: 'Delete app?',
+    message: `"${app.name}" will be removed from your home page.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
   try {
     await apiFetch(`/api/apps/${app.id}`, { method: 'DELETE' })
     emit('refresh')
@@ -406,21 +430,51 @@ async function togglePlaylistItem(wp) {
 
         <!-- ACCOUNT TAB -->
         <div v-if="tab === 'account'" class="account-page">
-          <div class="panel account-card">
-            <div class="account-head">
-              <span class="section-count">Signed in as <strong>{{ accountUser || '…' }}</strong></span>
-              <div class="row">
+          <div class="account-wrap">
+            <section class="panel acc-card acc-profile">
+              <div class="acc-avatar">{{ (accountUser || '?').charAt(0).toUpperCase() }}</div>
+              <div class="acc-who">
+                <div class="acc-label">Signed in as</div>
+                <div class="acc-name">{{ accountUser || '…' }}</div>
+              </div>
+              <div class="acc-actions">
                 <button type="button" class="btn small" @click="logout(false)">Log Out</button>
                 <button type="button" class="btn small danger" @click="logout(true)">Log Out All Devices</button>
               </div>
-            </div>
-            <form class="account-form" @submit.prevent="saveAccount">
-              <input v-model="accountForm.newUsername" class="text-in" type="text" :placeholder="`New username (leave empty to keep ${accountUser || 'current'})`" autocomplete="username" autocapitalize="off" spellcheck="false" />
-              <input v-model="accountForm.newPassword" class="text-in" type="password" placeholder="New password (leave empty to keep current)" autocomplete="new-password" />
-              <input v-if="accountForm.newPassword" v-model="accountForm.confirm" class="text-in" type="password" placeholder="Confirm new password" autocomplete="new-password" />
-              <input v-model="accountForm.currentPassword" class="text-in" type="password" placeholder="Current password (required)" autocomplete="current-password" required />
+            </section>
+
+            <form class="panel acc-card" @submit.prevent="saveAccount('username')">
+              <h3 class="acc-title">Change Username</h3>
+              <label class="acc-field">
+                <span>New username</span>
+                <input v-model="accountForm.newUsername" class="text-in" type="text" :placeholder="accountUser || 'username'" autocomplete="username" autocapitalize="off" spellcheck="false" />
+              </label>
+              <label class="acc-field">
+                <span>Current password</span>
+                <input v-model="accountForm.usernameCurrent" class="text-in" type="password" autocomplete="current-password" />
+              </label>
               <div class="row end">
-                <button type="submit" class="btn primary" :disabled="accountBusy">{{ accountBusy ? 'Saving…' : 'Save Changes' }}</button>
+                <button type="submit" class="btn primary" :disabled="accountBusy">{{ accountBusy === 'username' ? 'Saving…' : 'Save Username' }}</button>
+              </div>
+            </form>
+
+            <form class="panel acc-card" @submit.prevent="saveAccount('password')">
+              <h3 class="acc-title">Change Password</h3>
+              <label class="acc-field">
+                <span>Current password</span>
+                <input v-model="accountForm.currentPassword" class="text-in" type="password" autocomplete="current-password" />
+              </label>
+              <label class="acc-field">
+                <span>New password <em>(at least 8 characters)</em></span>
+                <input v-model="accountForm.newPassword" class="text-in" type="password" autocomplete="new-password" />
+              </label>
+              <label class="acc-field">
+                <span>Confirm new password</span>
+                <input v-model="accountForm.confirm" class="text-in" type="password" autocomplete="new-password" />
+              </label>
+              <p class="acc-hint">Changing your password signs out all other devices.</p>
+              <div class="row end">
+                <button type="submit" class="btn primary" :disabled="accountBusy">{{ accountBusy === 'password' ? 'Saving…' : 'Save Password' }}</button>
               </div>
             </form>
           </div>
@@ -841,8 +895,35 @@ async function togglePlaylistItem(wp) {
 .upload-btn { display: inline-flex; align-items: center; }
 
 /* Account Tab */
-.account-page { display: flex; flex-direction: column; gap: 12px; }
-.account-card { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
-.account-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.account-form { display: flex; flex-direction: column; gap: 10px; }
+.account-page { flex: 1; min-height: 0; overflow-y: auto; }
+.account-wrap {
+  width: min(480px, 100%);
+  margin: 0 auto;
+  padding: 4px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.acc-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
+.acc-profile { flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
+.acc-avatar {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+}
+.acc-who { flex: 1; min-width: 120px; }
+.acc-label { font-size: 11.5px; color: rgba(255, 255, 255, 0.55); }
+.acc-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-actions { display: flex; gap: 8px; }
+.acc-title { font-size: 14px; font-weight: 600; }
+.acc-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.75); }
+.acc-field em { font-style: normal; color: rgba(255, 255, 255, 0.45); }
+.acc-hint { font-size: 11.5px; color: rgba(255, 255, 255, 0.5); }
 </style>

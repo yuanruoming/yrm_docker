@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
+import { confirmDialog } from '../lib/confirm'
 import LogDrawer from './LogDrawer.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
 import ComposeEditorModal from './ComposeEditorModal.vue'
@@ -134,7 +135,12 @@ async function loadData() {
 }
 
 async function runContainerAction(c, action) {
-  if (action === 'remove' && !confirm(`Remove container "${c.name}"?`)) return
+  if (action === 'remove' && !(await confirmDialog({
+    title: 'Delete container?',
+    message: `"${c.name}" will be removed. This cannot be undone.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
   errorMsg.value = ''
   try {
     await apiFetch(`/api/docker/containers/${encodeURIComponent(c.id)}/${action}`, { method: 'POST' })
@@ -226,7 +232,12 @@ async function handleComposeSaved({ dir, filename, content, mode }) {
 }
 
 async function runComposeAction(p, action) {
-  if (action === 'down' && !confirm(`Shutdown (down) "${p.name}"?`)) return
+  if (action === 'down' && !(await confirmDialog({
+    title: 'Shut down project?',
+    message: `"${p.name}" will be stopped and its containers and networks removed (docker compose down).`,
+    confirmText: 'Down',
+    danger: true,
+  }))) return
   composeOut.value = { open: true, title: `Compose ${action} · ${p.name}`, output: '', running: true }
   try {
     const csrf = await getCsrfHeader()
@@ -290,7 +301,12 @@ async function pullImage() {
 }
 
 async function removeImage(img) {
-  if (!confirm(`Delete image "${img.repoTags[0]}"?`)) return
+  if (!(await confirmDialog({
+    title: 'Delete image?',
+    message: `"${img.repoTags[0]}" will be removed from this host.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
   try {
     await apiFetch(`/api/docker/images/${encodeURIComponent(img.id)}`, { method: 'DELETE' })
     await loadData()
@@ -301,7 +317,12 @@ async function removeImage(img) {
 
 async function pruneImages() {
   showImagesMenu.value = false
-  if (!confirm('Remove all unused dangling images?')) return
+  if (!(await confirmDialog({
+    title: 'Prune dangling images?',
+    message: 'All unused dangling (<none>) images will be removed.',
+    confirmText: 'Prune',
+    danger: true,
+  }))) return
   try {
     await apiFetch('/api/docker/images/prune', { method: 'POST' })
     notify('Pruned unused images')
