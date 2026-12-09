@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -89,16 +88,29 @@ CREATE TABLE IF NOT EXISTS sessions (
 	if _, err := s.DB.Exec(schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
 	}
+
+	// v2: session tokens are stored as SHA-256 hashes. Drop sessions created by older
+	// versions (plaintext tokens) once, so they cannot be reused from a leaked DB file.
+	var hashed string
+	_ = s.DB.QueryRow(`SELECT value FROM settings WHERE key = 'admin_sessions_hashed'`).Scan(&hashed)
+	if hashed != "1" {
+		if _, err := s.DB.Exec(`DELETE FROM sessions`); err != nil {
+			return fmt.Errorf("migrate sessions: %w", err)
+		}
+		if _, err := s.DB.Exec(`INSERT OR REPLACE INTO settings(key, value) VALUES('admin_sessions_hashed', '1')`); err != nil {
+			return fmt.Errorf("migrate sessions: %w", err)
+		}
+	}
 	return nil
 }
 
 func (s *Store) seedDefaults() error {
 	defaults := map[string]string{
-		"site_title":      "YRM Home",
-		"wallpaper_url":   "",
-		"wallpaper_pos_x": "50",
-		"wallpaper_pos_y": "50",
-		"wallpaper_scale": "1",
+		"site_title":           "YRM Home",
+		"wallpaper_url":        "",
+		"wallpaper_pos_x":      "50",
+		"wallpaper_pos_y":      "50",
+		"wallpaper_scale":      "1",
 		"wallpaper_blur":       "0",
 		"wallpaper_dim":        "0.2",
 		"wallpaper_mode":       "static",
@@ -117,33 +129,12 @@ func (s *Store) seedDefaults() error {
 		}
 	}
 
-	var existingHash string
-	err := s.DB.QueryRow(`SELECT value FROM settings WHERE key = 'admin_password_hash'`).Scan(&existingHash)
-	if err == sql.ErrNoRows || existingHash == "" {
-		initialPass := os.Getenv("ADMIN_PASSWORD")
-		if initialPass == "" {
-			initialPass = "admin"
-		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(initialPass), bcrypt.DefaultCost)
-		if err != nil {
-			return fmt.Errorf("hash initial password: %w", err)
-		}
-		if _, err := s.DB.Exec(
-			`INSERT INTO settings(key, value) VALUES('admin_password_hash', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-			string(hash),
-		); err != nil {
-			return fmt.Errorf("seed admin password: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("check admin password: %w", err)
-	}
-
 	return nil
 }
 
-// GetPublicSettings returns all settings except sensitive keys.
+// GetPublicSettings returns all settings except sensitive admin_* keys.
 func (s *Store) GetPublicSettings() (map[string]string, error) {
-	rows, err := s.DB.Query(`SELECT key, value FROM settings WHERE key != 'admin_password_hash'`)
+	rows, err := s.DB.Query(`SELECT key, value FROM settings WHERE key NOT LIKE 'admin\_%' ESCAPE '\'`)
 	if err != nil {
 		return nil, err
 	}

@@ -527,4 +527,3 @@ func (c *Client) ListNetworks(ctx context.Context) ([]NetworkSummary, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
-

@@ -16,12 +16,12 @@ var composeFilenames = []string{"docker-compose.yaml", "compose.yaml", "docker-c
 
 // Project represents a discovered Docker Compose stack directory.
 type Project struct {
-	Name        string `json:"name"`
-	Dir         string `json:"dir"`
-	File        string `json:"file"`
-	Status      string `json:"status"` // running | partial | stopped
-	Running     int    `json:"running"`
-	Total       int    `json:"total"`
+	Name    string `json:"name"`
+	Dir     string `json:"dir"`
+	File    string `json:"file"`
+	Status  string `json:"status"` // running | partial | stopped
+	Running int    `json:"running"`
+	Total   int    `json:"total"`
 }
 
 // DirEntry represents a subdirectory for the DSM-style folder browser.

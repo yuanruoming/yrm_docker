@@ -16,9 +16,7 @@ import (
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
+	CheckOrigin:     checkWSOrigin,
 }
 
 func (s *Server) handleDockerOverview(w http.ResponseWriter, r *http.Request) {
@@ -269,4 +267,3 @@ func (s *Server) handleDockerNetworks(w http.ResponseWriter, r *http.Request) {
 		"ports":    ports,
 	})
 }
-

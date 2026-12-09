@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"path/filepath"
@@ -37,12 +39,15 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.RealIP)
+	// Note: chi's middleware.RealIP is intentionally NOT used: it trusts X-Forwarded-For
+	// from anyone. clientIP() only honours it from TRUSTED_PROXIES.
+	r.Use(securityHeaders)
 
 	r.Route("/api", func(api chi.Router) {
 		api.Get("/health", s.handleHealth)
 		api.Get("/bootstrap", s.handleBootstrap)
 
+		api.Post("/auth/setup", s.handleSetup)
 		api.Post("/auth/login", s.handleLogin)
 		api.Post("/auth/logout", s.handleLogout)
 		api.Get("/auth/me", s.handleMe)
@@ -51,6 +56,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Use(s.auth.RequireAdmin)
 
 			protected.Post("/auth/password", s.handleChangePassword)
+			protected.Get("/auth/account", s.handleAccount)
 			protected.Post("/auth/logout-all", s.handleLogoutAll)
 
 			protected.Post("/categories", s.handleCreateCategory)
@@ -141,17 +147,76 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"authenticated": authenticated,
-		"csrfToken":     csrfToken,
-		"settings":      settings,
-		"categories":    categories,
-		"apps":          apps,
-		"wallpapers":    wallpapers,
+		"authenticated":      authenticated,
+		"setupRequired":      s.auth.IsSetupRequired(),
+		"setupTokenRequired": s.auth.SetupTokenRequired(),
+		"csrfToken":          csrfToken,
+		"settings":           settings,
+		"categories":         categories,
+		"apps":               apps,
+		"wallpapers":         wallpapers,
+	})
+}
+
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.IsSetupRequired() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "already initialized"})
+		return
+	}
+	clientKey := "setup:" + clientIP(r)
+	if rem, locked := s.auth.CheckRateLimit(clientKey); locked {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error": fmt.Sprintf("too many failed attempts, try again in %ds", int(rem.Seconds())+1),
+		})
+		return
+	}
+	var body struct {
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		SetupToken string `json:"setupToken"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if !s.auth.CheckSetupToken(body.SetupToken) {
+		s.auth.RecordLoginFailure(clientKey)
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid setup token (see container logs)"})
+		return
+	}
+	user := strings.TrimSpace(body.Username)
+	if msg := auth.ValidateCredentialsInput(user, body.Password); msg != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+		return
+	}
+	if err := s.auth.SetupAdmin(user, body.Password); err != nil {
+		if errors.Is(err, auth.ErrAlreadyInitialized) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "already initialized"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save credentials"})
+		return
+	}
+	s.auth.ClearLoginFailures(clientKey)
+	sess, err := s.auth.CreateSession(w, r)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create session"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authenticated": true,
+		"setupRequired": false,
+		"csrfToken":     sess.CSRFToken,
+		"expiresAt":     sess.ExpiresAt,
 	})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	clientKey := r.RemoteAddr
+	if s.auth.IsSetupRequired() {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "setup required", "setupRequired": true})
+		return
+	}
+	clientKey := clientIP(r)
 	if rem, locked := s.auth.CheckRateLimit(clientKey); locked {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{
 			"error": fmt.Sprintf("too many failed attempts, try again in %ds", int(rem.Seconds())+1),
@@ -160,15 +225,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	if !s.auth.VerifyPassword(body.Password) {
+	if !s.auth.VerifyCredentials(strings.TrimSpace(body.Username), body.Password) {
 		s.auth.RecordLoginFailure(clientKey)
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid password"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
 		return
 	}
 
@@ -202,44 +268,74 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.auth.CheckAndRenew(w, r)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"authenticated": false,
+			"setupRequired": s.auth.IsSetupRequired(),
+		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
+		"setupRequired": false,
 		"csrfToken":     sess.CSRFToken,
 		"expiresAt":     sess.ExpiresAt,
 	})
 }
 
+func (s *Server) handleAccount(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"username": s.auth.Username()})
+}
+
+// handleChangePassword updates the admin username and/or password. The current
+// password is always required, and every other session is signed out afterwards.
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CurrentPassword string `json:"currentPassword"`
+		NewUsername     string `json:"newUsername"`
 		NewPassword     string `json:"newPassword"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	clientKey := "pw:" + clientIP(r)
+	if rem, locked := s.auth.CheckRateLimit(clientKey); locked {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error": fmt.Sprintf("too many failed attempts, try again in %ds", int(rem.Seconds())+1),
+		})
+		return
+	}
 	if !s.auth.VerifyPassword(body.CurrentPassword) {
+		s.auth.RecordLoginFailure(clientKey)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "current password incorrect"})
 		return
 	}
-	if len(body.NewPassword) < 4 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "password must be at least 4 characters"})
+	s.auth.ClearLoginFailures(clientKey)
+
+	newUser := strings.TrimSpace(body.NewUsername)
+	if newUser == "" {
+		newUser = s.auth.Username()
+	}
+	checkPass := body.NewPassword
+	if checkPass == "" {
+		checkPass = strings.Repeat("x", auth.MinPasswordLength) // username-only change
+	}
+	if msg := auth.ValidateCredentialsInput(newUser, checkPass); msg != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
 		return
 	}
-	if err := s.auth.UpdatePassword(body.NewPassword); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update password"})
+	if err := s.auth.UpdateCredentials(newUser, body.NewPassword); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update credentials"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	_ = s.auth.DestroyOtherSessions(r)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": newUser})
 }
 
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, "/media/")
-	cleaned := filepath.Clean(rel)
-	if strings.HasPrefix(cleaned, "..") || (!strings.HasPrefix(cleaned, "wallpapers") && !strings.HasPrefix(cleaned, "icons")) {
+	cleaned := filepath.ToSlash(filepath.Clean(rel))
+	if strings.Contains(cleaned, "..") || (!strings.HasPrefix(cleaned, "wallpapers/") && !strings.HasPrefix(cleaned, "icons/")) {
 		http.NotFound(w, r)
 		return
 	}

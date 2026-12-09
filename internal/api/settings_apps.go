@@ -161,20 +161,20 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := map[string]bool{
-		"site_title":      true,
-		"wallpaper_url":   true,
-		"wallpaper_pos_x": true,
-		"wallpaper_pos_y": true,
-		"wallpaper_scale": true,
-		"wallpaper_blur":       true,
-		"wallpaper_dim":        true,
-		"wallpaper_mode":       true,
-		"wallpaper_interval":   true,
-		"wallpaper_playlist":   true,
-		"avatar_url":           true,
-		"avatar_pos_x":    true,
-		"avatar_pos_y":    true,
-		"avatar_scale":    true,
+		"site_title":         true,
+		"wallpaper_url":      true,
+		"wallpaper_pos_x":    true,
+		"wallpaper_pos_y":    true,
+		"wallpaper_scale":    true,
+		"wallpaper_blur":     true,
+		"wallpaper_dim":      true,
+		"wallpaper_mode":     true,
+		"wallpaper_interval": true,
+		"wallpaper_playlist": true,
+		"avatar_url":         true,
+		"avatar_pos_x":       true,
+		"avatar_pos_y":       true,
+		"avatar_scale":       true,
 	}
 	for k, v := range body {
 		if !allowed[k] {

@@ -19,8 +19,17 @@ const showDocker = ref(false)
 const showLogin = ref(false)
 const pendingTarget = ref('')
 
+const setupRequired = ref(false)
+const setupTokenRequired = ref(false)
+const showSetup = ref(false)
+const setupForm = ref({ username: '', password: '', confirm: '', token: '' })
+const setupError = ref('')
+const setupBusy = ref(false)
+
+const username = ref('')
 const password = ref('')
 const loginError = ref('')
+const loginBusy = ref(false)
 const toast = ref('')
 
 const ctxMenu = ref({ open: false, x: 0, y: 0, app: null })
@@ -83,6 +92,8 @@ function showToast(msg) {
 async function loadBootstrap() {
   const data = await apiFetch('/api/bootstrap')
   authenticated.value = !!data.authenticated
+  setupRequired.value = !!data.setupRequired
+  setupTokenRequired.value = !!data.setupTokenRequired
   setCsrfToken(data.csrfToken || '')
   settings.value = data.settings || {}
   apps.value = data.apps || []
@@ -99,34 +110,112 @@ function launchApp(app) {
   }
 }
 
-function openProtected(target) {
-  if (!authenticated.value) {
-    pendingTarget.value = target
-    loginError.value = ''
-    showLogin.value = true
-    return
-  }
+function openTarget(target) {
   if (target === 'settings') showSettings.value = true
   if (target === 'docker') showDocker.value = true
 }
 
+function openProtected(target) {
+  if (!authenticated.value) {
+    pendingTarget.value = target
+    if (setupRequired.value) {
+      setupError.value = ''
+      setupForm.value = { username: '', password: '', confirm: '', token: '' }
+      showSetup.value = true
+    } else {
+      loginError.value = ''
+      showLogin.value = true
+    }
+    return
+  }
+  openTarget(target)
+}
+
+function finishAuth(data) {
+  authenticated.value = true
+  setupRequired.value = false
+  setCsrfToken(data.csrfToken || '')
+  openTarget(pendingTarget.value)
+  pendingTarget.value = ''
+}
+
 async function handleLogin() {
+  if (loginBusy.value) return
   loginError.value = ''
+  loginBusy.value = true
   try {
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ password: password.value }),
+      body: JSON.stringify({ username: username.value.trim(), password: password.value }),
     })
-    authenticated.value = true
-    setCsrfToken(data.csrfToken || '')
     password.value = ''
     showLogin.value = false
-    if (pendingTarget.value === 'settings') showSettings.value = true
-    if (pendingTarget.value === 'docker') showDocker.value = true
-    pendingTarget.value = ''
+    finishAuth(data)
   } catch (e) {
+    if (e.status === 409) {
+      // Server says no admin exists yet: switch to Initial Setup.
+      showLogin.value = false
+      setupRequired.value = true
+      openProtected(pendingTarget.value || 'settings')
+      return
+    }
     loginError.value = e.message || 'Login failed'
+  } finally {
+    loginBusy.value = false
   }
+}
+
+async function handleSetup() {
+  if (setupBusy.value) return
+  setupError.value = ''
+  const f = setupForm.value
+  if (!f.username.trim()) {
+    setupError.value = 'Username is required'
+    return
+  }
+  if (/\s/.test(f.username.trim())) {
+    setupError.value = 'Username cannot contain spaces'
+    return
+  }
+  if (f.password.length < 8) {
+    setupError.value = 'Password must be at least 8 characters'
+    return
+  }
+  if (f.password !== f.confirm) {
+    setupError.value = 'Passwords do not match'
+    return
+  }
+  setupBusy.value = true
+  try {
+    const data = await apiFetch('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify({ username: f.username.trim(), password: f.password, setupToken: f.token.trim() }),
+    })
+    setupForm.value = { username: '', password: '', confirm: '', token: '' }
+    showSetup.value = false
+    showToast('Admin account created')
+    finishAuth(data)
+  } catch (e) {
+    if (e.status === 403) {
+      // Someone already finished setup: fall back to normal login.
+      showSetup.value = false
+      setupRequired.value = false
+      loginError.value = 'Setup was already completed. Please log in.'
+      showLogin.value = true
+      return
+    }
+    setupError.value = e.message || 'Setup failed'
+  } finally {
+    setupBusy.value = false
+  }
+}
+
+function handleLoggedOut() {
+  authenticated.value = false
+  setCsrfToken('')
+  showSettings.value = false
+  showDocker.value = false
+  loadBootstrap()
 }
 
 function openDockContext(ev, app) {
@@ -161,11 +250,12 @@ function onKeyDown(ev) {
     closeContextMenu()
     showLaunchpad.value = false
     showLogin.value = false
+    showSetup.value = false
     return
   }
   const tag = (ev.target?.tagName || '').toLowerCase()
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
-  if (!typing && !showSettings.value && !showDocker.value && !showLogin.value) {
+  if (!typing && !showSettings.value && !showDocker.value && !showLogin.value && !showSetup.value) {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault()
       showLaunchpad.value = !showLaunchpad.value
@@ -285,6 +375,7 @@ onUnmounted(() => {
       :settings="settings"
       @close="showSettings = false"
       @refresh="loadBootstrap"
+      @logged-out="handleLoggedOut"
     />
 
     <DockerModal
@@ -295,11 +386,28 @@ onUnmounted(() => {
     <div v-if="showLogin" class="modal-backdrop" @click.self="showLogin = false">
       <form class="modal-card" @submit.prevent="handleLogin">
         <h2>Unlock</h2>
-        <input v-model="password" type="password" placeholder="Password" autofocus required />
+        <input v-model="username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
+        <input v-model="password" type="password" placeholder="Password" autocomplete="current-password" required />
         <p v-if="loginError" class="error">{{ loginError }}</p>
         <div class="modal-actions">
           <button type="button" class="pill-btn secondary" @click="showLogin = false">Cancel</button>
-          <button type="submit" class="pill-btn primary">Unlock</button>
+          <button type="submit" class="pill-btn primary" :disabled="loginBusy">{{ loginBusy ? 'Unlocking…' : 'Unlock' }}</button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="showSetup" class="modal-backdrop" @click.self="showSetup = false">
+      <form class="modal-card setup-card" @submit.prevent="handleSetup">
+        <h2>Initial Setup</h2>
+        <p class="hint">No admin account exists yet. Create one to manage Settings and Docker.</p>
+        <input v-model="setupForm.username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
+        <input v-model="setupForm.password" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password" required />
+        <input v-model="setupForm.confirm" type="password" placeholder="Confirm Password" autocomplete="new-password" required />
+        <input v-if="setupTokenRequired" v-model="setupForm.token" type="text" placeholder="Setup Token (from container logs)" autocomplete="off" spellcheck="false" required />
+        <p v-if="setupError" class="error">{{ setupError }}</p>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn secondary" @click="showSetup = false">Cancel</button>
+          <button type="submit" class="pill-btn primary" :disabled="setupBusy">{{ setupBusy ? 'Saving…' : 'Create Admin' }}</button>
         </div>
       </form>
     </div>
@@ -485,6 +593,9 @@ html, body, #app {
 .pill-btn.primary { background: #3b82f6; border-color: #60a5fa; }
 .pill-btn.secondary { background: rgba(255, 255, 255, 0.08); }
 .error { color: #fca5a5; font-size: 13px; }
+.hint { color: rgba(255, 255, 255, 0.62); font-size: 12.5px; line-height: 1.5; }
+.setup-card { width: 360px; }
+.pill-btn:disabled { opacity: 0.6; cursor: default; }
 .toast {
   position: fixed;
   top: 22px;

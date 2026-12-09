@@ -1,9 +1,9 @@
-name: yrm-home
+name: yrm_home
 
 services:
-  yrm-home:
+  yrm_home:
     build: .
-    container_name: yrm-home
+    container_name: yrm_home
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -11,7 +11,11 @@ services:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
       STACK_ROOTS: /docker
-      # ADMIN_PASSWORD: change-me-on-first-boot
+      # 首次访问会弹出 Initial Setup 创建管理员（不再使用 ADMIN_PASSWORD）。
+      # 可选：要求初始化时输入一次性令牌（令牌打印在 `docker logs yrm_home` 里）
+      # REQUIRE_SETUP_TOKEN: "true"
+      # 可选：放在反向代理后面时，填代理的 IP/CIDR，才会信任 X-Forwarded-* 头
+      # TRUSTED_PROXIES: 172.16.0.0/12
     volumes:
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock

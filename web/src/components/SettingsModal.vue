@@ -10,7 +10,7 @@ const props = defineProps({
   settings: { type: Object, default: () => ({}) },
 })
 
-const emit = defineEmits(['close', 'refresh'])
+const emit = defineEmits(['close', 'refresh', 'logged-out'])
 
 const tab = ref('apps')
 const statusMsg = ref('')
@@ -45,6 +45,78 @@ const localSettings = reactive({
 
 const playlist = ref([])
 const showFraming = ref(false)
+
+// Account
+const accountUser = ref('')
+const accountForm = reactive({ currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
+const accountBusy = ref(false)
+
+async function loadAccount() {
+  try {
+    const data = await apiFetch('/api/auth/account')
+    accountUser.value = data.username || ''
+  } catch (e) {
+    if (e.status === 401) emit('logged-out')
+  }
+}
+
+function openAccountTab() {
+  tab.value = 'account'
+  Object.assign(accountForm, { currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
+  loadAccount()
+}
+
+async function saveAccount() {
+  statusMsg.value = ''
+  errorMsg.value = ''
+  const newUsername = accountForm.newUsername.trim()
+  if (!newUsername && !accountForm.newPassword) {
+    errorMsg.value = 'Nothing to change'
+    return
+  }
+  if (newUsername && /\s/.test(newUsername)) {
+    errorMsg.value = 'Username cannot contain spaces'
+    return
+  }
+  if (accountForm.newPassword) {
+    if (accountForm.newPassword.length < 8) {
+      errorMsg.value = 'New password must be at least 8 characters'
+      return
+    }
+    if (accountForm.newPassword !== accountForm.confirm) {
+      errorMsg.value = 'New passwords do not match'
+      return
+    }
+  }
+  accountBusy.value = true
+  try {
+    const data = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({
+        currentPassword: accountForm.currentPassword,
+        newUsername,
+        newPassword: accountForm.newPassword,
+      }),
+    })
+    accountUser.value = data.username || accountUser.value
+    Object.assign(accountForm, { currentPassword: '', newUsername: '', newPassword: '', confirm: '' })
+    statusMsg.value = 'Account updated. Other devices were signed out.'
+  } catch (e) {
+    errorMsg.value = e.message || 'Update failed'
+  } finally {
+    accountBusy.value = false
+  }
+}
+
+async function logout(all) {
+  if (all && !confirm('Sign out all devices, including this one?')) return
+  try {
+    await apiFetch(all ? '/api/auth/logout-all' : '/api/auth/logout', { method: 'POST' })
+  } catch {
+    // Ignore: the session may already be gone.
+  }
+  emit('logged-out')
+}
 
 watch(() => props.open, (val) => {
   if (val) {
@@ -296,6 +368,7 @@ async function togglePlaylistItem(wp) {
         <div class="sw-tabs">
           <button :class="{ active: tab === 'apps' }" @click="tab = 'apps'">Apps</button>
           <button :class="{ active: tab === 'personalize' }" @click="tab = 'personalize'">Personalize</button>
+          <button :class="{ active: tab === 'account' }" @click="openAccountTab">Account</button>
         </div>
         <div class="sw-feedback">
           <span v-if="statusMsg" class="msg-ok">{{ statusMsg }}</span>
@@ -328,6 +401,28 @@ async function togglePlaylistItem(wp) {
             <div v-if="!apps.length" class="empty-state">
               No apps yet. Click <strong>Add +</strong> to create one.
             </div>
+          </div>
+        </div>
+
+        <!-- ACCOUNT TAB -->
+        <div v-if="tab === 'account'" class="account-page">
+          <div class="panel account-card">
+            <div class="account-head">
+              <span class="section-count">Signed in as <strong>{{ accountUser || '…' }}</strong></span>
+              <div class="row">
+                <button type="button" class="btn small" @click="logout(false)">Log Out</button>
+                <button type="button" class="btn small danger" @click="logout(true)">Log Out All Devices</button>
+              </div>
+            </div>
+            <form class="account-form" @submit.prevent="saveAccount">
+              <input v-model="accountForm.newUsername" class="text-in" type="text" :placeholder="`New username (leave empty to keep ${accountUser || 'current'})`" autocomplete="username" autocapitalize="off" spellcheck="false" />
+              <input v-model="accountForm.newPassword" class="text-in" type="password" placeholder="New password (leave empty to keep current)" autocomplete="new-password" />
+              <input v-if="accountForm.newPassword" v-model="accountForm.confirm" class="text-in" type="password" placeholder="Confirm new password" autocomplete="new-password" />
+              <input v-model="accountForm.currentPassword" class="text-in" type="password" placeholder="Current password (required)" autocomplete="current-password" required />
+              <div class="row end">
+                <button type="submit" class="btn primary" :disabled="accountBusy">{{ accountBusy ? 'Saving…' : 'Save Changes' }}</button>
+              </div>
+            </form>
           </div>
         </div>
 
@@ -742,4 +837,10 @@ async function togglePlaylistItem(wp) {
 .act-btn { width: 48px; text-align: center; }
 .btn.active { background: rgba(46, 204, 113, 0.25); border-color: rgba(46, 204, 113, 0.5); }
 .upload-btn { display: inline-flex; align-items: center; }
+
+/* Account Tab */
+.account-page { display: flex; flex-direction: column; gap: 12px; }
+.account-card { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.account-form { display: flex; flex-direction: column; gap: 10px; }
 </style>
