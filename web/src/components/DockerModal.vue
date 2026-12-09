@@ -1,7 +1,9 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
+import { toast } from '../lib/toast'
+import { openContextMenu } from '../lib/menu'
 import LogDrawer from './LogDrawer.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
 import ComposeEditorModal from './ComposeEditorModal.vue'
@@ -19,8 +21,6 @@ const emit = defineEmits(['close'])
 const tab = ref('overview')
 const maximized = ref(false)
 const loading = ref(false)
-const errorMsg = ref('')
-const statusMsg = ref('')
 
 // Overview & Containers
 const overview = ref({ available: false })
@@ -96,17 +96,9 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
 
-function notify(msg) {
-  errorMsg.value = ''
-  statusMsg.value = msg
-  setTimeout(() => {
-    if (statusMsg.value === msg) statusMsg.value = ''
-  }, 2200)
-}
 
 async function loadData() {
   loading.value = true
-  errorMsg.value = ''
   try {
     const [ov, comp, cfg] = await Promise.all([
       apiFetch('/api/docker/overview'),
@@ -137,7 +129,7 @@ async function loadData() {
       occupiedPorts.value = []
     }
   } catch (e) {
-    errorMsg.value = e.message || 'Failed to load Docker state'
+    toast.error(e.message || 'Failed to load Docker state')
   } finally {
     loading.value = false
   }
@@ -150,12 +142,13 @@ async function runContainerAction(c, action) {
     confirmText: 'Delete',
     danger: true,
   }))) return
-  errorMsg.value = ''
   try {
     await apiFetch(`/api/docker/containers/${encodeURIComponent(c.id)}/${action}`, { method: 'POST' })
+    const done = { start: 'started', stop: 'stopped', restart: 'restarted', remove: 'deleted' }[action] || 'done'
+    toast.success(`${c.name} ${done}`)
     await loadData()
   } catch (e) {
-    errorMsg.value = e.message || `Action ${action} failed`
+    toast.error(e.message || `Action ${action} failed`)
   }
 }
 
@@ -174,7 +167,7 @@ function openComposeTerminal(p) {
     (c) => (c.composeProject || '').toLowerCase() === p.name.toLowerCase() && c.state === 'running'
   )
   if (!match) {
-    errorMsg.value = `No running container in "${p.name}"`
+    toast.error(`No running container in "${p.name}"`)
     return
   }
   openTerminal(match)
@@ -222,20 +215,46 @@ const COMPOSE_TASKS = {
   },
 }
 
-const task = ref({ open: false, title: '', subtitle: '', steps: [], running: false, ok: null, summary: '', output: '' })
-let taskMatchers = []
+// Each run gets its own reactive task object, so several can run in the background.
+const IDLE_TASK = { open: false, title: '', subtitle: '', steps: [], running: false, ok: null, summary: '', output: '' }
+const task = shallowRef(IDLE_TASK)
 
-function advanceSteps() {
-  const steps = task.value.steps
-  const out = task.value.output
-  let reached = 0
-  taskMatchers.forEach((m, i) => {
-    if (i > 0 && m && m.test(out)) reached = i
-  })
-  steps.forEach((st, i) => {
-    if (i < reached) st.state = 'done'
-    else if (i === reached) st.state = 'active'
-  })
+function taskLabel(t) {
+  return t.subtitle ? `${t.title} · ${t.subtitle}` : t.title
+}
+
+function newTask(fields) {
+  const prev = task.value
+  if (prev !== IDLE_TASK && prev.open && prev.running) hideTask()
+  const t = reactive({ open: true, running: true, ok: null, summary: '', output: '', progressToast: 0, ...fields })
+  task.value = t
+  return t
+}
+
+// Close the window; a running task keeps going with a progress toast.
+function hideTask() {
+  const t = task.value
+  t.open = false
+  if (t.running && !t.progressToast) {
+    t.progressToast = toast.progress(`${taskLabel(t)}…`, { onClick: () => showTask(t) })
+  }
+}
+
+function showTask(t) {
+  if (t.progressToast) toast.dismiss(t.progressToast)
+  t.progressToast = 0
+  t.open = true
+  task.value = t
+}
+
+function finishTask(t) {
+  t.running = false
+  if (t.progressToast) toast.dismiss(t.progressToast)
+  t.progressToast = 0
+  if (t.open && task.value === t) return
+  const first = (t.summary || '').split('\n')[0]
+  if (t.ok) toast.success(`${taskLabel(t)}: ${first}`)
+  else toast.error(`${taskLabel(t)} failed. ${first}`, { action: { label: 'View details', fn: () => showTask(t) } })
 }
 
 function summarizeError(out) {
@@ -257,28 +276,23 @@ function summarizeUpdate(out) {
   return m ? `Updated to the latest image: ${m[1].trim()}.` : 'Already up to date. Nothing changed.'
 }
 
-// Called when a task ends; if the window was hidden, report in the header instead.
-function finishTask() {
-  task.value.running = false
-  if (!task.value.open) {
-    if (task.value.ok) notify(`${task.value.title}: ${task.value.summary}`)
-    else errorMsg.value = `${task.value.title} failed. ${task.value.summary.split('\n')[0]}`
-  }
-}
-
 async function streamTask(kind, subtitle, url, body) {
   const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
-  taskMatchers = def.steps.map((st) => st.match || null)
-  task.value = {
-    open: true,
+  const matchers = def.steps.map((st) => st.match || null)
+  const t = newTask({
     title: def.title,
     subtitle,
     steps: def.steps.map((st, i) => ({ label: st.label, state: i === 0 ? 'active' : 'pending' })),
-    running: true,
-    ok: null,
-    summary: '',
-    output: '',
+  })
+  const advance = () => {
+    let reached = 0
+    matchers.forEach((m, i) => { if (i > 0 && m && m.test(t.output)) reached = i })
+    t.steps.forEach((st, i) => {
+      if (i < reached) st.state = 'done'
+      else if (i === reached) st.state = 'active'
+    })
   }
+
   let ok = false
   try {
     const csrf = await getCsrfHeader()
@@ -297,27 +311,27 @@ async function streamTask(kind, subtitle, url, body) {
     while (reader) {
       const { done, value } = await reader.read()
       if (done) break
-      task.value.output += decoder.decode(value, { stream: true })
-      advanceSteps()
+      t.output += decoder.decode(value, { stream: true })
+      advance()
     }
-    ok = /\n\[done\]\s*$/.test(task.value.output)
+    ok = /\n\[done\]\s*$/.test(t.output)
   } catch (e) {
-    task.value.output += `\n[error] ${e.message}\n`
+    t.output += `\n[error] ${e.message}\n`
   }
-  task.value.steps.forEach((st) => {
+  t.steps.forEach((st) => {
     if (ok) st.state = 'done'
     else if (st.state === 'active') st.state = 'error'
   })
-  if (!ok && !task.value.steps.some((st) => st.state === 'error')) {
-    task.value.steps[task.value.steps.length - 1].state = 'error'
+  if (!ok && !t.steps.some((st) => st.state === 'error')) {
+    t.steps[t.steps.length - 1].state = 'error'
   }
-  task.value.ok = ok
-  task.value.summary = !ok
-    ? summarizeError(task.value.output)
-    : kind === 'pull' ? summarizePull(task.value.output)
-      : kind === 'update' ? summarizeUpdate(task.value.output)
+  t.ok = ok
+  t.summary = !ok
+    ? summarizeError(t.output)
+    : kind === 'pull' ? summarizePull(t.output)
+      : kind === 'update' ? summarizeUpdate(t.output)
         : def.done
-  finishTask()
+  finishTask(t)
   await loadData()
 }
 
@@ -334,10 +348,10 @@ async function handleComposeSaved({ dir, filename, content, mode }) {
         method: 'POST',
         body: JSON.stringify({ dir, filename, content, mode: 'save' }),
       })
-      notify('Compose file saved')
+      toast.success('Compose file saved')
       await loadData()
     } catch (e) {
-      errorMsg.value = e.message
+      toast.error(e.message || 'Save failed')
     }
     return
   }
@@ -375,8 +389,7 @@ async function selfUpdate(p) {
     confirmText: 'Update',
   }))) return
 
-  task.value = {
-    open: true,
+  const t = newTask({
     title: 'Update yrm_home',
     subtitle: p.name,
     steps: [
@@ -384,18 +397,19 @@ async function selfUpdate(p) {
       { label: 'Restarting yrm_home', state: 'pending' },
       { label: 'Reconnecting', state: 'pending' },
     ],
-    running: true,
-    ok: null,
-    summary: '',
-    output: '',
+  })
+  const setStep = (idx) => t.steps.forEach((st, i) => { st.state = i < idx ? 'done' : i === idx ? 'active' : 'pending' })
+  const succeed = (msg) => {
+    t.steps.forEach((x) => { x.state = 'done' })
+    t.ok = true
+    t.summary = msg
+    finishTask(t)
   }
-  const steps = task.value.steps
-  const setStep = (idx) => steps.forEach((st, i) => { st.state = i < idx ? 'done' : i === idx ? 'active' : 'pending' })
   const fail = (msg) => {
-    steps.forEach((st) => { if (st.state === 'active') st.state = 'error' })
-    task.value.ok = false
-    task.value.summary = msg
-    finishTask()
+    t.steps.forEach((st) => { if (st.state === 'active') st.state = 'error' })
+    t.ok = false
+    t.summary = msg
+    finishTask(t)
   }
 
   let startBoot = ''
@@ -420,27 +434,18 @@ async function selfUpdate(p) {
       setStep(2) // server is down: the container is being recreated
       continue
     }
-    task.value.output = st.log || ''
+    t.output = st.log || ''
     if (st.bootId !== startBoot) {
-      steps.forEach((x) => { x.state = 'done' })
-      task.value.ok = true
-      task.value.summary = 'yrm_home was updated and restarted. Reloading the page…'
-      finishTask()
+      succeed('yrm_home was updated and restarted. Reloading the page…')
       setTimeout(() => window.location.reload(), 2500)
       return
     }
     if (st.finished) {
-      if (st.ok) {
-        steps.forEach((x) => { x.state = 'done' })
-        task.value.ok = true
-        task.value.summary = 'Already up to date. Nothing changed.'
-        finishTask()
-      } else {
-        fail(summarizeError(st.log || ''))
-      }
+      if (st.ok) succeed('Already up to date. Nothing changed.')
+      else fail(summarizeError(st.log || ''))
       return
     }
-    if (/\$ docker compose up/.test(task.value.output)) setStep(1)
+    if (/\$ docker compose up/.test(t.output)) setStep(1)
   }
   fail('Timed out waiting for yrm_home to come back. Check `docker logs` on the host.')
 }
@@ -557,12 +562,41 @@ function containerMenu(c) {
     { label: 'Restart', icon: 'restart', disabled: !running, hint: 'Container is not running.', action: () => runContainerAction(c, 'restart') },
     { label: 'Logs', icon: 'logs', action: () => openLogs(c) },
     { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Container is not running.', action: () => openTerminal(c) },
+    { sep: true },
     { label: 'Delete', icon: 'trash', danger: true, action: () => runContainerAction(c, 'remove') },
   ]
 }
 
+// Right-click menus: same items as •••, plus the primary Start/Stop action on top.
+function composeContextMenu(ev, p) {
+  const running = (p.running || 0) > 0
+  openContextMenu(ev, [
+    running
+      ? { label: 'Stop', icon: 'stop', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'stop') }
+      : { label: 'Start', icon: 'play', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'up') },
+    { sep: true },
+    ...composeMenu(p),
+  ])
+}
+
+function containerContextMenu(ev, c) {
+  const running = c.state === 'running'
+  openContextMenu(ev, [
+    running
+      ? { label: 'Stop', icon: 'stop', action: () => runContainerAction(c, 'stop') }
+      : { label: 'Start', icon: 'play', action: () => runContainerAction(c, 'start') },
+    { sep: true },
+    ...containerMenu(c),
+  ])
+}
+
+function imageContextMenu(ev, img) {
+  openContextMenu(ev, [
+    { label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) },
+  ])
+}
+
 async function saveDockerSettings(newRoot) {
-  errorMsg.value = ''
   try {
     const data = await apiFetch('/api/docker/compose/settings', {
       method: 'PUT',
@@ -573,10 +607,10 @@ async function saveDockerSettings(newRoot) {
     })
     defaultComposeRoot.value = data.defaultRoot
     dockerHostInput.value = data.dockerHost
-    notify('Settings saved')
+    toast.success('Settings saved')
     await loadData()
   } catch (e) {
-    errorMsg.value = e.message
+    toast.error(e.message)
   }
 }
 
@@ -589,7 +623,6 @@ async function pullImage() {
   const ref = pullImageRef.value.trim()
   if (!ref) return
   pulling.value = true
-  errorMsg.value = ''
   try {
     await apiFetch('/api/docker/images/pull', {
       method: 'POST',
@@ -597,10 +630,10 @@ async function pullImage() {
     })
     pullImageRef.value = ''
     showPullModal.value = false
-    notify('Image pulled')
+    toast.success('Image pulled')
     await loadData()
   } catch (e) {
-    errorMsg.value = e.message || 'Pull failed'
+    toast.error(e.message || 'Pull failed')
   } finally {
     pulling.value = false
   }
@@ -617,7 +650,7 @@ async function removeImage(img) {
     await apiFetch(`/api/docker/images/${encodeURIComponent(img.id)}`, { method: 'DELETE' })
     await loadData()
   } catch (e) {
-    errorMsg.value = e.message
+    toast.error(e.message)
   }
 }
 
@@ -631,10 +664,10 @@ async function pruneImages() {
   }))) return
   try {
     await apiFetch('/api/docker/images/prune', { method: 'POST' })
-    notify('Pruned unused images')
+    toast.success('Pruned unused images')
     await loadData()
   } catch (e) {
-    errorMsg.value = e.message
+    toast.error(e.message)
   }
 }
 
@@ -682,8 +715,6 @@ watch(() => props.open, (val) => {
         <header class="dw-head">
           <h2 class="dw-title">{{ tabTitle }}</h2>
           <div class="dw-right">
-            <span v-if="statusMsg" class="msg-ok">{{ statusMsg }}</span>
-            <span v-if="errorMsg" class="msg-err">{{ errorMsg }}</span>
 
             <input
               v-if="tab === 'compose' || tab === 'containers' || tab === 'images'"
@@ -772,7 +803,7 @@ watch(() => props.open, (val) => {
               <div class="panel list-panel">
                 <h3 class="panel-title">Stopped Containers ({{ stoppedList.length }})</h3>
                 <div v-if="stoppedList.length" class="c-list">
-                  <div v-for="c in stoppedList" :key="c.id" class="c-row">
+                  <div v-for="c in stoppedList" :key="c.id" class="c-row" @contextmenu="containerContextMenu($event, c)">
                     <span class="state-dot" :class="c.state"></span>
                     <div class="c-meta">
                       <div class="c-title">
@@ -800,7 +831,7 @@ watch(() => props.open, (val) => {
                 class="item-card"
                 :class="{ open: expanded[projectKey(p)] }"
               >
-                <div class="item-main" @click="toggleExpand(p)">
+                <div class="item-main" @click="toggleExpand(p)" @contextmenu="composeContextMenu($event, p)">
                   <Icon name="chevron" :size="15" class="chev" />
                   <div class="item-icon"><Icon name="compose" :size="17" /></div>
                   <div class="c-meta">
@@ -834,7 +865,7 @@ watch(() => props.open, (val) => {
                 </div>
 
                 <div v-if="expanded[projectKey(p)]" class="item-detail">
-                  <div v-for="c in containersOf(p)" :key="c.id" class="sub-row">
+                  <div v-for="c in containersOf(p)" :key="c.id" class="sub-row" @contextmenu="containerContextMenu($event, c)">
                     <span class="dot" :class="containerStatus(c).cls"></span>
                     <div class="c-meta">
                       <div class="sub-name">{{ c.composeService || c.name }} <span class="sub-dim">{{ c.name }}</span></div>
@@ -860,7 +891,7 @@ watch(() => props.open, (val) => {
           <div v-else-if="tab === 'containers'" class="ct-page">
             <div class="card-list">
               <div v-for="c in filteredContainers" :key="c.id" class="item-card">
-                <div class="item-main static">
+                <div class="item-main static" @contextmenu="containerContextMenu($event, c)">
                   <div class="item-icon"><Icon name="containers" :size="17" /></div>
                   <div class="c-meta">
                     <div class="c-title">
@@ -895,7 +926,7 @@ watch(() => props.open, (val) => {
           <div v-else-if="tab === 'images'" class="ct-page">
             <div class="panel list-panel">
               <div class="c-list">
-                <div v-for="img in filteredImages" :key="img.id" class="c-row">
+                <div v-for="img in filteredImages" :key="img.id" class="c-row" @contextmenu="imageContextMenu($event, img)">
                   <div class="c-meta">
                     <div class="c-title">
                       <span>{{ img.repoTags[0] }}</span>
@@ -1001,7 +1032,6 @@ watch(() => props.open, (val) => {
       @close="showComposeEditor = false"
       @saved="handleComposeSaved"
     />
-    <TaskProgressModal :task="task" @close="task.open = false" />
     <FolderPickerModal
       :open="showDefaultRootPicker"
       :initialPath="defaultComposeRoot"
@@ -1009,6 +1039,8 @@ watch(() => props.open, (val) => {
       @select="onDefaultRootPicked"
     />
   </div>
+  <!-- Outside the window so "View details" from a toast works even when Docker is closed. -->
+  <TaskProgressModal :task="task" @close="hideTask" />
 </template>
 
 <style scoped>

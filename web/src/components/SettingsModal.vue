@@ -2,6 +2,7 @@
 import { reactive, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
+import { toast } from '../lib/toast'
 import AppIcon from './AppIcon.vue'
 import FramingModal from './FramingModal.vue'
 
@@ -14,8 +15,6 @@ const props = defineProps({
 const emit = defineEmits(['close', 'refresh', 'logged-out'])
 
 const tab = ref('apps')
-const statusMsg = ref('')
-const errorMsg = ref('')
 
 // App Add/Edit Modal
 const showAppModal = ref(false)
@@ -69,36 +68,34 @@ function openAccountTab() {
 }
 
 async function saveAccount(kind) {
-  statusMsg.value = ''
-  errorMsg.value = ''
   const body = { currentPassword: '', newUsername: '', newPassword: '' }
   if (kind === 'username') {
     const newUsername = accountForm.newUsername.trim()
     if (!newUsername || newUsername === accountUser.value) {
-      errorMsg.value = 'Enter a new username'
+      toast.error('Enter a new username')
       return
     }
     if (/\s/.test(newUsername)) {
-      errorMsg.value = 'Username cannot contain spaces'
+      toast.error('Username cannot contain spaces')
       return
     }
     if (!accountForm.usernameCurrent) {
-      errorMsg.value = 'Current password is required'
+      toast.error('Current password is required')
       return
     }
     body.newUsername = newUsername
     body.currentPassword = accountForm.usernameCurrent
   } else {
     if (!accountForm.currentPassword) {
-      errorMsg.value = 'Current password is required'
+      toast.error('Current password is required')
       return
     }
     if (accountForm.newPassword.length < 8) {
-      errorMsg.value = 'New password must be at least 8 characters'
+      toast.error('New password must be at least 8 characters')
       return
     }
     if (accountForm.newPassword !== accountForm.confirm) {
-      errorMsg.value = 'New passwords do not match'
+      toast.error('New passwords do not match')
       return
     }
     body.newPassword = accountForm.newPassword
@@ -112,11 +109,11 @@ async function saveAccount(kind) {
     })
     accountUser.value = data.username || accountUser.value
     Object.assign(accountForm, emptyAccountForm())
-    statusMsg.value = kind === 'username'
+    toast.success(kind === 'username'
       ? 'Username updated. Other devices were signed out.'
-      : 'Password updated. Other devices were signed out.'
+      : 'Password updated. Other devices were signed out.')
   } catch (e) {
-    errorMsg.value = e.message || 'Update failed'
+    toast.error(e.message || 'Update failed')
   } finally {
     accountBusy.value = false
   }
@@ -139,8 +136,6 @@ async function logout(all) {
 
 watch(() => props.open, (val) => {
   if (val) {
-    statusMsg.value = ''
-    errorMsg.value = ''
     Object.assign(localSettings, {
       wallpaper_url: props.settings.wallpaper_url || '',
       wallpaper_pos_x: props.settings.wallpaper_pos_x || '50',
@@ -163,16 +158,11 @@ watch(() => props.open, (val) => {
 })
 
 function notify(msg) {
-  errorMsg.value = ''
-  statusMsg.value = msg
-  setTimeout(() => {
-    if (statusMsg.value === msg) statusMsg.value = ''
-  }, 2000)
+  toast.success(msg)
 }
 
 function fail(err) {
-  statusMsg.value = ''
-  errorMsg.value = err?.message || String(err)
+  toast.error(err?.message || String(err))
 }
 
 function openAddApp() {
@@ -204,7 +194,6 @@ function openEditApp(app) {
 async function fetchFavicon() {
   if (!appForm.url) return
   fetchingIcon.value = true
-  errorMsg.value = ''
   try {
     const data = await apiFetch('/api/icons/fetch', {
       method: 'POST',
@@ -383,6 +372,14 @@ async function togglePlaylistItem(wp) {
   localSettings.wallpaper_playlist = JSON.stringify(next)
   await saveSettings()
 }
+
+// Used by the desktop / app right-click menus in App.vue.
+function openTab(name) {
+  if (name === 'account') openAccountTab()
+  else tab.value = name
+}
+
+defineExpose({ openTab, openAddApp, openEditApp })
 </script>
 
 <template>
@@ -395,8 +392,6 @@ async function togglePlaylistItem(wp) {
           <button :class="{ active: tab === 'account' }" @click="openAccountTab">Account</button>
         </div>
         <div class="sw-feedback">
-          <span v-if="statusMsg" class="msg-ok">{{ statusMsg }}</span>
-          <span v-if="errorMsg" class="msg-err">{{ errorMsg }}</span>
           <button class="close-x" @click="emit('close')">×</button>
         </div>
       </header>

@@ -51,7 +51,9 @@ web/src/components/
   LogDrawer / TerminalDrawer / ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
-  ActionMenu.vue    ••• 菜单（Teleport 到 body，fixed 定位；item 支持 disabled + hint 悬停提示）
+  ActionMenu.vue    ••• 按钮，调用共享菜单
+  MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor；item 支持 sep / disabled + hint / danger
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success / error（不自动消失，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
 ```
 
@@ -146,6 +148,14 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - **Update**（••• 菜单第一项，仅运行中可用）：`pull --ignore-buildable` → `up -d`，比较前后的 ImageID，输出 `[result] updated: svc…` 或 `[result] up-to-date`。
 - **自更新**（`internal/docker/self.go` + `internal/api/compose_update.go`）：从 `/proc/self/mountinfo`（退而用 hostname）找到自身容器，克隆同一镜像、Env、Mounts，创建 `AutoRemove` 辅助容器执行 `compose -p <project> pull && up -d`，日志写入 `DATA_DIR/self-update.log`。前端轮询 `GET /api/docker/compose/self-update`，`bootId` 变化表示已重启 → 自动刷新页面；`[done]` 而且 bootId 没变 → 已是最新。要求 Compose 目录和 DATA_DIR 都是挂载卷。自身项目的 Start/Stop/Restart/Down 置灰。
 - **External**：`POST /api/docker/compose/external-action`，按项目标签逐个 start/stop/restart（跳过自身容器）。Edit YAML、Update、Pull、Down 置灰，悬停时显示 `config_files` 里的宿主机路径。
+
+3B 实测：窗口行为通过；yrm_home 自更新成功；External 暂时没有环境可测，按通过处理。待讨论：后台任务和 Update 结束后用 Toast 通知；桌面右键菜单（现在会弹出浏览器原生菜单）。
+
+### 🧪 3B.1：全局 Toast + 右键菜单 —— 代码已完成，等待用户实测
+- Docker 和 Settings 顶栏的 statusMsg/errorMsg 全部换成 Toast；首页旧 toast 删除。
+- 后台任务：关掉进度窗口后显示 progress Toast（点击可重新打开窗口）；结束后成功显示绿色 Toast，失败显示红色 Toast 加 `View details`。每次任务是独立的 reactive 对象，可以同时跑多个；TaskProgressModal 放在 Docker 窗口外面，Docker 关了也能打开。
+- 右键：`App.vue` 全局 `contextmenu` 监听。input/textarea/select/pre/code/链接/xterm 保留原生菜单，其余位置屏蔽原生菜单。桌面空白处（壁纸 / Dock 底板）弹出桌面菜单；App 图标（Dock、Launchpad）弹出 Open / Open in New Tab / Edit / Pin·Unpin / Delete；Docker 的 Compose 卡片、容器、镜像、Overview 停止列表的右键菜单 = 主操作 + ••• 里的项目。需要登录的操作走 `requireAuth` / `openProtected({ name: 'settings', action, tab })`。
+- SettingsModal 通过 defineExpose 暴露 `openTab / openAddApp / openEditApp`。
 
 ### ⏳ 第 3 批剩余（第 6、8 项）—— 3C
 

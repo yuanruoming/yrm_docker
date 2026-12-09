@@ -7,7 +7,7 @@ const props = defineProps({
   apps: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['close', 'launch'])
+const emit = defineEmits(['close', 'launch', 'app-context'])
 
 const query = ref('')
 const searchRef = ref(null)
@@ -58,6 +58,7 @@ function handleEnter() {
             :key="app.id"
             class="lp-tile"
             @click="emit('launch', app); emit('close')"
+            @contextmenu.prevent.stop="emit('app-context', $event, app)"
           >
             <AppIcon :icon="app.icon" :name="app.name" :size="68" />
             <span class="lp-name">{{ app.name }}</span>

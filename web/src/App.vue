@@ -1,11 +1,16 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { apiFetch, setCsrfToken } from './lib/api'
 import AppIcon from './components/AppIcon.vue'
 import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import DockerModal from './components/DockerModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import ToastHost from './components/ToastHost.vue'
+import MenuHost from './components/MenuHost.vue'
+import { toast } from './lib/toast'
+import { confirmDialog } from './lib/confirm'
+import { openContextMenu } from './lib/menu'
 
 const authenticated = ref(false)
 const settings = ref({})
@@ -18,7 +23,9 @@ const showLaunchpad = ref(false)
 const showSettings = ref(false)
 const showDocker = ref(false)
 const showLogin = ref(false)
-const pendingTarget = ref('')
+const pendingTarget = ref(null)
+const settingsRef = ref(null)
+const desktopRef = ref(null)
 
 const setupRequired = ref(false)
 const setupTokenRequired = ref(false)
@@ -31,9 +38,6 @@ const username = ref('')
 const password = ref('')
 const loginError = ref('')
 const loginBusy = ref(false)
-const toast = ref('')
-
-const ctxMenu = ref({ open: false, x: 0, y: 0, app: null })
 
 const pinnedApps = computed(() => apps.value.filter((a) => a.pinned))
 
@@ -83,12 +87,6 @@ function resetSlideTimer() {
   }, sec * 1000)
 }
 
-function showToast(msg) {
-  toast.value = msg
-  setTimeout(() => {
-    if (toast.value === msg) toast.value = ''
-  }, 2400)
-}
 
 async function loadBootstrap() {
   const data = await apiFetch('/api/bootstrap')
@@ -111,9 +109,36 @@ function launchApp(app) {
   }
 }
 
+// target: 'settings' | 'docker' | { name: 'settings', tab?, action?: 'add'|'edit', app? } | { name: 'run', fn }
 function openTarget(target) {
-  if (target === 'settings') showSettings.value = true
-  if (target === 'docker') showDocker.value = true
+  if (!target) return
+  const t = typeof target === 'string' ? { name: target } : target
+  if (t.name === 'run') {
+    t.fn?.()
+    return
+  }
+  showLaunchpad.value = false
+  if (t.name === 'docker') showDocker.value = true
+  if (t.name === 'settings') {
+    showSettings.value = true
+    nextTick(() => {
+      const m = settingsRef.value
+      if (!m) return
+      if (t.tab) m.openTab(t.tab)
+      if (t.action === 'add') {
+        m.openTab('apps')
+        m.openAddApp()
+      } else if (t.action === 'edit' && t.app) {
+        m.openTab('apps')
+        m.openEditApp(t.app)
+      }
+    })
+  }
+}
+
+// Run fn now if unlocked, otherwise after login/setup.
+function requireAuth(fn) {
+  openProtected({ name: 'run', fn })
 }
 
 function openProtected(target) {
@@ -136,8 +161,9 @@ function finishAuth(data) {
   authenticated.value = true
   setupRequired.value = false
   setCsrfToken(data.csrfToken || '')
-  openTarget(pendingTarget.value)
-  pendingTarget.value = ''
+  const target = pendingTarget.value
+  pendingTarget.value = null
+  openTarget(target)
 }
 
 async function handleLogin() {
@@ -194,7 +220,7 @@ async function handleSetup() {
     })
     setupForm.value = { username: '', password: '', confirm: '', token: '' }
     showSetup.value = false
-    showToast('Admin account created')
+    toast.success('Admin account created')
     finishAuth(data)
   } catch (e) {
     if (e.status === 403) {
@@ -219,36 +245,76 @@ function handleLoggedOut() {
   loadBootstrap()
 }
 
-function openDockContext(ev, app) {
+async function setPinned(app, pinned) {
+  try {
+    await apiFetch(`/api/apps/${app.id}/pin`, { method: 'POST', body: JSON.stringify({ pinned }) })
+    toast.success(pinned ? `${app.name} pinned to Dock` : `${app.name} removed from Dock`)
+    await loadBootstrap()
+  } catch (e) {
+    toast.error(e.message || 'Failed to update app')
+  }
+}
+
+async function deleteApp(app) {
+  if (!(await confirmDialog({
+    title: 'Delete app?',
+    message: `"${app.name}" will be removed from your home page.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch(`/api/apps/${app.id}`, { method: 'DELETE' })
+    toast.success(`${app.name} deleted`)
+    await loadBootstrap()
+  } catch (e) {
+    toast.error(e.message || 'Delete failed')
+  }
+}
+
+function appContextMenu(ev, app) {
+  openContextMenu(ev, [
+    { label: 'Open', icon: 'link', action: () => launchApp(app) },
+    { label: 'Open in New Tab', icon: 'tab', action: () => window.open(app.url, '_blank', 'noopener,noreferrer') },
+    { sep: true },
+    { label: 'Edit…', icon: 'edit', action: () => openProtected({ name: 'settings', action: 'edit', app }) },
+    app.pinned
+      ? { label: 'Unpin from Dock', icon: 'unpin', action: () => requireAuth(() => setPinned(app, false)) }
+      : { label: 'Pin to Dock', icon: 'pin', action: () => requireAuth(() => setPinned(app, true)) },
+    { sep: true },
+    { label: 'Delete…', icon: 'trash', danger: true, action: () => requireAuth(() => deleteApp(app)) },
+  ])
+}
+
+function desktopContextMenu(ev) {
+  openContextMenu(ev, [
+    { label: 'Open Launchpad', icon: 'overview', action: () => { showLaunchpad.value = true } },
+    { sep: true },
+    { label: 'Add App…', icon: 'plus', action: () => openProtected({ name: 'settings', action: 'add' }) },
+    { label: 'Change Wallpaper…', icon: 'image', action: () => openProtected({ name: 'settings', tab: 'personalize' }) },
+    { sep: true },
+    { label: 'Docker', icon: 'containers', action: () => openProtected('docker') },
+    { label: 'Settings', icon: 'settings', action: () => openProtected('settings') },
+    { sep: true },
+    { label: 'Refresh', icon: 'restart', action: () => window.location.reload() },
+  ])
+}
+
+// Replace the browser menu everywhere except where copy/paste matters.
+const NATIVE_MENU = 'input, textarea, select, [contenteditable="true"], pre, code, a[href], .xterm'
+const DESKTOP_SURFACE = ['wallpaper-img', 'wallpaper-dim', 'dock-shell', 'dock', 'dock-sep']
+
+function onContextMenu(ev) {
+  const t = ev.target
+  if (!(t instanceof Element)) return
+  if (t.closest(NATIVE_MENU)) return
   ev.preventDefault()
-  ctxMenu.value = {
-    open: true,
-    x: Math.min(ev.clientX, window.innerWidth - 190),
-    y: Math.max(20, ev.clientY - 96),
-    app,
+  if (t === desktopRef.value || DESKTOP_SURFACE.some((c) => t.classList.contains(c))) {
+    desktopContextMenu(ev)
   }
-}
-
-function closeContextMenu() {
-  ctxMenu.value.open = false
-}
-
-async function unpinFromDock(app) {
-  closeContextMenu()
-  if (!authenticated.value) {
-    openProtected('settings')
-    return
-  }
-  await apiFetch(`/api/apps/${app.id}/pin`, {
-    method: 'POST',
-    body: JSON.stringify({ pinned: false }),
-  })
-  await loadBootstrap()
 }
 
 function onKeyDown(ev) {
   if (ev.key === 'Escape') {
-    closeContextMenu()
     showLaunchpad.value = false
     showLogin.value = false
     showSetup.value = false
@@ -270,18 +336,18 @@ function onKeyDown(ev) {
 onMounted(() => {
   loadBootstrap()
   window.addEventListener('keydown', onKeyDown)
-  window.addEventListener('click', closeContextMenu)
+  window.addEventListener('contextmenu', onContextMenu)
 })
 
 onUnmounted(() => {
   if (slideTimer) clearInterval(slideTimer)
   window.removeEventListener('keydown', onKeyDown)
-  window.removeEventListener('click', closeContextMenu)
+  window.removeEventListener('contextmenu', onContextMenu)
 })
 </script>
 
 <template>
-  <div class="desktop">
+  <div ref="desktopRef" class="desktop">
     <Transition name="wp-fade">
       <img
         v-if="activeWallpaper"
@@ -321,7 +387,7 @@ onUnmounted(() => {
           class="dock-btn"
           :data-label="app.name"
           @click="launchApp(app)"
-          @contextmenu="openDockContext($event, app)"
+          @contextmenu="appContextMenu($event, app)"
         >
           <AppIcon :icon="app.icon" :name="app.name" :size="46" />
         </button>
@@ -353,24 +419,16 @@ onUnmounted(() => {
       </div>
     </footer>
 
-    <div
-      v-if="ctxMenu.open && ctxMenu.app"
-      class="ctx-menu"
-      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
-      @click.stop
-    >
-      <button @click="launchApp(ctxMenu.app); closeContextMenu()">Open {{ ctxMenu.app.name }}</button>
-      <button @click="unpinFromDock(ctxMenu.app)">Unpin from Dock</button>
-    </div>
-
     <LaunchpadOverlay
       :open="showLaunchpad"
       :apps="apps"
       @close="showLaunchpad = false"
       @launch="launchApp"
+      @app-context="appContextMenu"
     />
 
     <SettingsModal
+      ref="settingsRef"
       :open="showSettings"
       :apps="apps"
       :settings="settings"
@@ -385,6 +443,8 @@ onUnmounted(() => {
     />
 
     <ConfirmDialog />
+    <MenuHost />
+    <ToastHost />
 
     <div v-if="showLogin" class="modal-backdrop">
       <form class="modal-card" @submit.prevent="handleLogin">
@@ -415,7 +475,6 @@ onUnmounted(() => {
       </form>
     </div>
 
-    <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
 
@@ -536,32 +595,6 @@ input, textarea, select, [contenteditable="true"], pre, code {
   background: rgba(255, 255, 255, 0.2);
   flex-shrink: 0;
 }
-.ctx-menu {
-  position: fixed;
-  z-index: 70;
-  width: 180px;
-  padding: 6px;
-  border-radius: 12px;
-  background: rgba(22, 27, 40, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(18px);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ctx-menu button {
-  text-align: left;
-  background: none;
-  border: none;
-  color: #f3f6fc;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.ctx-menu button:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -607,16 +640,4 @@ input, textarea, select, [contenteditable="true"], pre, code {
 .hint { color: rgba(255, 255, 255, 0.62); font-size: 12.5px; line-height: 1.5; }
 .setup-card { width: 360px; }
 .pill-btn:disabled { opacity: 0.6; cursor: default; }
-.toast {
-  position: fixed;
-  top: 22px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 90;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: rgba(20, 25, 38, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 13px;
-}
 </style>

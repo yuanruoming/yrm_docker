@@ -1,0 +1,123 @@
+<script setup>
+import { toastState, dismiss } from '../lib/toast'
+import Icon from './Icon.vue'
+
+function clickBody(t) {
+  if (t.onClick) t.onClick()
+}
+
+function runAction(t) {
+  dismiss(t.id)
+  t.action?.fn?.()
+}
+</script>
+
+<template>
+  <div class="toast-stack" aria-live="polite">
+    <TransitionGroup name="tst">
+      <div
+        v-for="t in toastState.items"
+        :key="t.id"
+        class="tst"
+        :class="[t.kind, { clickable: !!t.onClick }]"
+        role="status"
+        @click="clickBody(t)"
+      >
+        <span class="tst-ic">
+          <span v-if="t.kind === 'progress'" class="tst-spin"></span>
+          <Icon v-else :name="t.kind === 'success' ? 'check' : t.kind === 'error' ? 'alert' : 'alert'" :size="15" :stroke="2.4" />
+        </span>
+        <span class="tst-msg">{{ t.message }}</span>
+        <button v-if="t.action" class="tst-act" @click.stop="runAction(t)">{{ t.action.label }}</button>
+        <button v-if="t.kind !== 'progress'" class="tst-x" title="Dismiss" @click.stop="dismiss(t.id)">
+          <Icon name="x" :size="13" />
+        </button>
+      </div>
+    </TransitionGroup>
+  </div>
+</template>
+
+<style scoped>
+.toast-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.tst {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  max-width: min(420px, calc(100vw - 36px));
+  padding: 10px 10px 10px 12px;
+  border-radius: 14px;
+  background: rgba(22, 27, 40, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(16px);
+  color: #f3f6fc;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.tst.clickable { cursor: pointer; }
+.tst.clickable:hover { background: rgba(30, 36, 52, 0.98); }
+.tst-ic {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+.tst.success .tst-ic { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+.tst.error .tst-ic { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.tst.error { border-color: rgba(248, 113, 113, 0.35); }
+.tst-msg { flex: 1; min-width: 0; word-break: break-word; }
+.tst-act {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tst-act:hover { background: rgba(255, 255, 255, 0.16); }
+.tst-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+}
+.tst-x:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.tst-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(147, 197, 253, 0.3);
+  border-top-color: #93c5fd;
+  animation: tst-rot 0.8s linear infinite;
+}
+@keyframes tst-rot { to { transform: rotate(360deg); } }
+
+.tst-enter-active, .tst-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.tst-enter-from, .tst-leave-to { opacity: 0; transform: translateX(16px); }
+</style>
