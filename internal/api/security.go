@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
+
 	"yrm_home/internal/auth"
 )
 
@@ -176,4 +178,15 @@ func securityHeaders(next http.Handler) http.Handler {
 func init() {
 	loadTrustedProxies()
 	auth.TrustProxyHeaders = isTrustedProxy
+}
+
+// pathParam returns a route parameter decoded once. chi hands back the raw (still
+// percent-encoded) segment when the URL contains escapes, e.g. "sha256%3A…" for an
+// image ID; passing that on would get it encoded a second time.
+func pathParam(r *http.Request, name string) string {
+	raw := chi.URLParam(r, name)
+	if v, err := url.PathUnescape(raw); err == nil {
+		return v
+	}
+	return raw
 }

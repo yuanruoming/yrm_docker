@@ -1,0 +1,669 @@
+// Shared state and actions for the Docker window. One instance for the whole app
+// (module scope), so pages, detail views and dialogs all see the same data.
+import { computed, reactive, ref, shallowRef } from 'vue'
+import { apiFetch } from '../../lib/api'
+import { confirmDialog } from '../../lib/confirm'
+import { toast } from '../../lib/toast'
+import { openContextMenu } from '../../lib/menu'
+
+// ---------------------------------------------------------------- data
+export const loading = ref(false)
+export const overview = ref({ available: false })
+export const containers = ref([])
+export const composeProjects = ref([])
+export const images = ref([])
+export const networks = ref([])
+export const occupiedPorts = ref([])
+export const defaultComposeRoot = ref('/docker')
+export const dockerHostInput = ref('unix:///var/run/docker.sock')
+export const stackRoots = ref([])
+
+export async function loadData() {
+  loading.value = true
+  try {
+    const [ov, comp, cfg] = await Promise.all([
+      apiFetch('/api/docker/overview'),
+      apiFetch('/api/docker/compose/projects'),
+      apiFetch('/api/docker/compose/settings'),
+    ])
+    overview.value = ov.overview || { available: false }
+    composeProjects.value = comp.projects || []
+    defaultComposeRoot.value = cfg.defaultRoot || comp.defaultRoot || '/docker'
+    dockerHostInput.value = cfg.dockerHost || 'unix:///var/run/docker.sock'
+    stackRoots.value = cfg.roots || ['/docker']
+
+    if (overview.value.available) {
+      const [ct, imgs, nets] = await Promise.all([
+        apiFetch('/api/docker/containers'),
+        apiFetch('/api/docker/images'),
+        apiFetch('/api/docker/networks'),
+      ])
+      containers.value = ct.containers || []
+      images.value = imgs.images || []
+      networks.value = nets.networks || []
+      occupiedPorts.value = nets.ports || []
+    } else {
+      containers.value = []
+      images.value = []
+      networks.value = []
+      occupiedPorts.value = []
+    }
+  } catch (e) {
+    toast.error(e.message || 'Failed to load Docker state')
+  } finally {
+    loading.value = false
+  }
+}
+
+// ---------------------------------------------------------------- formatting
+export function formatBytes(bytes) {
+  if (!bytes) return '0 MB'
+  const gb = bytes / (1024 * 1024 * 1024)
+  if (gb >= 1) return gb.toFixed(2) + ' GB'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+
+export function formatMem(bytes) {
+  if (!bytes) return '0 MB'
+  const mb = bytes / (1024 * 1024)
+  return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(mb < 10 ? 1 : 0) + ' MB'
+}
+
+export function projectKey(p) {
+  return p.name + '|' + (p.dir || '')
+}
+
+export function containersOf(p) {
+  const name = p.name.toLowerCase()
+  return containers.value
+    .filter((c) => (c.composeProject || '').toLowerCase() === name)
+    .sort((a, b) => (a.composeService || a.name).localeCompare(b.composeService || b.name))
+}
+
+export function projectStatus(p) {
+  if (!p.total) return { cls: 'stopped', label: 'Not created' }
+  if (p.status === 'running') return { cls: 'running', label: 'Running' }
+  if (p.status === 'partial') return { cls: 'partial', label: 'Partial' }
+  return { cls: 'stopped', label: 'Stopped' }
+}
+
+export function containerStatus(c) {
+  const map = { running: 'Running', exited: 'Stopped', created: 'Created', paused: 'Paused', restarting: 'Restarting', dead: 'Dead', removing: 'Removing' }
+  const cls = c.state === 'running' ? 'running' : (c.state === 'restarting' || c.state === 'paused') ? 'partial' : 'stopped'
+  return { cls, label: map[c.state] || c.state }
+}
+
+// "8080→80/tcp" → { label: '8080→80', href: 'http://<host>:8080' }; unpublished ports have no link.
+export function portLinks(c) {
+  return (c.ports || []).map((p) => {
+    const m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
+    if (!m) return { label: p, href: '' }
+    const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
+    return { label: `${m[1]}→${m[2]}`, href, title: p }
+  })
+}
+
+// ---------------------------------------------------------------- navigation
+// null = the list pages; otherwise a detail view inside the window.
+// { kind: 'project', key, tab, service } | { kind: 'container', id, tab }
+export const view = ref(null)
+
+export function openProject(p, tab = 'overview', service = '') {
+  view.value = { kind: 'project', key: projectKey(p), tab, service }
+}
+
+export function openContainer(c, tab = 'logs') {
+  view.value = { kind: 'container', id: c.id, tab }
+}
+
+export function closeDetail() {
+  view.value = null
+}
+
+// ---------------------------------------------------------------- container actions
+export async function runContainerAction(c, action) {
+  if (action === 'remove' && !(await confirmDialog({
+    title: 'Delete container?',
+    message: `"${c.name}" will be removed. This cannot be undone.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch(`/api/docker/containers/${encodeURIComponent(c.id)}/${action}`, { method: 'POST' })
+    const done = { start: 'started', stop: 'stopped', restart: 'restarted', remove: 'deleted' }[action] || 'done'
+    toast.success(`${c.name} ${done}`)
+    if (action === 'remove' && view.value?.kind === 'container' && view.value.id === c.id) closeDetail()
+    await loadData()
+  } catch (e) {
+    toast.error(`Could not ${action === 'remove' ? 'delete' : action} ${c.name}: ${e.message}`)
+  }
+}
+
+// ---------------------------------------------------------------- compose editor
+export const editor = reactive({ open: false, isNew: true, dir: '' })
+
+export function openNewCompose() {
+  Object.assign(editor, { open: true, isNew: true, dir: '' })
+}
+
+export function openEditCompose(p) {
+  Object.assign(editor, { open: true, isNew: false, dir: p.dir })
+}
+
+export async function handleComposeSaved({ dir, filename, content, mode }) {
+  editor.open = false
+  if (mode === 'save') {
+    try {
+      await apiFetch('/api/docker/compose/save', {
+        method: 'POST',
+        body: JSON.stringify({ dir, filename, content, mode: 'save' }),
+      })
+      toast.success('Compose file saved')
+      await loadData()
+    } catch (e) {
+      toast.error(e.message || 'Save failed')
+    }
+    return
+  }
+  await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode })
+}
+
+// ---------------------------------------------------------------- task runner (progress modal)
+const COMPOSE_TASKS = {
+  up: {
+    title: 'Start project',
+    steps: [{ label: 'Preparing images', match: /Pull|Build/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
+    done: 'Project is up and running.',
+  },
+  build: {
+    title: 'Build & start project',
+    steps: [{ label: 'Building images', match: /Build|#\d/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
+    done: 'Images built and containers started.',
+  },
+  stop: { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
+  restart: { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  pull: { title: 'Pull images', steps: [{ label: 'Pulling images' }], done: null },
+  update: {
+    title: 'Update project',
+    steps: [{ label: 'Pulling new images' }, { label: 'Recreating containers', match: /\$ docker compose up/ }],
+    done: null,
+  },
+  'ext-start': { title: 'Start project', steps: [{ label: 'Starting containers' }], done: 'All containers started.' },
+  'ext-stop': { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
+  'ext-restart': { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  down: {
+    title: 'Shut down project',
+    steps: [{ label: 'Stopping containers', match: /Stop/i }, { label: 'Removing containers & networks', match: /Remov/i }],
+    done: 'Project stopped and removed.',
+  },
+}
+
+// Each run gets its own reactive task object, so several can run in the background.
+const IDLE_TASK = { open: false, title: '', subtitle: '', steps: [], running: false, ok: null, summary: '', output: '' }
+export const task = shallowRef(IDLE_TASK)
+
+function taskLabel(t) {
+  return t.subtitle ? `${t.title} · ${t.subtitle}` : t.title
+}
+
+function newTask(fields) {
+  const prev = task.value
+  if (prev !== IDLE_TASK && prev.open && prev.running) hideTask()
+  const t = reactive({ open: true, running: true, ok: null, summary: '', output: '', progressToast: 0, ...fields })
+  task.value = t
+  return t
+}
+
+// Close the window; a running task keeps going with a progress toast.
+export function hideTask() {
+  const t = task.value
+  t.open = false
+  if (t.running && !t.progressToast) {
+    t.progressToast = toast.progress(`${taskLabel(t)}…`, { onClick: () => showTask(t) })
+  }
+}
+
+function showTask(t) {
+  if (t.progressToast) toast.dismiss(t.progressToast)
+  t.progressToast = 0
+  t.open = true
+  task.value = t
+}
+
+function finishTask(t) {
+  t.running = false
+  if (t.progressToast) toast.dismiss(t.progressToast)
+  t.progressToast = 0
+  if (t.open && task.value === t) return
+  const first = (t.summary || '').split('\n')[0]
+  if (t.ok) toast.success(`${taskLabel(t)}: ${first}`)
+  else toast.error(`${taskLabel(t)} failed. ${first}`, { action: { label: 'View details', fn: () => showTask(t) } })
+}
+
+function summarizeError(out) {
+  const lines = out.split('\n').map((l) => l.trim()).filter(Boolean)
+  const useful = lines.filter((l) => !/^\[error\] exit status/i.test(l) && !/^\$ docker compose/.test(l))
+  const errs = useful.filter((l) => /error|failed|denied|not found|no such|invalid/i.test(l))
+  const pick = (errs.length ? errs : useful).slice(-3)
+  return pick.join('\n') || 'The command failed.'
+}
+
+function summarizePull(out) {
+  return /Download complete|Pull complete|Downloaded newer/i.test(out)
+    ? 'New images downloaded. Stop and start the project to use them.'
+    : 'All images are already up to date.'
+}
+
+function summarizeUpdate(out) {
+  const m = /\[result\] updated: (.+)/.exec(out)
+  return m ? `Updated to the latest image: ${m[1].trim()}.` : 'Already up to date. Nothing changed.'
+}
+
+async function getCsrfHeader() {
+  const me = await apiFetch('/api/auth/me')
+  return me.csrfToken || ''
+}
+
+async function streamTask(kind, subtitle, url, body) {
+  const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
+  const matchers = def.steps.map((st) => st.match || null)
+  const t = newTask({
+    title: def.title,
+    subtitle,
+    steps: def.steps.map((st, i) => ({ label: st.label, state: i === 0 ? 'active' : 'pending' })),
+  })
+  const advance = () => {
+    let reached = 0
+    matchers.forEach((m, i) => { if (i > 0 && m && m.test(t.output)) reached = i })
+    t.steps.forEach((st, i) => {
+      if (i < reached) st.state = 'done'
+      else if (i === reached) st.state = 'active'
+    })
+  }
+
+  let ok = false
+  try {
+    const csrf = await getCsrfHeader()
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`
+      try { msg = (await res.json()).error || msg } catch { /* not JSON */ }
+      throw new Error(msg)
+    }
+    const reader = res.body?.getReader()
+    const decoder = new TextDecoder()
+    while (reader) {
+      const { done, value } = await reader.read()
+      if (done) break
+      t.output += decoder.decode(value, { stream: true })
+      advance()
+    }
+    ok = /\n\[done\]\s*$/.test(t.output)
+  } catch (e) {
+    t.output += `\n[error] ${e.message}\n`
+  }
+  t.steps.forEach((st) => {
+    if (ok) st.state = 'done'
+    else if (st.state === 'active') st.state = 'error'
+  })
+  if (!ok && !t.steps.some((st) => st.state === 'error')) {
+    t.steps[t.steps.length - 1].state = 'error'
+  }
+  t.ok = ok
+  t.summary = !ok
+    ? summarizeError(t.output)
+    : kind === 'pull' ? summarizePull(t.output)
+      : kind === 'update' ? summarizeUpdate(t.output)
+        : def.done
+  finishTask(t)
+  await loadData()
+}
+
+// ---------------------------------------------------------------- compose actions
+export async function runComposeAction(p, action) {
+  if (!p.dir) {
+    // External project: compose file not mounted, act on containers via the Engine API.
+    const map = { up: 'start', stop: 'stop', restart: 'restart' }
+    if (!map[action]) return
+    await streamTask(`ext-${map[action]}`, p.name, '/api/docker/compose/external-action', { project: p.name, action: map[action] })
+    return
+  }
+  if (action === 'update' && p.self) {
+    await selfUpdate(p)
+    return
+  }
+  if (action === 'down' && !(await confirmDialog({
+    title: 'Shut down project?',
+    message: `"${p.name}" will be stopped and its containers and networks removed (docker compose down).`,
+    confirmText: 'Down',
+    danger: true,
+  }))) return
+  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action, project: p.name })
+}
+
+// Self-update: a helper container pulls + recreates yrm_home, we poll until it is back.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function selfUpdate(p) {
+  if (!(await confirmDialog({
+    title: 'Update yrm_home?',
+    message: 'yrm_home will download the latest image and restart itself. This page reconnects automatically.',
+    confirmText: 'Update',
+  }))) return
+
+  const t = newTask({
+    title: 'Update yrm_home',
+    subtitle: p.name,
+    steps: [
+      { label: 'Pulling new image', state: 'active' },
+      { label: 'Restarting yrm_home', state: 'pending' },
+      { label: 'Reconnecting', state: 'pending' },
+    ],
+  })
+  const setStep = (idx) => t.steps.forEach((st, i) => { st.state = i < idx ? 'done' : i === idx ? 'active' : 'pending' })
+  const succeed = (msg) => {
+    t.steps.forEach((x) => { x.state = 'done' })
+    t.ok = true
+    t.summary = msg
+    finishTask(t)
+  }
+  const fail = (msg) => {
+    t.steps.forEach((st) => { if (st.state === 'active') st.state = 'error' })
+    t.ok = false
+    t.summary = msg
+    finishTask(t)
+  }
+
+  let startBoot = ''
+  try {
+    const res = await apiFetch('/api/docker/compose/self-update', {
+      method: 'POST',
+      body: JSON.stringify({ dir: p.dir, filename: p.file }),
+    })
+    startBoot = res.bootId
+  } catch (e) {
+    fail(e.message || 'Failed to start the update.')
+    return
+  }
+
+  const deadline = Date.now() + 10 * 60 * 1000
+  while (Date.now() < deadline) {
+    await sleep(2000)
+    let st
+    try {
+      st = await apiFetch('/api/docker/compose/self-update')
+    } catch {
+      setStep(2) // server is down: the container is being recreated
+      continue
+    }
+    t.output = st.log || ''
+    if (st.bootId !== startBoot) {
+      succeed('yrm_home was updated and restarted. Reloading the page…')
+      setTimeout(() => window.location.reload(), 2500)
+      return
+    }
+    if (st.finished) {
+      if (st.ok) succeed('Already up to date. Nothing changed.')
+      else fail(summarizeError(st.log || ''))
+      return
+    }
+    if (/\$ docker compose up/.test(t.output)) setStep(1)
+  }
+  fail('Timed out waiting for yrm_home to come back. Check `docker logs` on the host.')
+}
+
+// ---------------------------------------------------------------- menus
+export const SELF_HINT = 'This is yrm_home itself. Use Update instead.'
+
+export function externalHint(p) {
+  return p.configFiles
+    ? `Compose file is on the host at ${p.configFiles}. Mount that folder into yrm_home to manage it here.`
+    : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_home to manage it here.'
+}
+
+export function composeMenu(p) {
+  const ext = !p.dir
+  const running = (p.running || 0) > 0
+  const extHint = externalHint(p)
+  return [
+    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', action: () => runComposeAction(p, 'update') },
+    { label: 'Edit YAML', icon: 'edit', disabled: ext || running, hint: ext ? extHint : 'Stop the project before editing its compose file.', action: () => openEditCompose(p) },
+    { label: 'Restart', icon: 'restart', disabled: p.self || !running, hint: p.self ? SELF_HINT : 'Project is not running.', action: () => runComposeAction(p, 'restart') },
+    { label: 'Pull Images', icon: 'pull', disabled: ext, hint: extHint, action: () => runComposeAction(p, 'pull') },
+    { sep: true },
+    { label: 'Logs', icon: 'logs', disabled: !p.total, hint: 'Project has no containers.', action: () => openProject(p, 'logs') },
+    { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
+    { sep: true },
+    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', action: () => runComposeAction(p, 'down') },
+  ]
+}
+
+export function containerMenu(c) {
+  const running = c.state === 'running'
+  return [
+    { label: 'Restart', icon: 'restart', disabled: !running, hint: 'Container is not running.', action: () => runContainerAction(c, 'restart') },
+    { label: 'Logs', icon: 'logs', action: () => openContainer(c, 'logs') },
+    { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Container is not running.', action: () => openContainer(c, 'terminal') },
+    { sep: true },
+    { label: 'Delete', icon: 'trash', danger: true, action: () => runContainerAction(c, 'remove') },
+  ]
+}
+
+// Right-click menus: same items as •••, plus the primary Start/Stop action on top.
+export function composeContextMenu(ev, p) {
+  const running = (p.running || 0) > 0
+  openContextMenu(ev, [
+    running
+      ? { label: 'Stop', icon: 'stop', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'stop') }
+      : { label: 'Start', icon: 'play', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'up') },
+    { sep: true },
+    ...composeMenu(p),
+  ])
+}
+
+export function containerContextMenu(ev, c) {
+  const running = c.state === 'running'
+  openContextMenu(ev, [
+    running
+      ? { label: 'Stop', icon: 'stop', action: () => runContainerAction(c, 'stop') }
+      : { label: 'Start', icon: 'play', action: () => runContainerAction(c, 'start') },
+    { sep: true },
+    ...containerMenu(c),
+  ])
+}
+
+// ---------------------------------------------------------------- images
+export const pullDialog = reactive({ open: false, ref: '', busy: false })
+
+export async function pullImage() {
+  const ref = pullDialog.ref.trim()
+  if (!ref) return
+  pullDialog.busy = true
+  try {
+    await apiFetch('/api/docker/images/pull', { method: 'POST', body: JSON.stringify({ image: ref }) })
+    pullDialog.ref = ''
+    pullDialog.open = false
+    toast.success('Image pulled')
+    await loadData()
+  } catch (e) {
+    toast.error(`Pull failed: ${e.message}`)
+  } finally {
+    pullDialog.busy = false
+  }
+}
+
+export async function removeImage(img) {
+  if (!(await confirmDialog({
+    title: 'Delete image?',
+    message: `"${img.repoTags[0]}" will be removed from this host.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch(`/api/docker/images/${encodeURIComponent(img.id)}`, { method: 'DELETE' })
+    toast.success('Image deleted')
+    await loadData()
+  } catch (e) {
+    toast.error(`Could not delete image: ${e.message}`)
+  }
+}
+
+export async function pruneImages() {
+  if (!(await confirmDialog({
+    title: 'Prune dangling images?',
+    message: 'All unused dangling (<none>) images will be removed.',
+    confirmText: 'Prune',
+    danger: true,
+  }))) return
+  try {
+    const res = await apiFetch('/api/docker/images/prune', { method: 'POST' })
+    toast.success(`Pruned dangling images · freed ${formatBytes(res.reclaimed)}`)
+    await loadData()
+  } catch (e) {
+    toast.error(`Prune failed: ${e.message}`)
+  }
+}
+
+// ---------------------------------------------------------------- storage + cleanup
+export const disk = ref(null)
+export const diskError = ref('')
+let diskLoading = false
+
+export const DISK_KINDS = [
+  { key: 'images', label: 'Images', color: '#60a5fa', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
+  { key: 'containers', label: 'Containers', color: '#a78bfa', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
+  { key: 'volumes', label: 'Volumes', color: '#2dd4bf', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
+  { key: 'buildCache', label: 'Build Cache', color: '#f59e0b', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
+]
+
+export const diskTotal = computed(() => {
+  if (!disk.value) return { size: 0, reclaimable: 0 }
+  let size = 0
+  let reclaimable = 0
+  for (const k of DISK_KINDS) {
+    size += disk.value[k.key]?.size || 0
+    reclaimable += disk.value[k.key]?.reclaimable || 0
+  }
+  return { size, reclaimable }
+})
+
+export async function loadDiskUsage() {
+  if (diskLoading) return
+  diskLoading = true
+  diskError.value = ''
+  try {
+    disk.value = await apiFetch('/api/docker/disk-usage')
+  } catch (e) {
+    diskError.value = e.message || 'Failed to read disk usage'
+  } finally {
+    diskLoading = false
+  }
+}
+
+export const cleanup = reactive({
+  open: false,
+  busy: false,
+  sel: { containers: true, images: true, buildcache: true, volumes: false },
+})
+
+export const cleanupTotal = computed(() => {
+  if (!disk.value) return 0
+  return DISK_KINDS.reduce((sum, k) => sum + (cleanup.sel[k.prune] ? disk.value[k.key]?.reclaimable || 0 : 0), 0)
+})
+
+export function openCleanup() {
+  cleanup.sel = { containers: true, images: true, buildcache: true, volumes: false }
+  cleanup.open = true
+  loadDiskUsage()
+}
+
+export async function runCleanup() {
+  const targets = Object.keys(cleanup.sel).filter((k) => cleanup.sel[k])
+  if (!targets.length) return
+  if (cleanup.sel.volumes && !(await confirmDialog({
+    title: 'Delete unused volumes?',
+    message: 'Data stored in volumes that no container uses will be deleted permanently.',
+    confirmText: 'Delete Volumes',
+    danger: true,
+  }))) return
+  cleanup.busy = true
+  try {
+    const res = await apiFetch('/api/docker/cleanup', { method: 'POST', body: JSON.stringify({ targets }) })
+    cleanup.open = false
+    if (res.errors?.length) toast.error(`Freed ${formatBytes(res.reclaimed)}, but some steps failed: ${res.errors.join('; ')}`)
+    else toast.success(`Clean up finished · freed ${formatBytes(res.reclaimed)}`)
+  } catch (e) {
+    toast.error(`Clean up failed: ${e.message}`)
+  } finally {
+    cleanup.busy = false
+    loadDiskUsage()
+    loadData()
+  }
+}
+
+// ---------------------------------------------------------------- networks
+export const netDialog = reactive({ open: false, busy: false, name: '', subnet: '', gateway: '', internal: false })
+
+export function openNewNetwork() {
+  Object.assign(netDialog, { open: true, busy: false, name: '', subnet: '', gateway: '', internal: false })
+}
+
+export async function createNetwork() {
+  if (netDialog.busy) return
+  netDialog.busy = true
+  const name = netDialog.name.trim()
+  try {
+    await apiFetch('/api/docker/networks', {
+      method: 'POST',
+      body: JSON.stringify({ name, subnet: netDialog.subnet, gateway: netDialog.gateway, internal: netDialog.internal, driver: 'bridge' }),
+    })
+    netDialog.open = false
+    toast.success(`Network ${name} created`)
+    await loadData()
+  } catch (e) {
+    toast.error(`Could not create network: ${e.message}`)
+  } finally {
+    netDialog.busy = false
+  }
+}
+
+export async function removeNetwork(n) {
+  if (!(await confirmDialog({
+    title: 'Delete network?',
+    message: `"${n.name}" will be removed.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch(`/api/docker/networks/${encodeURIComponent(n.id)}`, { method: 'DELETE' })
+    toast.success(`Network ${n.name} deleted`)
+    await loadData()
+  } catch (e) {
+    toast.error(`Could not delete network: ${e.message}`)
+  }
+}
+
+// ---------------------------------------------------------------- docker settings
+export const showRootPicker = ref(false)
+
+export async function saveDockerSettings(newRoot) {
+  try {
+    const data = await apiFetch('/api/docker/compose/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        defaultRoot: newRoot ?? defaultComposeRoot.value,
+        dockerHost: dockerHostInput.value,
+      }),
+    })
+    defaultComposeRoot.value = data.defaultRoot
+    dockerHostInput.value = data.dockerHost
+    toast.success('Settings saved')
+    await loadData()
+  } catch (e) {
+    toast.error(e.message)
+  }
+}

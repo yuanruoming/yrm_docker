@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 	"yrm_home/internal/docker"
 )
@@ -59,7 +58,7 @@ func (s *Server) handleDockerContainers(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := pathParam(r, "id")
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
@@ -72,8 +71,8 @@ func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDockerContainerAction(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	action := chi.URLParam(r, "action")
+	id := pathParam(r, "id")
+	action := pathParam(r, "action")
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
@@ -85,7 +84,7 @@ func (s *Server) handleDockerContainerAction(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := pathParam(r, "id")
 	tail := 200
 	if t, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil && t > 0 && t <= 2000 {
 		tail = t
@@ -123,7 +122,7 @@ func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDockerExecWS(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := pathParam(r, "id")
 	shell := strings.TrimSpace(r.URL.Query().Get("shell"))
 	if shell != "/bin/bash" && shell != "/bin/sh" && shell != "sh" && shell != "bash" {
 		shell = "/bin/sh"
@@ -226,7 +225,7 @@ func (s *Server) handleDockerPullImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDockerRemoveImage(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := pathParam(r, "id")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
@@ -421,7 +420,7 @@ func (s *Server) handleDockerCreateNetwork(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleDockerRemoveNetwork(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := pathParam(r, "id")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 

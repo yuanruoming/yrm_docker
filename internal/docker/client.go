@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -120,7 +121,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("docker API %s (%d): %s", path, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return apiError(resp.StatusCode, msg)
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -335,7 +336,7 @@ func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int) (io.Re
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		_ = resp.Body.Close()
-		return nil, tty, fmt.Errorf("logs failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		return nil, tty, apiError(resp.StatusCode, msg)
 	}
 	return resp.Body, tty, nil
 }
@@ -622,4 +623,22 @@ type ContainerStats struct {
 	CPUPercent float64 `json:"cpuPercent"`
 	MemUsage   int64   `json:"memUsage"`
 	MemLimit   int64   `json:"memLimit"`
+}
+
+// apiError turns a Docker Engine error body ({"message": "..."}) into a short readable error.
+func apiError(status int, body []byte) error {
+	var e struct {
+		Message string `json:"message"`
+	}
+	msg := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &e) == nil && e.Message != "" {
+		msg = e.Message
+	}
+	if msg == "" {
+		msg = http.StatusText(status)
+	}
+	if len(msg) > 0 {
+		msg = strings.ToUpper(msg[:1]) + msg[1:]
+	}
+	return errors.New(msg)
 }

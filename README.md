@@ -35,6 +35,10 @@ docker compose up -d
 - 登录时勾选 Remember me 保持登录 90 天（使用即续期）；不勾选则关闭浏览器后失效。
 - 已内置：登录失败 5 次锁定 60 秒（按真实 IP）、写操作 CSRF 校验、WebSocket 同源校验、会话令牌哈希存储、修改密码后注销其他设备、CSP / X-Frame-Options 等安全响应头、上传/抓取的 SVG 在沙箱中提供。
 
+## 长期维护
+
+- 面板本身可以长期不改动。但 Compose 操作使用镜像内自带的 `docker compose` 命令：**宿主机 Docker 升级大版本后，请重新构建一次镜像**（重跑 GitHub Actions 或推一个 commit），以带上新版 `docker-cli` / `compose`，避免出现客户端 API 版本过旧的错误。代码不需要修改。
+
 ## 本地开发
 
 ```bash

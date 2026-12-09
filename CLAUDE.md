@@ -47,9 +47,13 @@ internal/docker/client.go   Docker Engine API 客户端
 internal/compose/manager.go Compose 目录与 CLI
 web/src/App.vue             首页、登录、Initial Setup
 web/src/components/
-  DockerModal.vue           Docker 中心（第 2、3 批的主要改动文件）
+  DockerModal.vue           Docker 窗口外壳：侧边栏页面切换、详情页面包屑、顶栏按钮（第 7 批起只做组装）
+  docker/useDocker.js       Docker 共享状态与操作（数据加载、任务进度、Compose/容器操作、自更新、菜单、清理、网络、详情页导航 view）
+  docker/*Page.vue          Overview / Compose / Containers / Images / Network / DockerSettings 各页
+  docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
+  docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
   SettingsModal.vue         设置（含 Account 页）
-  LogDrawer / TerminalDrawer / ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon
+  ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
@@ -210,7 +214,12 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 更新后删旧镜像：Compose Update 对有变化的服务删除旧镜像（`RemoveDanglingImage`：无 tag 才删、不 force）。自更新：辅助脚本把旧镜像 ID 写入 `DATA_DIR/self-update.log.old-images`，新版启动 30s 后读取并删除（辅助容器自身还在用旧镜像，所以不能由它删）。
   - 实时用量改 SSE：`GET /api/docker/stats/stream`（host 事件每秒：/proc/stat、/proc/meminfo 的整机 CPU / 内存；containers 事件每 2 秒：每个运行中容器一条 Docker 流式 stats）。旧的 `/api/docker/stats` 已删除。前端只在 Overview 可见时连接。
   - Overview：Host CPU / Host Memory 两张 2 分钟折线图（`LiveChart.vue`）；右栏 Storage 卡撑满（环形图 + 图例 + 可释放空间），与左栏底边对齐。
-- **第 7 批（已定）**：Compose / Container 详情页（窗口内跳转，顶部 `Compose › name` 面包屑，Esc 返回）。点卡片进入，去掉展开；卡片保留主按钮、端口链接、•••（快捷操作，Logs/Terminal 改为跳到详情页对应标签）。Compose 标签：Overview / Logs（合并日志，每行 `服务名 |` 前缀、按服务着色、顶部服务筛选）/ YAML / Terminal（先选服务）。Container 标签：Logs / Terminal / Info。删除底部抽屉。
+- 第 6.1 批实测：Overview 通过，删 `<none>` 报错（镜像 ID 二次编码）→ 第 7 批修。更新清理留到下次 yrm_home 自更新时测。
+- **第 7 批**（🧪 代码已完成，等待实测）
+  - 小修：后端 `pathParam()` 统一解码路由参数（修镜像 ID 二次编码）；Docker 错误只取 `message`（`apiError`）；Overview 去掉 live、表头点击排序（Container / CPU / Memory），点容器行进详情。
+  - `DockerModal.vue` 拆分为 `components/docker/*`（见目录结构）。
+  - 详情页（窗口内跳转，面包屑「来源页 › 名称」，Esc 返回来源页）：点 Compose / 容器卡片进入，去掉展开；卡片保留主按钮、端口链接、•••。Project：Overview（服务列表）/ Logs（合并日志，`服务名 |` 前缀着色，服务筛选，Follow，Copy）/ YAML（只读，停止后可 Edit）/ Terminal（选服务）。Container：Logs / Terminal / Info（inspect 摘要：基本信息、网络、挂载、环境变量）。••• 的 Logs / Terminal 跳到对应标签。底部抽屉 LogDrawer / TerminalDrawer 已删除。
+  - README 加「长期维护」：宿主机 Docker 大升级后重新构建镜像。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

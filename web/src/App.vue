@@ -206,7 +206,7 @@ function desktopContextMenu(ev) {
 }
 
 // Replace the browser menu everywhere except where copy/paste matters.
-const NATIVE_MENU = 'input, textarea, select, [contenteditable="true"], pre, code, a[href], .xterm'
+const NATIVE_MENU = 'input, textarea, select, [contenteditable="true"], pre, code, a[href], .xterm, .selectable'
 const DESKTOP_SURFACE = ['wallpaper-img', 'wallpaper-dim', 'dock-shell', 'dock', 'dock-sep']
 
 function onContextMenu(ev) {

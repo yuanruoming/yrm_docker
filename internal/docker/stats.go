@@ -81,7 +81,7 @@ func (c *Client) StreamContainerStats(ctx context.Context, id string, onSample f
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("stats failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		return apiError(resp.StatusCode, msg)
 	}
 	dec := json.NewDecoder(resp.Body)
 	for {

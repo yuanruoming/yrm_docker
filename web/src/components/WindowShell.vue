@@ -14,9 +14,10 @@ const props = defineProps({
   navBottom: { type: Array, default: () => [] },
   active: { type: String, default: '' },
   heading: { type: String, default: '' }, // page title in the top bar
+  escape: { type: Function, default: null }, // optional Esc handler (e.g. go back from a detail view)
 })
 const emit = defineEmits(['select', 'close'])
-useEscape(() => props.open, () => emit('close'))
+useEscape(() => props.open, () => (props.escape ? props.escape() : emit('close')))
 
 const maximized = ref(false)
 </script>
@@ -48,7 +49,7 @@ const maximized = ref(false)
 
       <div class="ws-main">
         <header class="ws-head">
-          <h2 class="ws-heading">{{ heading }}</h2>
+          <h2 class="ws-heading"><slot name="heading">{{ heading }}</slot></h2>
           <div class="ws-actions">
             <slot name="actions" />
             <span v-if="$slots.actions" class="ws-sep"></span>
@@ -158,7 +159,7 @@ const maximized = ref(false)
   border-bottom: 1px solid var(--c-border);
   flex-shrink: 0;
 }
-.ws-heading { font-size: var(--fs-lg); font-weight: 600; }
+.ws-heading { font-size: var(--fs-lg); font-weight: 600; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ws-actions { display: flex; align-items: center; gap: 8px; }
 .ws-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
 .ws-body { flex: 1; min-height: 0; padding: 18px 20px; display: flex; flex-direction: column; }

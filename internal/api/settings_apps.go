@@ -11,12 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"yrm_home/internal/db"
 )
 
 func parseIDParam(r *http.Request, name string) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
+	id, err := strconv.ParseInt(pathParam(r, name), 10, 64)
 	return id, err == nil && id > 0
 }
 
@@ -239,7 +238,7 @@ func (s *Server) handleUploadMedia(subdir string, maxBytes int64) http.HandlerFu
 }
 
 func (s *Server) handleDeleteWallpaper(w http.ResponseWriter, r *http.Request) {
-	name := filepath.Base(chi.URLParam(r, "name"))
+	name := filepath.Base(pathParam(r, "name"))
 	if name == "" || name == "." || name == ".." {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid filename"})
 		return
