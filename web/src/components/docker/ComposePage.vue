@@ -4,7 +4,7 @@ import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import {
   composeProjects, containersOf, projectKey, projectStatus, portLinks,
-  externalHint, SELF_HINT, composeMenu, composeContextMenu, runComposeAction, openProject,
+  externalHint, SELF_HINT, composeMenu, composeContextMenu, runComposeAction, openProject, allRunning,
 } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
@@ -48,7 +48,7 @@ function projectPorts(p) {
             <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
           <div class="item-actions" @click.stop>
-            <button v-if="!p.running" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : 'Start'" @click="runComposeAction(p, 'up')">
+            <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : 'Start'" @click="runComposeAction(p, 'up')">
               <Icon name="play" :size="12" /><span>Start</span>
             </button>
             <button v-else class="prim-btn stop" :disabled="p.self" :title="p.self ? SELF_HINT : 'Stop'" @click="runComposeAction(p, 'stop')">

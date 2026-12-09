@@ -84,13 +84,14 @@ onUnmounted(() => listen(false))
         role="menuitem"
         class="mh-item"
         :class="{ danger: item.danger, disabled: item.disabled }"
-        :title="item.disabled ? item.hint || '' : ''"
+        :title="item.disabled ? item.hint || '' : item.note || ''"
         :aria-disabled="item.disabled ? 'true' : 'false'"
         @click="run(item)"
       >
         <Icon v-if="item.icon" :name="item.icon" :size="14" />
         <span v-else class="mh-noic"></span>
         <span>{{ item.label }}</span>
+        <i v-if="item.dot" class="mh-dot"></i>
       </button>
     </template>
   </div>
@@ -129,6 +130,7 @@ onUnmounted(() => listen(false))
   white-space: nowrap;
 }
 .mh-noic { width: 14px; flex: none; }
+.mh-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--c-warn, #f59e0b); flex: none; }
 .mh-item:hover { background: rgba(255, 255, 255, 0.1); }
 .mh-item.danger { color: #fca5a5; }
 .mh-item.danger:hover { background: rgba(239, 68, 68, 0.18); }

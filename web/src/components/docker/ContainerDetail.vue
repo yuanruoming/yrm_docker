@@ -9,7 +9,7 @@ import { apiFetch } from '../../lib/api'
 import { useLiveStats } from './liveStats'
 import {
   view, overview, composeProjects, containerStatus, portLinks, containerMenu, runContainerAction, openProject,
-  formatMem, formatBytes,
+  formatMem,
 } from './useDocker'
 
 const props = defineProps({
@@ -111,62 +111,56 @@ const details = computed(() => {
       </div>
     </div>
 
-    <!-- INFO -->
+    <!-- INFO: one panel, grouped rows -->
     <div v-if="tab === 'info'" class="dt-body">
       <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
       <div class="dt-scroll">
         <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
-        <div v-else class="info-grid">
-          <section class="card info-card">
-            <h4>Status</h4>
-            <dl class="kv">
-              <div><dt>State</dt><dd>{{ c.status }}</dd></div>
-              <div><dt>Image</dt><dd><code>{{ c.image }}</code></dd></div>
-              <div><dt>Created</dt><dd>{{ details ? details.created : '…' }}</dd></div>
-              <div><dt>Restart</dt><dd>{{ details ? details.restart : '…' }}</dd></div>
-            </dl>
-            <div v-if="running" class="svc-usage">
-              <div class="us-metric">
-                <span class="svc-lbl">CPU</span>
+        <div v-else class="card info-panel">
+          <div class="ip-group">Status</div>
+          <div class="ip-row"><span>State</span><em>{{ c.status }}</em></div>
+          <div class="ip-row"><span>Image</span><em><code>{{ c.image }}</code></em></div>
+          <div class="ip-row"><span>Created</span><em>{{ details ? details.created : '…' }}</em></div>
+          <div class="ip-row"><span>Restart</span><em>{{ details ? details.restart : '…' }}</em></div>
+          <template v-if="running">
+            <div class="ip-row">
+              <span>CPU</span>
+              <em class="us-metric ip-metric">
                 <div class="bar"><i class="cpu" :style="{ width: cpuBar + '%' }"></i></div>
                 <span>{{ st ? st.cpuPercent.toFixed(1) + '%' : '…' }}</span>
-              </div>
-              <div class="us-metric">
-                <span class="svc-lbl">Mem</span>
+              </em>
+            </div>
+            <div class="ip-row">
+              <span>Memory</span>
+              <em class="us-metric ip-metric">
                 <div class="bar"><i class="mem" :style="{ width: memBar + '%' }"></i></div>
-                <span>{{ st ? formatMem(st.memUsage) : '…' }}<small v-if="st && memLimit" class="muted"> / {{ formatBytes(memLimit) }}</small></span>
-              </div>
+                <span>{{ st ? formatMem(st.memUsage) : '…' }}</span>
+              </em>
             </div>
-          </section>
+          </template>
 
-          <section class="card info-card">
-            <h4>Connections</h4>
-            <dl class="kv">
-              <div>
-                <dt>Ports</dt>
-                <dd class="ports">
-                  <template v-for="pl in portLinks(c)" :key="pl.label">
-                    <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
-                    <span v-else class="port muted">{{ pl.label }}</span>
-                  </template>
-                  <template v-if="!portLinks(c).length">—</template>
-                </dd>
-              </div>
-              <template v-if="details">
-                <div v-for="n in details.nets" :key="n.name"><dt>Network</dt><dd>{{ n.name }} <code v-if="n.ip">{{ n.ip }}</code></dd></div>
+          <div class="ip-group">Connections</div>
+          <div class="ip-row">
+            <span>Ports</span>
+            <em class="ports">
+              <template v-for="pl in portLinks(c)" :key="pl.label">
+                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                <span v-else class="port muted">{{ pl.label }}</span>
               </template>
-            </dl>
-          </section>
+              <template v-if="!portLinks(c).length">—</template>
+            </em>
+          </div>
+          <template v-if="details">
+            <div v-for="n in details.nets" :key="n.name" class="ip-row"><span>Network</span><em>{{ n.name }} <code v-if="n.ip">{{ n.ip }}</code></em></div>
+          </template>
 
-          <section v-if="details && details.mounts.length" class="card info-card wide">
-            <h4>Storage</h4>
-            <div v-for="m in details.mounts" :key="m.dest" class="mount-row">
-              <code class="mount-src">{{ m.source }}</code>
-              <span class="muted">→</span>
-              <code>{{ m.dest }}</code>
-              <span v-if="m.ro" class="badge">read-only</span>
+          <template v-if="details && details.mounts.length">
+            <div class="ip-group">Storage</div>
+            <div v-for="m in details.mounts" :key="m.dest" class="ip-row">
+              <span>Mount</span>
+              <em><code>{{ m.source }}</code> <span class="muted">→</span> <code>{{ m.dest }}</code> <span v-if="m.ro" class="badge">read-only</span></em>
             </div>
-          </section>
+          </template>
         </div>
       </div>
     </div>

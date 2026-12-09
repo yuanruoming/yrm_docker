@@ -74,12 +74,12 @@ func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir
 	before := s.projectImages(ctx, project)
 
 	_, _ = fmt.Fprintf(fw, "$ docker compose pull (%s)\n", dir)
-	if err := s.compose.RunCompose(ctx, dir, filename, "pull-update", fw); err != nil {
+	if err := s.compose.RunCompose(ctx, dir, filename, "pull-update", nil, fw); err != nil {
 		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 		return
 	}
 	_, _ = fmt.Fprintf(fw, "$ docker compose up -d (%s)\n", dir)
-	if err := s.compose.RunCompose(ctx, dir, filename, "up", fw); err != nil {
+	if err := s.compose.RunCompose(ctx, dir, filename, "up", nil, fw); err != nil {
 		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 		return
 	}

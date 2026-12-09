@@ -161,6 +161,8 @@ type ContainerSummary struct {
 	// Host-side compose metadata, used for external projects and update checks.
 	ComposeConfigFiles string `json:"composeConfigFiles,omitempty"`
 	ComposeWorkingDir  string `json:"composeWorkingDir,omitempty"`
+	// Hash of the service config the container was created from (to detect unapplied YAML edits).
+	ComposeConfigHash string `json:"composeConfigHash,omitempty"`
 	// Networks the container is attached to (from NetworkSettings.Networks).
 	Networks []ContainerNet `json:"networks"`
 }
@@ -279,6 +281,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 
 			ComposeConfigFiles: item.Labels["com.docker.compose.project.config_files"],
 			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],
+			ComposeConfigHash:  item.Labels["com.docker.compose.config-hash"],
 			Networks:           nets,
 		})
 	}

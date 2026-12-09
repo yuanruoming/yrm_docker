@@ -244,10 +244,11 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Dir      string `json:"dir"`
-		Filename string `json:"filename"`
-		Action   string `json:"action"` // up | build | stop | restart | down | pull | update
-		Project  string `json:"project"`
+		Dir      string   `json:"dir"`
+		Filename string   `json:"filename"`
+		Action   string   `json:"action"` // up | build | stop | restart | down | pull | update
+		Project  string   `json:"project"`
+		Services []string `json:"services"` // optional: only these services (up / stop / restart)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -258,10 +259,24 @@ func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 		s.streamComposeUpdate(w, r, dir, body.Filename, body.Project)
 		return
 	}
-	s.streamComposeCommand(w, r, dir, body.Filename, body.Action)
+	s.streamComposeCommand(w, r, dir, body.Filename, body.Action, body.Services...)
 }
 
-func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, dir, filename, action string) {
+// handleComposeHashes returns the current config hash of each service, so the
+// UI can tell which containers do not match the saved YAML yet.
+func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {
+	dir := filepath.Clean(strings.TrimSpace(r.URL.Query().Get("dir")))
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	hashes, err := s.compose.ConfigHashes(ctx, dir, "")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hashes": hashes})
+}
+
+func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, dir, filename, action string, services ...string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	flusher, _ := w.(http.Flusher)
@@ -270,8 +285,12 @@ func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, di
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
-	_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
-	if err := s.compose.RunCompose(ctx, dir, filename, action, fw); err != nil {
+	target := action
+	if len(services) > 0 {
+		target += " " + strings.Join(services, " ")
+	}
+	_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", target, dir)
+	if err := s.compose.RunCompose(ctx, dir, filename, action, services, fw); err != nil {
 		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 		return
 	}

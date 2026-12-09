@@ -7,6 +7,7 @@ import Icon from './Icon.vue'
 const props = defineProps({
   items: { type: Array, default: () => [] },
   title: { type: String, default: 'More actions' },
+  dot: Boolean, // small badge: something in the menu needs attention
 })
 
 const btnRef = ref(null)
@@ -21,6 +22,7 @@ function toggle() {
 <template>
   <button ref="btnRef" type="button" class="am-btn" :class="{ on: isOpen }" :title="title" @click.stop="toggle">
     <Icon name="more" :size="16" />
+    <i v-if="dot" class="am-dot"></i>
   </button>
 </template>
 
@@ -37,6 +39,17 @@ function toggle() {
   color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
   flex: none;
+  position: relative;
+}
+.am-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-warn, #f59e0b);
+  border: 2px solid #111827;
 }
 .am-btn:hover, .am-btn.on { background: rgba(255, 255, 255, 0.15); color: #fff; }
 </style>

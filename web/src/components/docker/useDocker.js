@@ -108,16 +108,67 @@ export function portLinks(c) {
 // { kind: 'project', key, tab, service } | { kind: 'container', id, tab }
 export const view = ref(null)
 
-export function openProject(p, tab = 'info', service = '') {
+// A detail view with unsaved edits registers a guard: () => Promise<boolean> (true = may leave).
+let leaveGuard = null
+export function setLeaveGuard(fn) {
+  leaveGuard = fn
+}
+
+export function clearLeaveGuard(fn) {
+  if (leaveGuard === fn) leaveGuard = null
+}
+
+async function mayLeave() {
+  return leaveGuard ? leaveGuard() : true
+}
+
+export async function openProject(p, tab = 'info', service = '') {
+  if (view.value && !(await mayLeave())) return
   view.value = { kind: 'project', key: projectKey(p), tab, service }
 }
 
-export function openContainer(c, tab = 'info') {
+export async function openContainer(c, tab = 'info') {
+  if (view.value && !(await mayLeave())) return
   view.value = { kind: 'container', id: c.id, tab }
 }
 
-export function closeDetail() {
+// Returns false when the user chose to stay (unsaved edits).
+export async function closeDetail() {
+  if (view.value && !(await mayLeave())) return false
   view.value = null
+  return true
+}
+
+// ---------------------------------------------------------------- project state helpers
+// all = every container is running; Start stays available while only some are.
+export function allRunning(p) {
+  return (p.total || 0) > 0 && p.running === p.total
+}
+
+// Services whose container was created from an older version of the YAML.
+// { [projectKey]: ['web', ...] } — filled by checkPending (detail view).
+export const pending = ref({})
+
+export async function checkPending(p) {
+  if (!p.dir) return
+  try {
+    const { hashes } = await apiFetch(`/api/docker/compose/hashes?dir=${encodeURIComponent(p.dir)}`)
+    const changed = []
+    for (const c of containersOf(p)) {
+      const svc = c.composeService
+      if (svc && c.composeConfigHash && hashes?.[svc] && hashes[svc] !== c.composeConfigHash && !changed.includes(svc)) {
+        changed.push(svc)
+      }
+    }
+    pending.value = { ...pending.value, [projectKey(p)]: changed }
+  } catch {
+    // invalid YAML etc.: no badge; Build will show the real error
+    pending.value = { ...pending.value, [projectKey(p)]: [] }
+  }
+}
+
+export function pendingOf(p) {
+  return pending.value[projectKey(p)] || []
 }
 
 // ---------------------------------------------------------------- container actions
@@ -176,12 +227,15 @@ const COMPOSE_TASKS = {
     done: 'Project is up and running.',
   },
   build: {
-    title: 'Build & start project',
+    title: 'Build project',
     steps: [{ label: 'Building images', match: /Build|#\d/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
     done: 'Images built and containers started.',
   },
   stop: { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
   restart: { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  'svc-up': { title: 'Start service', steps: [{ label: 'Starting service' }], done: 'Service is running.' },
+  'svc-stop': { title: 'Stop service', steps: [{ label: 'Stopping service' }], done: 'Service stopped.' },
+  'svc-restart': { title: 'Restart service', steps: [{ label: 'Restarting service' }], done: 'Service restarted.' },
   pull: { title: 'Pull images', steps: [{ label: 'Pulling images' }], done: null },
   update: {
     title: 'Update project',
@@ -264,14 +318,22 @@ async function getCsrfHeader() {
   return me.csrfToken || ''
 }
 
-async function streamTask(kind, subtitle, url, body) {
+// quiet: no progress window, only a progress toast (window on failure via "View details").
+async function streamTask(kind, subtitle, url, body, quiet = false) {
   const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
   const matchers = def.steps.map((st) => st.match || null)
-  const t = newTask({
+  const fields = {
     title: def.title,
     subtitle,
     steps: def.steps.map((st, i) => ({ label: st.label, state: i === 0 ? 'active' : 'pending' })),
-  })
+  }
+  let t
+  if (quiet) {
+    t = reactive({ open: false, running: true, ok: null, summary: '', output: '', progressToast: 0, ...fields })
+    t.progressToast = toast.progress(`${taskLabel(t)}…`, { onClick: () => showTask(t) })
+  } else {
+    t = newTask(fields)
+  }
   const advance = () => {
     let reached = 0
     matchers.forEach((m, i) => { if (i > 0 && m && m.test(t.output)) reached = i })
@@ -324,12 +386,15 @@ async function streamTask(kind, subtitle, url, body) {
 }
 
 // ---------------------------------------------------------------- compose actions
+// Start / Stop / Restart are quick: progress toast only. Build / Update / Down show the window.
+const QUIET = new Set(['up', 'stop', 'restart'])
+
 export async function runComposeAction(p, action) {
   if (!p.dir) {
     // External project: compose file not mounted, act on containers via the Engine API.
     const map = { up: 'start', stop: 'stop', restart: 'restart' }
     if (!map[action]) return
-    await streamTask(`ext-${map[action]}`, p.name, '/api/docker/compose/external-action', { project: p.name, action: map[action] })
+    await streamTask(`ext-${map[action]}`, p.name, '/api/docker/compose/external-action', { project: p.name, action: map[action] }, true)
     return
   }
   if (action === 'update' && p.self) {
@@ -342,7 +407,20 @@ export async function runComposeAction(p, action) {
     confirmText: 'Down',
     danger: true,
   }))) return
-  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action, project: p.name })
+  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action, project: p.name }, QUIET.has(action))
+  if (action === 'build' || action === 'up' || action === 'update') checkPending(p)
+}
+
+// One service of a project. Uses compose (so a container stuck in "Created" is recreated);
+// external projects fall back to the container itself.
+export async function runServiceAction(p, c, action) {
+  if (!p.dir || !c.composeService) {
+    await runContainerAction(c, action === 'up' ? 'start' : action)
+    return
+  }
+  await streamTask(`svc-${action}`, `${p.name} › ${c.composeService}`, '/api/docker/compose/action',
+    { dir: p.dir, filename: p.file, action, project: p.name, services: [c.composeService] }, true)
+  if (action === 'up') checkPending(p)
 }
 
 // Self-update: a helper container pulls + recreates yrm_home, we poll until it is back.
@@ -425,18 +503,29 @@ export function externalHint(p) {
     : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_home to manage it here.'
 }
 
-export function composeMenu(p) {
+// inDetail: the detail view already has Logs / Terminal tabs, so leave those out.
+export function composeMenu(p, inDetail = false) {
   const ext = !p.dir
   const running = (p.running || 0) > 0
   const extHint = externalHint(p)
+  const changed = pendingOf(p)
   return [
-    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', action: () => runComposeAction(p, 'update') },
-    { label: 'Edit YAML', icon: 'edit', disabled: ext || running, hint: ext ? extHint : 'Stop the project before editing its compose file.', action: () => openEditCompose(p) },
+    {
+      label: 'Build',
+      icon: 'build',
+      dot: changed.length > 0,
+      note: changed.length ? `YAML changed (${changed.join(', ')}). Build to apply.` : 'Rebuild and recreate all containers.',
+      disabled: ext || p.self,
+      hint: ext ? extHint : SELF_HINT,
+      action: () => runComposeAction(p, 'build'),
+    },
     { label: 'Restart', icon: 'restart', disabled: p.self || !running, hint: p.self ? SELF_HINT : 'Project is not running.', action: () => runComposeAction(p, 'restart') },
-    { label: 'Pull Images', icon: 'pull', disabled: ext, hint: extHint, action: () => runComposeAction(p, 'pull') },
-    { sep: true },
-    { label: 'Logs', icon: 'logs', disabled: !p.total, hint: 'Project has no containers.', action: () => openProject(p, 'logs') },
-    { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
+    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', note: 'Pull newer images and recreate changed services.', action: () => runComposeAction(p, 'update') },
+    ...(inDetail ? [] : [
+      { sep: true },
+      { label: 'Logs', icon: 'logs', disabled: !p.total, hint: 'Project has no containers.', action: () => openProject(p, 'logs') },
+      { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
+    ]),
     { sep: true },
     { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', action: () => runComposeAction(p, 'down') },
   ]
@@ -455,9 +544,8 @@ export function containerMenu(c) {
 
 // Right-click menus: same items as •••, plus the primary Start/Stop action on top.
 export function composeContextMenu(ev, p) {
-  const running = (p.running || 0) > 0
   openContextMenu(ev, [
-    running
+    allRunning(p)
       ? { label: 'Stop', icon: 'stop', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'stop') }
       : { label: 'Start', icon: 'play', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'up') },
     { sep: true },

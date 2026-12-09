@@ -3,11 +3,13 @@ package compose
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -261,16 +263,60 @@ func (m *Manager) SaveYAML(dir, filename, content string) (string, error) {
 	return filename, nil
 }
 
-// RunCompose streams docker compose command output line-by-line to w.
-func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, w io.Writer) error {
+var serviceNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+func (m *Manager) resolveFile(dir, filename string) (string, error) {
 	if !m.IsAllowedPath(dir) {
-		return fmt.Errorf("path outside allowed stack roots")
+		return "", fmt.Errorf("path outside allowed stack roots")
 	}
 	if filename == "" {
 		var ok bool
 		filename, ok = FindComposeFile(dir)
 		if !ok {
-			return fmt.Errorf("no compose file found in %s", dir)
+			return "", fmt.Errorf("no compose file found in %s", dir)
+		}
+	}
+	return filename, nil
+}
+
+// ConfigHashes returns the config hash compose would give each service now
+// (`docker compose config --hash "*"`). A running container whose
+// com.docker.compose.config-hash label differs has unapplied changes.
+func (m *Manager) ConfigHashes(ctx context.Context, dir, filename string) (map[string]string, error) {
+	filename, err := m.resolveFile(dir, filename)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", filename, "config", "--hash", "*")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return nil, fmt.Errorf("%s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, err
+	}
+	hashes := map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			hashes[f[0]] = f[1]
+		}
+	}
+	return hashes, nil
+}
+
+// RunCompose streams docker compose command output line-by-line to w.
+// services optionally limits up / stop / restart to some services.
+func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, services []string, w io.Writer) error {
+	filename, err := m.resolveFile(dir, filename)
+	if err != nil {
+		return err
+	}
+	for _, s := range services {
+		if !serviceNameRe.MatchString(s) {
+			return fmt.Errorf("invalid service name: %s", s)
 		}
 	}
 
@@ -279,7 +325,8 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 	case "up":
 		args = []string{"compose", "-f", filename, "up", "-d"}
 	case "build":
-		args = []string{"compose", "-f", filename, "up", "-d", "--build"}
+		// Rebuild images that have a build: section and recreate every container.
+		args = []string{"compose", "-f", filename, "up", "-d", "--build", "--force-recreate"}
 	case "stop":
 		args = []string{"compose", "-f", filename, "stop"}
 	case "restart":
@@ -293,6 +340,14 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 		args = []string{"compose", "-f", filename, "pull", "--ignore-buildable"}
 	default:
 		return fmt.Errorf("unsupported compose action: %s", action)
+	}
+	if len(services) > 0 {
+		switch action {
+		case "up", "stop", "restart":
+			args = append(args, services...)
+		default:
+			return fmt.Errorf("%s cannot target single services", action)
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, "docker", args...)

@@ -227,6 +227,16 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 标签和该标签的工具同一行（`DetailTabs.vue` 放进 LogViewer / TerminalView 的 `left` 插槽）；日志服务筛选改下拉框，加 Download（.txt）。
   - 终端自动选 shell（`shell=auto`：有 bash 用 bash，否则 sh），去掉下拉框。
   - 详情页实时用量复用 `/api/docker/stats/stream`（`docker/liveStats.js`）。Overview 表头排序改为高亮，不要箭头。
+- 7.1 实测反馈：卡片化太空；Start/Stop 不要弹窗；YAML 直接页内编辑；单个服务要能单独启停。→ 7.2。
+- **第 7.2 批**（🧪 代码已完成，等待实测）
+  - Compose 详情 Info = 一行汇总 + 服务表格（服务 / 状态 / 镜像 / 端口 / CPU / 内存 / 单服务 Start·Stop、Terminal、Logs；右键还有 Restart）。容器 Info = 一个面板分组（Status / Connections / Storage）。
+  - 顶部只留 Start/Stop：**部分运行时显示 Start**（`up -d` 只拉起没跑的）。其他进 •••：Build · Restart · Update │（列表页多 Logs · Terminal）│ Down。Pull Images、Edit YAML 菜单项已删。
+  - Build = `up -d --build --force-recreate`。**未应用改动检测**：`GET /api/docker/compose/hashes?dir=`（`compose config --hash "*"`）对比容器标签 `com.docker.compose.config-hash`（`ContainerSummary.composeConfigHash`），有差异时 ••• 和 Build 项显示橙点，Info 顶部提示条带 Build 按钮。
+  - 单服务：`POST /api/docker/compose/action` 新增 `services: []`（仅 up/stop/restart，服务名校验）。
+  - Start / Stop / Restart（项目和单服务）只用进度 Toast（`streamTask(..., quiet)`），失败 Toast 的 View details 打开进度窗口；Build / Update / Down 保留窗口。
+  - YAML 标签页内编辑（运行中也可编辑），Save / Cancel，Tab 缩进、Ctrl+S 保存；有未保存修改时切标签、Esc、面包屑、侧边栏都会先确认（`setLeaveGuard`）。新建 Compose 仍用 ComposeEditorModal。
+  - 菜单项支持 `dot` / `note`；ActionMenu 支持 `dot`。
+- 待做 7.3：日志缓存 + `since` 增量接续、首次一次性显示；Refresh 改图标按钮；Docker `/events` 推送静默刷新（仅窗口打开时）。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

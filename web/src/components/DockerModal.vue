@@ -39,8 +39,8 @@ const netSub = ref('networks')
 const tabTitle = computed(() => [...NAV, ...NAV_BOTTOM].find((n) => n.key === tab.value)?.label || '')
 const searchable = computed(() => ['compose', 'containers', 'images', 'network'].includes(tab.value))
 
-function switchTab(next) {
-  closeDetail()
+async function switchTab(next) {
+  if (!(await closeDetail())) return
   tab.value = next
   query.value = ''
 }

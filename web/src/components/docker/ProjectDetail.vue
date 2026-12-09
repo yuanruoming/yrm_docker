@@ -1,16 +1,20 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
 import { apiFetch } from '../../lib/api'
+import { confirmDialog } from '../../lib/confirm'
+import { toast } from '../../lib/toast'
 import { useLiveStats } from './liveStats'
 import {
-  view, overview, containersOf, projectStatus, containerStatus, portLinks, externalHint, SELF_HINT,
-  composeMenu, runComposeAction, openEditCompose, openContainer, containerContextMenu, formatMem,
+  view, loadData, containersOf, projectStatus, containerStatus, portLinks, externalHint, SELF_HINT,
+  composeMenu, runComposeAction, runServiceAction, openContainer, containerContextMenu, formatMem,
+  allRunning, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard,
 } from './useDocker'
+import { openContextMenu } from '../../lib/menu'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -24,16 +28,114 @@ const TABS = [
   { key: 'logs', label: 'Logs' },
 ]
 
-const tab = computed({
-  get: () => (TABS.some((t) => t.key === view.value?.tab) ? view.value.tab : 'info'),
-  set: (v) => { if (view.value) view.value = { ...view.value, tab: v } },
-})
-
 const p = computed(() => props.project)
 const running = computed(() => (p.value.running || 0) > 0)
 const members = computed(() => containersOf(p.value))
 const logSources = computed(() => members.value.map((c) => ({ id: c.id, label: c.composeService || c.name })))
 const runningMembers = computed(() => members.value.filter((c) => c.state === 'running'))
+const changed = computed(() => pendingOf(p.value))
+
+// ---- YAML editing (inline) ----
+const yaml = ref('')
+const yamlError = ref('')
+const yamlLoading = ref(false)
+const editing = ref(false)
+const draft = ref('')
+const saving = ref(false)
+const editorRef = ref(null)
+const dirty = computed(() => editing.value && draft.value !== yaml.value)
+
+async function confirmDiscard() {
+  if (!dirty.value) return true
+  const ok = await confirmDialog({
+    title: 'Discard changes?',
+    message: 'Your edits to the compose file have not been saved.',
+    confirmText: 'Discard',
+    danger: true,
+  })
+  if (ok) editing.value = false
+  return ok
+}
+
+setLeaveGuard(confirmDiscard)
+onUnmounted(() => clearLeaveGuard(confirmDiscard))
+
+const tab = computed({
+  get: () => (TABS.some((t) => t.key === view.value?.tab) ? view.value.tab : 'info'),
+  set: async (v) => {
+    if (v === tab.value || !view.value) return
+    if (!(await confirmDiscard())) return
+    editing.value = false
+    view.value = { ...view.value, tab: v }
+  },
+})
+
+async function loadYaml() {
+  if (!p.value.dir) return
+  yamlLoading.value = true
+  yamlError.value = ''
+  try {
+    const data = await apiFetch(`/api/docker/compose/file?dir=${encodeURIComponent(p.value.dir)}`)
+    yaml.value = data.content || ''
+  } catch (e) {
+    yamlError.value = e.message
+  } finally {
+    yamlLoading.value = false
+  }
+}
+
+watch(() => [tab.value, props.active, p.value.dir], ([t, on]) => {
+  if (t === 'yaml' && on && !editing.value) loadYaml()
+}, { immediate: true })
+
+async function startEdit() {
+  draft.value = yaml.value
+  editing.value = true
+  await nextTick()
+  editorRef.value?.focus()
+}
+
+function cancelEdit() {
+  editing.value = false
+}
+
+async function saveYaml() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await apiFetch('/api/docker/compose/save', {
+      method: 'POST',
+      body: JSON.stringify({ dir: p.value.dir, filename: p.value.file, content: draft.value, mode: 'save' }),
+    })
+    yaml.value = draft.value
+    editing.value = false
+    await checkPending(p.value)
+    if (running.value && changed.value.length) toast.success('Saved. Use Build in the ••• menu to apply the changes.')
+    else toast.success('Compose file saved.')
+    loadData()
+  } catch (e) {
+    toast.error(`Could not save: ${e.message}`)
+  } finally {
+    saving.value = false
+  }
+}
+
+function onEditorKey(e) {
+  if (e.key === 'Tab') {
+    e.preventDefault()
+    const el = e.target
+    const { selectionStart: a, selectionEnd: b } = el
+    draft.value = draft.value.slice(0, a) + '  ' + draft.value.slice(b)
+    nextTick(() => { el.selectionStart = el.selectionEnd = a + 2 })
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    saveYaml()
+  }
+}
+
+// ---- unapplied YAML changes (badge on •••) ----
+const hashKey = computed(() => members.value.map((c) => c.id + ':' + (c.composeConfigHash || '')).join(','))
+watch(() => [props.active, hashKey.value], ([on]) => { if (on) checkPending(p.value) }, { immediate: true })
 
 // ---- Info: live usage per service ----
 const stats = useLiveStats(() => props.active && tab.value === 'info' && running.value)
@@ -49,13 +151,18 @@ const totals = computed(() => {
   return { cpu, mem, has }
 })
 
-function cpuBar(st) {
-  return Math.min(100, (st?.cpuPercent || 0) / (overview.value.ncpu || 1))
-}
-
-function memBar(st) {
-  const limit = st?.memLimit || overview.value.memTotalBytes || 0
-  return limit && st ? Math.min(100, (st.memUsage / limit) * 100) : 0
+function serviceMenu(ev, c) {
+  const on = c.state === 'running'
+  openContextMenu(ev, [
+    on
+      ? { label: 'Stop', icon: 'stop', action: () => runServiceAction(p.value, c, 'stop') }
+      : { label: 'Start', icon: 'play', action: () => runServiceAction(p.value, c, 'up') },
+    { label: 'Restart', icon: 'restart', disabled: !on, hint: 'Service is not running.', action: () => runServiceAction(p.value, c, 'restart') },
+    { sep: true },
+    { label: 'Terminal', icon: 'terminal', disabled: !on, hint: 'Service is not running.', action: () => showTerminal(c) },
+    { label: 'Logs', icon: 'logs', action: () => showLogs(c) },
+    { label: 'Open Container', icon: 'containers', action: () => openContainer(c) },
+  ])
 }
 
 // ---- Logs: a service picked on Info pre-filters the merged view ----
@@ -76,29 +183,6 @@ function showTerminal(c) {
   termId.value = c.id
   tab.value = 'terminal'
 }
-
-// ---- YAML (read-only here; editing uses the editor, only when stopped) ----
-const yaml = ref('')
-const yamlError = ref('')
-const yamlLoading = ref(false)
-
-async function loadYaml() {
-  if (!p.value.dir) return
-  yamlLoading.value = true
-  yamlError.value = ''
-  try {
-    const data = await apiFetch(`/api/docker/compose/file?dir=${encodeURIComponent(p.value.dir)}`)
-    yaml.value = data.content || ''
-  } catch (e) {
-    yamlError.value = e.message
-  } finally {
-    yamlLoading.value = false
-  }
-}
-
-watch(() => [tab.value, props.active, p.value.dir], ([t, on]) => {
-  if (t === 'yaml' && on) loadYaml()
-}, { immediate: true })
 </script>
 
 <template>
@@ -115,64 +199,60 @@ watch(() => [tab.value, props.active, p.value.dir], ([t, on]) => {
         <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_home') }}</div>
       </div>
       <div class="item-actions">
-        <button v-if="!running" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : 'Start'" @click="runComposeAction(p, 'up')">
+        <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : running ? 'Start the stopped services' : 'Start'" @click="runComposeAction(p, 'up')">
           <Icon name="play" :size="12" /><span>Start</span>
         </button>
         <button v-else class="prim-btn stop" :disabled="p.self" :title="p.self ? SELF_HINT : 'Stop'" @click="runComposeAction(p, 'stop')">
           <Icon name="stop" :size="11" /><span>Stop</span>
         </button>
-        <ActionMenu :items="composeMenu(p)" />
+        <ActionMenu :items="composeMenu(p, true)" :dot="changed.length > 0" />
       </div>
     </div>
 
-    <!-- INFO: summary + one card per service -->
+    <!-- INFO -->
     <div v-if="tab === 'info'" class="dt-body">
-      <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
+      <div class="dt-bar">
+        <DetailTabs v-model="tab" :tabs="TABS" />
+        <span class="dt-spacer"></span>
+        <span class="pj-line">
+          <b>{{ p.running || 0 }}</b> of {{ members.length }} running
+          <template v-if="totals.has"> · CPU <b>{{ totals.cpu.toFixed(1) }}%</b> · Memory <b>{{ formatMem(totals.mem) }}</b></template>
+        </span>
+      </div>
       <div class="dt-scroll">
-        <div class="pj-sum">
-          <div class="pj-stat"><span>Containers</span><b>{{ p.running || 0 }}<small> / {{ members.length }} running</small></b></div>
-          <div class="pj-stat"><span>CPU</span><b>{{ totals.has ? totals.cpu.toFixed(1) + '%' : '—' }}</b></div>
-          <div class="pj-stat"><span>Memory</span><b>{{ totals.has ? formatMem(totals.mem) : '—' }}</b></div>
+        <div v-if="changed.length" class="pj-notice">
+          <Icon name="alert" :size="15" />
+          <span>The YAML has changed for <b>{{ changed.join(', ') }}</b>. Build to apply it.</span>
+          <button class="btn small" @click="runComposeAction(p, 'build')"><Icon name="build" :size="13" /><span>Build</span></button>
         </div>
 
-        <div class="svc-grid">
-          <div v-for="c in members" :key="c.id" class="card svc-card" @contextmenu="containerContextMenu($event, c)">
-            <div class="svc-top">
-              <span class="dot" :class="containerStatus(c).cls"></span>
-              <button class="svc-name" title="Open container" @click="openContainer(c)">{{ c.composeService || c.name }}</button>
-              <span class="svc-spacer"></span>
+        <div class="card svc-table">
+          <div class="svc-row svc-headrow">
+            <span></span><span>Service</span><span>Status</span><span>Image</span><span>Ports</span><span class="num">CPU</span><span class="num">Memory</span><span></span>
+          </div>
+          <div v-for="c in members" :key="c.id" class="svc-row" @contextmenu="serviceMenu($event, c)">
+            <span class="dot" :class="containerStatus(c).cls"></span>
+            <button class="svc-name" title="Open container" @click="openContainer(c)">{{ c.composeService || c.name }}</button>
+            <span class="svc-cell">{{ c.status }}</span>
+            <span class="svc-cell muted" :title="c.image">{{ c.image }}</span>
+            <span class="ports">
+              <template v-for="pl in portLinks(c)" :key="pl.label">
+                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                <span v-else class="port muted">{{ pl.label }}</span>
+              </template>
+              <span v-if="!portLinks(c).length" class="muted">—</span>
+            </span>
+            <span class="num">{{ stats[c.id] ? stats[c.id].cpuPercent.toFixed(1) + '%' : '—' }}</span>
+            <span class="num">{{ stats[c.id] ? formatMem(stats[c.id].memUsage) : '—' }}</span>
+            <span class="svc-acts">
+              <button v-if="c.state === 'running'" class="mini-btn" title="Stop service" @click="runServiceAction(p, c, 'stop')"><Icon name="stop" :size="11" /></button>
+              <button v-else class="mini-btn" title="Start service" @click="runServiceAction(p, c, 'up')"><Icon name="play" :size="11" /></button>
               <button class="mini-btn" title="Terminal" :disabled="c.state !== 'running'" @click="showTerminal(c)"><Icon name="terminal" :size="14" /></button>
               <button class="mini-btn" title="Logs" @click="showLogs(c)"><Icon name="logs" :size="14" /></button>
-            </div>
-            <dl class="svc-kv">
-              <div><dt>Status</dt><dd>{{ c.status }}</dd></div>
-              <div><dt>Image</dt><dd :title="c.image">{{ c.image }}</dd></div>
-              <div>
-                <dt>Ports</dt>
-                <dd class="ports">
-                  <template v-for="pl in portLinks(c)" :key="pl.label">
-                    <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
-                    <span v-else class="port muted">{{ pl.label }}</span>
-                  </template>
-                  <template v-if="!portLinks(c).length">—</template>
-                </dd>
-              </div>
-            </dl>
-            <div v-if="c.state === 'running'" class="svc-usage">
-              <div class="us-metric">
-                <span class="svc-lbl">CPU</span>
-                <div class="bar"><i class="cpu" :style="{ width: cpuBar(stats[c.id]) + '%' }"></i></div>
-                <span>{{ stats[c.id] ? stats[c.id].cpuPercent.toFixed(1) + '%' : '…' }}</span>
-              </div>
-              <div class="us-metric">
-                <span class="svc-lbl">Mem</span>
-                <div class="bar"><i class="mem" :style="{ width: memBar(stats[c.id]) + '%' }"></i></div>
-                <span>{{ stats[c.id] ? formatMem(stats[c.id].memUsage) : '…' }}</span>
-              </div>
-            </div>
+            </span>
           </div>
+          <div v-if="!members.length" class="sub-empty">No containers yet. Click Start to create them.</div>
         </div>
-        <div v-if="!members.length" class="empty-ok">No containers yet. Click Start to create them.</div>
       </div>
     </div>
 
@@ -182,11 +262,26 @@ watch(() => [tab.value, props.active, p.value.dir], ([t, on]) => {
         <DetailTabs v-model="tab" :tabs="TABS" />
         <span class="dt-spacer"></span>
         <template v-if="p.dir">
-          <span v-if="running" class="muted dt-hint">Stop the project to edit</span>
-          <button class="btn small" :disabled="running" @click="openEditCompose(p)"><Icon name="edit" :size="13" /><span>Edit</span></button>
+          <template v-if="editing">
+            <span class="muted dt-hint">{{ dirty ? 'Unsaved changes' : 'Editing' }}</span>
+            <button class="btn small" @click="cancelEdit">Cancel</button>
+            <button class="btn small primary" :disabled="saving || !dirty" @click="saveYaml">{{ saving ? 'Saving…' : 'Save' }}</button>
+          </template>
+          <button v-else class="btn small" :disabled="yamlLoading || !!yamlError" @click="startEdit"><Icon name="edit" :size="13" /><span>Edit</span></button>
         </template>
       </div>
-      <pre v-if="p.dir" class="dt-yaml">{{ yamlLoading && !yaml ? 'Loading…' : (yamlError || yaml) }}</pre>
+      <template v-if="p.dir">
+        <textarea
+          v-if="editing"
+          ref="editorRef"
+          v-model="draft"
+          class="dt-yaml dt-yaml-edit"
+          spellcheck="false"
+          autocomplete="off"
+          @keydown="onEditorKey"
+        ></textarea>
+        <pre v-else class="dt-yaml">{{ yamlLoading && !yaml ? 'Loading…' : (yamlError || yaml) }}</pre>
+      </template>
       <div v-else class="empty-ok dt-msg">{{ externalHint(p) }}</div>
     </div>
 
