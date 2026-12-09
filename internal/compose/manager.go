@@ -22,6 +22,11 @@ type Project struct {
 	Status  string `json:"status"` // running | partial | stopped
 	Running int    `json:"running"`
 	Total   int    `json:"total"`
+	// Self marks the project that contains the yrm_home container itself.
+	Self bool `json:"self,omitempty"`
+	// ConfigFiles is the host-side compose file path (from container labels);
+	// shown for external projects whose directory is not mounted.
+	ConfigFiles string `json:"configFiles,omitempty"`
 }
 
 // DirEntry represents a subdirectory for the DSM-style folder browser.
@@ -253,6 +258,9 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 		args = []string{"compose", "-f", filename, "down"}
 	case "pull":
 		args = []string{"compose", "-f", filename, "pull"}
+	case "pull-update":
+		// Skip services that are built locally instead of failing on them.
+		args = []string{"compose", "-f", filename, "pull", "--ignore-buildable"}
 	default:
 		return fmt.Errorf("unsupported compose action: %s", action)
 	}

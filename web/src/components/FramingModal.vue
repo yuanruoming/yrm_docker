@@ -78,7 +78,7 @@ function handleSave() {
 </script>
 
 <template>
-  <div v-if="open" class="frame-backdrop" @click.self="emit('close')">
+  <div v-if="open" class="frame-backdrop">
     <div class="frame-card">
       <div class="frame-head">
         <h3>Adjust Wallpaper</h3>

@@ -73,7 +73,7 @@ onUnmounted(disconnect)
 </script>
 
 <template>
-  <div v-if="open && container" class="drawer-backdrop" @click.self="emit('close')">
+  <div v-if="open && container" class="drawer-backdrop">
     <div class="drawer-panel">
       <header class="drawer-head">
         <div class="drawer-title">

@@ -156,6 +156,10 @@ type ContainerSummary struct {
 	ComposeProject string   `json:"composeProject"`
 	ComposeService string   `json:"composeService"`
 	Ports          []string `json:"ports"`
+	ImageID        string   `json:"imageId"`
+	// Host-side compose metadata, used for external projects and update checks.
+	ComposeConfigFiles string `json:"composeConfigFiles,omitempty"`
+	ComposeWorkingDir  string `json:"composeWorkingDir,omitempty"`
 }
 
 // GetOverview fetches /info from Docker Engine.
@@ -196,6 +200,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 		ID      string            `json:"Id"`
 		Names   []string          `json:"Names"`
 		Image   string            `json:"Image"`
+		ImageID string            `json:"ImageID"`
 		State   string            `json:"State"`
 		Status  string            `json:"Status"`
 		Created int64             `json:"Created"`
@@ -248,6 +253,10 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			ComposeProject: item.Labels["com.docker.compose.project"],
 			ComposeService: item.Labels["com.docker.compose.service"],
 			Ports:          ports,
+			ImageID:        item.ImageID,
+
+			ComposeConfigFiles: item.Labels["com.docker.compose.project.config_files"],
+			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],
 		})
 	}
 	return out, nil

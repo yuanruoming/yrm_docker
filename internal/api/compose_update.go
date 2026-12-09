@@ -1,0 +1,313 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"yrm_home/internal/compose"
+	"yrm_home/internal/docker"
+)
+
+// bootID changes on every process start; the UI uses it to tell whether
+// yrm_home was actually recreated by a self-update.
+var bootID = strconv.FormatInt(time.Now().UnixNano(), 36)
+
+const selfUpdateLogName = "self-update.log"
+
+func startTextStream(w http.ResponseWriter) *flushWriter {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher, _ := w.(http.Flusher)
+	return &flushWriter{w: w, flusher: flusher}
+}
+
+// projectImages maps compose service -> image ID for a project's containers.
+func (s *Server) projectImages(ctx context.Context, project string) map[string]string {
+	out := map[string]string{}
+	list, err := s.docker.ListContainers(ctx)
+	if err != nil {
+		return out
+	}
+	for _, c := range list {
+		if !strings.EqualFold(c.ComposeProject, project) {
+			continue
+		}
+		key := c.ComposeService
+		if key == "" {
+			key = c.Name
+		}
+		out[key] = c.ImageID
+	}
+	return out
+}
+
+func (s *Server) isSelfProject(ctx context.Context, project string) bool {
+	self, err := s.docker.Self(ctx)
+	return err == nil && self.ComposeProject != "" && strings.EqualFold(self.ComposeProject, project)
+}
+
+// streamComposeUpdate runs `pull` then `up -d` and reports which services got a new image.
+func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir, filename, project string) {
+	fw := startTextStream(w)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	defer cancel()
+
+	project = strings.TrimSpace(project)
+	if project == "" {
+		project = filepath.Base(dir)
+	}
+	if s.isSelfProject(ctx, project) {
+		_, _ = fmt.Fprintln(fw, "[error] yrm_home cannot update itself in place; use self-update")
+		return
+	}
+
+	before := s.projectImages(ctx, project)
+
+	_, _ = fmt.Fprintf(fw, "$ docker compose pull (%s)\n", dir)
+	if err := s.compose.RunCompose(ctx, dir, filename, "pull-update", fw); err != nil {
+		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+		return
+	}
+	_, _ = fmt.Fprintf(fw, "$ docker compose up -d (%s)\n", dir)
+	if err := s.compose.RunCompose(ctx, dir, filename, "up", fw); err != nil {
+		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+		return
+	}
+
+	after := s.projectImages(ctx, project)
+	var changed []string
+	for svc, id := range after {
+		if old, ok := before[svc]; !ok || old != id {
+			changed = append(changed, svc)
+		}
+	}
+	sort.Strings(changed)
+	if len(changed) > 0 {
+		_, _ = fmt.Fprintf(fw, "\n[result] updated: %s\n", strings.Join(changed, ", "))
+	} else {
+		_, _ = fmt.Fprintln(fw, "\n[result] up-to-date")
+	}
+	_, _ = fmt.Fprintln(fw, "[done]")
+}
+
+// handleComposeExternalAction starts/stops/restarts the containers of a compose
+// project through the Engine API, for projects whose compose file is not mounted.
+func (s *Server) handleComposeExternalAction(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Project string `json:"project"`
+		Action  string `json:"action"` // start | stop | restart
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	project := strings.TrimSpace(body.Project)
+	if project == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project is required"})
+		return
+	}
+	verb := map[string]string{"start": "Starting", "stop": "Stopping", "restart": "Restarting"}[body.Action]
+	if verb == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported action"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	list, err := s.docker.ListContainers(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	var selfID string
+	if self, err := s.docker.Self(ctx); err == nil {
+		selfID = self.ID
+	}
+
+	fw := startTextStream(w)
+	_, _ = fmt.Fprintf(fw, "$ %s containers of project %s\n", strings.ToLower(verb), project)
+	count, failed := 0, 0
+	for _, c := range list {
+		if !strings.EqualFold(c.ComposeProject, project) {
+			continue
+		}
+		count++
+		if c.ID == selfID {
+			_, _ = fmt.Fprintf(fw, "%s %s ... skipped (this is yrm_home itself)\n", verb, c.Name)
+			continue
+		}
+		if err := s.docker.ContainerAction(ctx, c.ID, body.Action); err != nil {
+			failed++
+			_, _ = fmt.Fprintf(fw, "%s %s ... failed: %v\n", verb, c.Name, err)
+			continue
+		}
+		_, _ = fmt.Fprintf(fw, "%s %s ... ok\n", verb, c.Name)
+	}
+	switch {
+	case count == 0:
+		_, _ = fmt.Fprintln(fw, "\n[error] no containers found for this project")
+	case failed > 0:
+		_, _ = fmt.Fprintf(fw, "\n[error] %d of %d containers failed\n", failed, count)
+	default:
+		_, _ = fmt.Fprintln(fw, "\n[done]")
+	}
+}
+
+func (s *Server) selfUpdateLogPath() string {
+	return filepath.Join(s.store.DataDir, selfUpdateLogName)
+}
+
+func readSelfUpdateLog(path string) (content string, finished, ok bool, modTime time.Time, exists bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, false, time.Time{}, false
+	}
+	defer f.Close()
+	st, _ := f.Stat()
+	if st != nil {
+		modTime = st.ModTime()
+		if st.Size() > 64*1024 {
+			_, _ = f.Seek(st.Size()-64*1024, io.SeekStart)
+		}
+	}
+	b, _ := io.ReadAll(f)
+	content = string(b)
+	ok = strings.Contains(content, "[done]")
+	finished = ok || strings.Contains(content, "[error]")
+	return content, finished, ok, modTime, true
+}
+
+// mountedDir reports whether path lives inside one of yrm_home's own mounts,
+// i.e. a helper container cloned from self would see the same files there.
+func mountedDir(path string, targets []string) bool {
+	path = filepath.ToSlash(filepath.Clean(path))
+	for _, t := range targets {
+		t = strings.TrimRight(filepath.ToSlash(filepath.Clean(t)), "/")
+		if t != "" && (path == t || strings.HasPrefix(path, t+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+const selfUpdateScript = `sleep 1
+{
+  echo "$ docker compose pull"
+  if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" pull --ignore-buildable; then
+    echo "$ docker compose up -d"
+    if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" up -d; then
+      echo "[done]"
+    else
+      echo "[error] docker compose up failed"
+    fi
+  else
+    echo "[error] docker compose pull failed"
+  fi
+} >> "$YRM_UPD_LOG" 2>&1
+`
+
+// handleSelfUpdate updates the project that contains yrm_home itself. Running
+// compose from inside our own container would kill the command when the old
+// container stops, so a detached helper container does the pull + up instead.
+func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dir      string `json:"dir"`
+		Filename string `json:"filename"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	self, err := s.docker.Self(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home is not running inside a Docker container"})
+		return
+	}
+	if self.ComposeProject == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home was not started with docker compose"})
+		return
+	}
+
+	dir := filepath.Clean(strings.TrimSpace(body.Dir))
+	if !s.compose.IsAllowedPath(dir) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path outside allowed stack roots"})
+		return
+	}
+	filename := strings.TrimSpace(body.Filename)
+	if filename == "" {
+		f, ok := compose.FindComposeFile(dir)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no compose file found"})
+			return
+		}
+		filename = f
+	}
+	if strings.ContainsAny(filename, `/\`) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid compose filename"})
+		return
+	}
+
+	targets := make([]string, 0, len(self.Mounts))
+	for _, m := range self.Mounts {
+		targets = append(targets, m.Target)
+	}
+	logPath := s.selfUpdateLogPath()
+	if !mountedDir(dir, targets) || !mountedDir(s.store.DataDir, targets) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the compose directory and data directory must be mounted volumes"})
+		return
+	}
+
+	if _, finished, _, mod, exists := readSelfUpdateLog(logPath); exists && !finished && time.Since(mod) < 15*time.Minute {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "an update is already running"})
+		return
+	}
+	header := fmt.Sprintf("# self-update started %s\n# project %s (%s/%s)\n", time.Now().Format(time.RFC3339), self.ComposeProject, dir, filename)
+	if err := os.WriteFile(logPath, []byte(header), 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write update log"})
+		return
+	}
+
+	_, err = s.docker.RunHelper(ctx, self, dockerHelperSpec(dir, filename, self.ComposeProject, logPath))
+	if err != nil {
+		_ = os.WriteFile(logPath, []byte(header+"[error] failed to start update helper: "+err.Error()+"\n"), 0o644)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "failed to start update helper: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bootId": bootID})
+}
+
+func dockerHelperSpec(dir, filename, project, logPath string) docker.HelperSpec {
+	return docker.HelperSpec{
+		Name:       fmt.Sprintf("yrm_home-updater-%d", time.Now().Unix()),
+		Script:     selfUpdateScript,
+		WorkingDir: dir,
+		ExtraEnv: []string{
+			"YRM_UPD_PROJECT=" + project,
+			"YRM_UPD_FILE=" + filename,
+			"YRM_UPD_LOG=" + logPath,
+		},
+	}
+}
+
+func (s *Server) handleSelfUpdateStatus(w http.ResponseWriter, _ *http.Request) {
+	content, finished, ok, _, exists := readSelfUpdateLog(s.selfUpdateLogPath())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"bootId":   bootID,
+		"exists":   exists,
+		"finished": finished,
+		"ok":       ok,
+		"log":      content,
+	})
+}

@@ -207,6 +207,14 @@ const COMPOSE_TASKS = {
   stop: { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
   restart: { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
   pull: { title: 'Pull images', steps: [{ label: 'Pulling images' }], done: null },
+  update: {
+    title: 'Update project',
+    steps: [{ label: 'Pulling new images' }, { label: 'Recreating containers', match: /\$ docker compose up/ }],
+    done: null,
+  },
+  'ext-start': { title: 'Start project', steps: [{ label: 'Starting containers' }], done: 'All containers started.' },
+  'ext-stop': { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
+  'ext-restart': { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
   down: {
     title: 'Shut down project',
     steps: [{ label: 'Stopping containers', match: /Stop/i }, { label: 'Removing containers & networks', match: /Remov/i }],
@@ -242,6 +250,20 @@ function summarizePull(out) {
   return /Download complete|Pull complete|Downloaded newer/i.test(out)
     ? 'New images downloaded. Stop and start the project to use them.'
     : 'All images are already up to date.'
+}
+
+function summarizeUpdate(out) {
+  const m = /\[result\] updated: (.+)/.exec(out)
+  return m ? `Updated to the latest image: ${m[1].trim()}.` : 'Already up to date. Nothing changed.'
+}
+
+// Called when a task ends; if the window was hidden, report in the header instead.
+function finishTask() {
+  task.value.running = false
+  if (!task.value.open) {
+    if (task.value.ok) notify(`${task.value.title}: ${task.value.summary}`)
+    else errorMsg.value = `${task.value.title} failed. ${task.value.summary.split('\n')[0]}`
+  }
 }
 
 async function streamTask(kind, subtitle, url, body) {
@@ -290,10 +312,12 @@ async function streamTask(kind, subtitle, url, body) {
     task.value.steps[task.value.steps.length - 1].state = 'error'
   }
   task.value.ok = ok
-  task.value.summary = ok
-    ? (kind === 'pull' ? summarizePull(task.value.output) : def.done)
-    : summarizeError(task.value.output)
-  task.value.running = false
+  task.value.summary = !ok
+    ? summarizeError(task.value.output)
+    : kind === 'pull' ? summarizePull(task.value.output)
+      : kind === 'update' ? summarizeUpdate(task.value.output)
+        : def.done
+  finishTask()
   await loadData()
 }
 
@@ -321,13 +345,104 @@ async function handleComposeSaved({ dir, filename, content, mode }) {
 }
 
 async function runComposeAction(p, action) {
+  if (!p.dir) {
+    // External project: compose file not mounted, act on containers via the Engine API.
+    const map = { up: 'start', stop: 'stop', restart: 'restart' }
+    if (!map[action]) return
+    await streamTask(`ext-${map[action]}`, p.name, '/api/docker/compose/external-action', { project: p.name, action: map[action] })
+    return
+  }
+  if (action === 'update' && p.self) {
+    await selfUpdate(p)
+    return
+  }
   if (action === 'down' && !(await confirmDialog({
     title: 'Shut down project?',
     message: `"${p.name}" will be stopped and its containers and networks removed (docker compose down).`,
     confirmText: 'Down',
     danger: true,
   }))) return
-  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action })
+  await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action, project: p.name })
+}
+
+// ---- Self-update: a helper container pulls + recreates yrm_home, we poll until it is back ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function selfUpdate(p) {
+  if (!(await confirmDialog({
+    title: 'Update yrm_home?',
+    message: 'yrm_home will download the latest image and restart itself. This page reconnects automatically.',
+    confirmText: 'Update',
+  }))) return
+
+  task.value = {
+    open: true,
+    title: 'Update yrm_home',
+    subtitle: p.name,
+    steps: [
+      { label: 'Pulling new image', state: 'active' },
+      { label: 'Restarting yrm_home', state: 'pending' },
+      { label: 'Reconnecting', state: 'pending' },
+    ],
+    running: true,
+    ok: null,
+    summary: '',
+    output: '',
+  }
+  const steps = task.value.steps
+  const setStep = (idx) => steps.forEach((st, i) => { st.state = i < idx ? 'done' : i === idx ? 'active' : 'pending' })
+  const fail = (msg) => {
+    steps.forEach((st) => { if (st.state === 'active') st.state = 'error' })
+    task.value.ok = false
+    task.value.summary = msg
+    finishTask()
+  }
+
+  let startBoot = ''
+  try {
+    const res = await apiFetch('/api/docker/compose/self-update', {
+      method: 'POST',
+      body: JSON.stringify({ dir: p.dir, filename: p.file }),
+    })
+    startBoot = res.bootId
+  } catch (e) {
+    fail(e.message || 'Failed to start the update.')
+    return
+  }
+
+  const deadline = Date.now() + 10 * 60 * 1000
+  while (Date.now() < deadline) {
+    await sleep(2000)
+    let st
+    try {
+      st = await apiFetch('/api/docker/compose/self-update')
+    } catch {
+      setStep(2) // server is down: the container is being recreated
+      continue
+    }
+    task.value.output = st.log || ''
+    if (st.bootId !== startBoot) {
+      steps.forEach((x) => { x.state = 'done' })
+      task.value.ok = true
+      task.value.summary = 'yrm_home was updated and restarted. Reloading the page…'
+      finishTask()
+      setTimeout(() => window.location.reload(), 2500)
+      return
+    }
+    if (st.finished) {
+      if (st.ok) {
+        steps.forEach((x) => { x.state = 'done' })
+        task.value.ok = true
+        task.value.summary = 'Already up to date. Nothing changed.'
+        finishTask()
+      } else {
+        fail(summarizeError(st.log || ''))
+      }
+      return
+    }
+    if (/\$ docker compose up/.test(task.value.output)) setStep(1)
+  }
+  fail('Timed out waiting for yrm_home to come back. Check `docker logs` on the host.')
 }
 
 // ---- Compose / container list helpers ----
@@ -372,31 +487,50 @@ function portLinks(c) {
   })
 }
 
-const EXTERNAL_HINT = 'External project: its compose file is outside the mounted stack roots.'
+const SELF_HINT = 'This is yrm_home itself. Use Update instead.'
+
+function externalHint(p) {
+  return p.configFiles
+    ? `Compose file is on the host at ${p.configFiles}. Mount that folder into yrm_home to manage it here.`
+    : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_home to manage it here.'
+}
+
+function primaryHint(p) {
+  if (p.self) return SELF_HINT
+  return p.running ? 'Stop' : 'Start'
+}
 
 function composeMenu(p) {
   const ext = !p.dir
   const running = (p.running || 0) > 0
+  const extHint = externalHint(p)
   return [
+    {
+      label: 'Update',
+      icon: 'update',
+      disabled: ext || !running,
+      hint: ext ? extHint : 'Start the project first.',
+      action: () => runComposeAction(p, 'update'),
+    },
     {
       label: 'Edit YAML',
       icon: 'edit',
       disabled: ext || running,
-      hint: ext ? EXTERNAL_HINT : 'Stop the project before editing its compose file.',
+      hint: ext ? extHint : 'Stop the project before editing its compose file.',
       action: () => openEditCompose(p),
     },
     {
       label: 'Restart',
       icon: 'restart',
-      disabled: ext || !running,
-      hint: ext ? EXTERNAL_HINT : 'Project is not running.',
+      disabled: p.self || !running,
+      hint: p.self ? SELF_HINT : 'Project is not running.',
       action: () => runComposeAction(p, 'restart'),
     },
     {
       label: 'Pull Images',
       icon: 'pull',
       disabled: ext,
-      hint: EXTERNAL_HINT,
+      hint: extHint,
       action: () => runComposeAction(p, 'pull'),
     },
     {
@@ -410,8 +544,8 @@ function composeMenu(p) {
       label: 'Down',
       icon: 'power',
       danger: true,
-      disabled: ext || !p.total,
-      hint: ext ? EXTERNAL_HINT : 'Project has no containers.',
+      disabled: ext || p.self || !p.total,
+      hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.',
       action: () => runComposeAction(p, 'down'),
     },
   ]
@@ -520,7 +654,7 @@ watch(() => props.open, (val) => {
 </script>
 
 <template>
-  <div v-if="open" class="docker-backdrop" :class="{ maximized }" @click.self="emit('close')" @click="showImagesMenu = false">
+  <div v-if="open" class="docker-backdrop" :class="{ maximized }" @click="showImagesMenu = false">
     <div class="docker-window" :class="{ maximized }">
       <aside class="dw-sidebar">
         <div class="dw-brand">
@@ -675,23 +809,24 @@ watch(() => props.open, (val) => {
                       <span class="pill" :class="projectStatus(p).cls">
                         <i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template>
                       </span>
-                      <span v-if="!p.dir" class="badge" :title="EXTERNAL_HINT">External</span>
+                      <span v-if="p.self" class="badge compose">This app</span>
+                      <span v-if="!p.dir" class="badge" :title="externalHint(p)">External</span>
                     </div>
-                    <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : 'Compose file not mounted in yrm_home' }}</div>
+                    <div class="c-sub" :title="!p.dir ? externalHint(p) : ''">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_home') }}</div>
                   </div>
                   <div class="item-actions" @click.stop>
                     <button
                       v-if="!p.running"
                       class="prim-btn start"
-                      :disabled="!p.dir"
-                      :title="p.dir ? 'Start' : EXTERNAL_HINT"
+                      :disabled="p.self"
+                      :title="primaryHint(p)"
                       @click="runComposeAction(p, 'up')"
                     ><Icon name="play" :size="12" /><span>Start</span></button>
                     <button
                       v-else
                       class="prim-btn stop"
-                      :disabled="!p.dir"
-                      :title="p.dir ? 'Stop' : EXTERNAL_HINT"
+                      :disabled="p.self"
+                      :title="primaryHint(p)"
                       @click="runComposeAction(p, 'stop')"
                     ><Icon name="stop" :size="11" /><span>Stop</span></button>
                     <ActionMenu :items="composeMenu(p)" />
@@ -834,7 +969,7 @@ watch(() => props.open, (val) => {
     </div>
 
     <!-- Add / Pull Image Modal -->
-    <div v-if="showPullModal" class="sub-backdrop" @click.self="showPullModal = false">
+    <div v-if="showPullModal" class="sub-backdrop">
       <form class="sub-modal" @submit.prevent="pullImage">
         <div class="sub-head">
           <h3>Pull Image</h3>

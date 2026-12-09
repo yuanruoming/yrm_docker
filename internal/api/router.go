@@ -100,6 +100,9 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/docker/compose/file", s.handleComposeReadFile)
 			protected.Post("/docker/compose/save", s.handleComposeSave)
 			protected.Post("/docker/compose/action", s.handleComposeAction)
+			protected.Post("/docker/compose/external-action", s.handleComposeExternalAction)
+			protected.Post("/docker/compose/self-update", s.handleSelfUpdate)
+			protected.Get("/docker/compose/self-update", s.handleSelfUpdateStatus)
 		})
 	})
 

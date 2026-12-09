@@ -123,8 +123,9 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 	containers, _ := s.docker.ListContainers(ctx)
 
 	type counts struct {
-		running int
-		total   int
+		running     int
+		total       int
+		configFiles string
 	}
 	byProject := map[string]counts{}
 	for _, c := range containers {
@@ -134,6 +135,9 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		cur := byProject[p]
 		cur.total++
+		if cur.configFiles == "" {
+			cur.configFiles = c.ComposeConfigFiles
+		}
 		if c.State == "running" {
 			cur.running++
 		}
@@ -169,13 +173,22 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 			status = "partial"
 		}
 		projects = append(projects, compose.Project{
-			Name:    pName,
-			Dir:     "",
-			File:    "",
-			Status:  status,
-			Running: c.running,
-			Total:   c.total,
+			Name:        pName,
+			Dir:         "",
+			File:        "",
+			Status:      status,
+			Running:     c.running,
+			Total:       c.total,
+			ConfigFiles: c.configFiles,
 		})
+	}
+
+	if self, err := s.docker.Self(ctx); err == nil && self.ComposeProject != "" {
+		for i := range projects {
+			if strings.EqualFold(projects[i].Name, self.ComposeProject) {
+				projects[i].Self = true
+			}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -233,13 +246,18 @@ func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Dir      string `json:"dir"`
 		Filename string `json:"filename"`
-		Action   string `json:"action"` // up | build | stop | restart | down | pull
+		Action   string `json:"action"` // up | build | stop | restart | down | pull | update
+		Project  string `json:"project"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
 	dir := filepath.Clean(strings.TrimSpace(body.Dir))
+	if body.Action == "update" {
+		s.streamComposeUpdate(w, r, dir, body.Filename, body.Project)
+		return
+	}
 	s.streamComposeCommand(w, r, dir, body.Filename, body.Action)
 }
 

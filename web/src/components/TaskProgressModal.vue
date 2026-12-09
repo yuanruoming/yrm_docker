@@ -26,20 +26,21 @@ watch(() => [props.task.output, showDetails.value], async () => {
   if (preRef.value) preRef.value.scrollTop = preRef.value.scrollHeight
 })
 
+// Closing while running only hides the window; the task keeps going and reports when done.
 function tryClose() {
-  if (!props.task.running) emit('close')
+  emit('close')
 }
 </script>
 
 <template>
-  <div v-if="task.open" class="tp-backdrop" @click.self="tryClose">
-    <div class="tp-card" :class="{ wide: showDetails }">
+  <div v-if="task.open" class="tp-backdrop">
+    <div class="tp-card">
       <header class="tp-head">
         <div class="tp-heading">
           <h3>{{ task.title }}</h3>
           <p v-if="task.subtitle" class="tp-sub">{{ task.subtitle }}</p>
         </div>
-        <button class="tp-x" :disabled="task.running" title="Close" @click="tryClose">
+        <button class="tp-x" :title="task.running ? 'Hide (keeps running)' : 'Close'" @click="tryClose">
           <Icon name="x" :size="16" />
         </button>
       </header>
@@ -66,8 +67,8 @@ function tryClose() {
           <Icon name="chevron" :size="14" :class="{ flip: showDetails }" />
           {{ showDetails ? 'Hide details' : 'Show details' }}
         </button>
-        <button class="tp-btn" :disabled="task.running" @click="tryClose">
-          {{ task.running ? 'Working…' : 'Close' }}
+        <button class="tp-btn" @click="tryClose">
+          {{ task.running ? 'Run in Background' : 'Close' }}
         </button>
       </div>
 
@@ -89,7 +90,7 @@ function tryClose() {
   padding: 20px;
 }
 .tp-card {
-  width: min(440px, 94vw);
+  width: min(560px, 94vw);
   max-height: 88vh;
   display: flex;
   flex-direction: column;
@@ -100,9 +101,7 @@ function tryClose() {
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
   color: #f3f6fc;
-  transition: width 0.15s ease;
 }
-.tp-card.wide { width: min(720px, 94vw); }
 .tp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .tp-heading h3 { font-size: 15px; font-weight: 600; }
 .tp-sub { font-size: 12px; color: rgba(255, 255, 255, 0.55); margin-top: 3px; word-break: break-all; }
@@ -114,8 +113,7 @@ function tryClose() {
   padding: 4px;
   border-radius: 8px;
 }
-.tp-x:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
-.tp-x:disabled { opacity: 0.3; cursor: default; }
+.tp-x:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 
 .tp-steps { list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .tp-step { display: flex; align-items: center; gap: 10px; font-size: 13px; color: rgba(255, 255, 255, 0.5); }

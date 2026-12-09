@@ -23,7 +23,6 @@ const form = reactive({
 const loading = ref(false)
 const errorMsg = ref('')
 const showFolderPicker = ref(false)
-const showSaveChoices = ref(false)
 const dirManuallyEdited = ref(false)
 
 function inferServiceName(yamlText) {
@@ -92,8 +91,13 @@ function onFolderPicked(path) {
   showFolderPicker.value = false
 }
 
-function submitWithMode(mode) {
-  showSaveChoices.value = false
+// A compose file with a `build:` key needs --build; users don't have to know that.
+function hasBuildSection(yamlText) {
+  return /^\s+build\s*:/m.test(yamlText)
+}
+
+function submit(start) {
+  const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
   emit('saved', {
     dir: form.dir.trim(),
     filename: form.filename,
@@ -105,7 +109,6 @@ function submitWithMode(mode) {
 watch(() => props.open, (val) => {
   if (!val) return
   errorMsg.value = ''
-  showSaveChoices.value = false
   dirManuallyEdited.value = false
   if (props.isNew) {
     form.name = ''
@@ -119,38 +122,27 @@ watch(() => props.open, (val) => {
 </script>
 
 <template>
-  <div v-if="open" class="ce-backdrop" @click.self="emit('close')">
+  <div v-if="open" class="ce-backdrop">
     <div class="ce-card">
       <header class="ce-head">
-        <h3>{{ isNew ? 'New Compose' : `Edit YAML · ${form.name}` }}</h3>
+        <h3>{{ isNew ? 'New Compose' : `Edit · ${form.name}` }}</h3>
         <button class="close-x" @click="emit('close')">×</button>
       </header>
 
-      <div class="ce-meta">
-        <div class="field" v-if="isNew">
+      <div v-if="isNew" class="ce-meta">
+        <div class="field name-field">
           <label>Name</label>
-          <input v-model="form.name" class="text-in" placeholder="auto from yaml" @input="onNameInput" />
+          <input v-model="form.name" class="text-in" placeholder="my-app" @input="onNameInput" />
         </div>
         <div class="field grow">
-          <label>Save Directory</label>
+          <label>Location</label>
           <div class="row">
-            <input
-              v-model="form.dir"
-              class="text-in"
-              :readonly="!isNew"
-              @input="dirManuallyEdited = true"
-            />
-            <button v-if="isNew" type="button" class="btn" @click="showFolderPicker = true">Browse</button>
+            <input v-model="form.dir" class="text-in" @input="dirManuallyEdited = true" />
+            <button type="button" class="btn" @click="showFolderPicker = true">Browse</button>
           </div>
         </div>
-        <div class="field file-sel">
-          <label>File</label>
-          <select v-model="form.filename" class="text-in" :disabled="!isNew">
-            <option value="docker-compose.yaml">docker-compose.yaml</option>
-            <option value="compose.yaml">compose.yaml</option>
-          </select>
-        </div>
       </div>
+      <p v-else class="ce-path">{{ form.dir }}/{{ form.filename }}</p>
 
       <textarea
         v-model="form.content"
@@ -166,22 +158,8 @@ watch(() => props.open, (val) => {
       <div class="ce-actions">
         <button class="btn" @click="emit('close')">Cancel</button>
         <div class="spacer"></div>
-        <button class="btn primary" :disabled="!form.dir.trim() || !form.content.trim()" @click="showSaveChoices = true">
-          Save...
-        </button>
-      </div>
-    </div>
-
-    <!-- Save Mode Prompt -->
-    <div v-if="showSaveChoices" class="choice-backdrop" @click.self="showSaveChoices = false">
-      <div class="choice-card">
-        <h4>Save & Next Step</h4>
-        <p>Choose how to apply <code>{{ form.dir }}/{{ form.filename }}</code>:</p>
-        <div class="choice-btns">
-          <button class="btn" @click="submitWithMode('save')">Save Only</button>
-          <button class="btn primary" @click="submitWithMode('up')">Start (up -d)</button>
-          <button class="btn build" @click="submitWithMode('build')">Build & Start (--build)</button>
-        </div>
+        <button class="btn" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(false)">Save</button>
+        <button class="btn primary" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(true)">Save &amp; Start</button>
       </div>
     </div>
 
@@ -224,7 +202,8 @@ watch(() => props.open, (val) => {
 .ce-meta { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field.grow { flex: 1; min-width: 220px; }
-.field.file-sel { width: 175px; }
+.field.name-field { width: 200px; }
+.ce-path { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: -4px; }
 .field label { font-size: 11px; color: rgba(255, 255, 255, 0.62); }
 .row { display: flex; gap: 6px; }
 .text-in {
@@ -267,30 +246,6 @@ select.text-in option { background: #161d2d; color: #fff; }
   white-space: nowrap;
 }
 .btn.primary { background: #3b82f6; border-color: #60a5fa; }
-.btn.build { background: rgba(16, 185, 129, 0.25); border-color: rgba(52, 211, 153, 0.5); color: #a7f3d0; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 
-.choice-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.choice-card {
-  width: min(440px, 92vw);
-  background: rgba(22, 28, 42, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 16px;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.choice-card h4 { font-size: 15px; }
-.choice-card p { font-size: 12px; color: rgba(255, 255, 255, 0.72); }
-.choice-card code { background: rgba(255, 255, 255, 0.1); padding: 2px 6px; border-radius: 6px; }
-.choice-btns { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 </style>

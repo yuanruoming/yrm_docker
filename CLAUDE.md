@@ -135,7 +135,19 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - 点击 Compose 卡片展开：服务列表、状态、端口链接（`http://当前主机:公开端口`）、Logs / Terminal。
 - 纯前端，后端未改。
 
-### ⏳ 第 3 批剩余（第 3、6、8 项）——见上面的 3B / 3C
+3A 实测：侧边栏、Compose、Containers 通过。Account 能用但「很丑」，先算通过，等 Docker 部分做完后统一打磨。New Compose 编辑器的「Save & Next Step」弹窗文字太技术化（`up -d`、`--build`、完整路径），要精简。用户觉得整体还需要优化，但还没有具体方向。
+
+3A 追加反馈：进度窗口运行中无法关闭、Show details 会把窗口变宽、点击窗口外会误关窗口 → 已在 3B 修复。
+
+### 🧪 3B —— 代码已完成，等待用户实测
+- **全局规则：点击背景不再关闭任何窗口**（只有 Launchpad 保留）。窗口只能通过 × / Cancel 关闭。
+- 进度窗口：运行中可以关闭（`Run in Background`），任务继续执行，结束后在 Docker 顶栏提示结果；Show details 只增加高度，宽度固定 560px。
+- Compose 编辑器：去掉了「Save & Next Step」弹窗，底部改为 `Save` / `Save & Start`；YAML 里有 `build:` 时自动使用 `--build`；去掉 File 下拉框，新建时只有 Name + Location。
+- **Update**（••• 菜单第一项，仅运行中可用）：`pull --ignore-buildable` → `up -d`，比较前后的 ImageID，输出 `[result] updated: svc…` 或 `[result] up-to-date`。
+- **自更新**（`internal/docker/self.go` + `internal/api/compose_update.go`）：从 `/proc/self/mountinfo`（退而用 hostname）找到自身容器，克隆同一镜像、Env、Mounts，创建 `AutoRemove` 辅助容器执行 `compose -p <project> pull && up -d`，日志写入 `DATA_DIR/self-update.log`。前端轮询 `GET /api/docker/compose/self-update`，`bootId` 变化表示已重启 → 自动刷新页面；`[done]` 而且 bootId 没变 → 已是最新。要求 Compose 目录和 DATA_DIR 都是挂载卷。自身项目的 Start/Stop/Restart/Down 置灰。
+- **External**：`POST /api/docker/compose/external-action`，按项目标签逐个 start/stop/restart（跳过自身容器）。Edit YAML、Update、Pull、Down 置灰，悬停时显示 `config_files` 里的宿主机路径。
+
+### ⏳ 第 3 批剩余（第 6、8 项）—— 3C
 
 **3. External Compose 可控**
 - 原因：容器只挂载了 `/docker`，在 `/home/...`、`/tmp/...` 等目录启动的 Compose，YAML 文件在容器里看不到，CLI 无法操作。

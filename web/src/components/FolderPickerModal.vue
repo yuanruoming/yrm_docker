@@ -68,7 +68,7 @@ watch(() => props.open, (val) => {
 </script>
 
 <template>
-  <div v-if="open" class="fp-backdrop" @click.self="emit('close')">
+  <div v-if="open" class="fp-backdrop">
     <div class="fp-card">
       <header class="fp-head">
         <h3>Select Folder</h3>

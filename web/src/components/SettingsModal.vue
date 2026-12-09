@@ -386,7 +386,7 @@ async function togglePlaylistItem(wp) {
 </script>
 
 <template>
-  <div v-if="open" class="settings-backdrop" @click.self="emit('close')">
+  <div v-if="open" class="settings-backdrop">
     <div class="settings-window">
       <header class="sw-head">
         <div class="sw-tabs">
@@ -559,7 +559,7 @@ async function togglePlaylistItem(wp) {
     </div>
 
     <!-- Add / Edit App Sub-Modal -->
-    <div v-if="showAppModal" class="sub-backdrop" @click.self="showAppModal = false">
+    <div v-if="showAppModal" class="sub-backdrop">
       <form class="sub-modal" @submit.prevent="saveApp">
         <div class="sub-head">
           <h3>{{ editingAppId ? 'Edit App' : 'Add App' }}</h3>

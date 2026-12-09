@@ -386,7 +386,7 @@ onUnmounted(() => {
 
     <ConfirmDialog />
 
-    <div v-if="showLogin" class="modal-backdrop" @click.self="showLogin = false">
+    <div v-if="showLogin" class="modal-backdrop">
       <form class="modal-card" @submit.prevent="handleLogin">
         <h2>Unlock</h2>
         <input v-model="username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
@@ -399,7 +399,7 @@ onUnmounted(() => {
       </form>
     </div>
 
-    <div v-if="showSetup" class="modal-backdrop" @click.self="showSetup = false">
+    <div v-if="showSetup" class="modal-backdrop">
       <form class="modal-card setup-card" @submit.prevent="handleSetup">
         <h2>Initial Setup</h2>
         <p class="hint">No admin account exists yet. Create one to manage Settings and Docker.</p>
