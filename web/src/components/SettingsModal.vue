@@ -36,6 +36,39 @@ const appForm = reactive({
   pinned: true,
   openNewTab: true,
   sortOrder: 0,
+  dockerContainer: '',
+})
+
+// Containers to link an app to (state dot on its icon). Loaded when the dialog opens.
+const containerOptions = ref([])
+async function loadContainerOptions() {
+  try {
+    const data = await apiFetch('/api/docker/containers')
+    containerOptions.value = (data.containers || []).map((c) => ({ name: c.name, ports: c.ports || [], state: c.state }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  } catch {
+    containerOptions.value = []
+  }
+}
+
+// Guess the container from the URL's port (published host port) or the app name.
+const suggestedContainer = computed(() => {
+  if (appForm.dockerContainer || !containerOptions.value.length) return ''
+  let port = ''
+  try {
+    const u = new URL(appForm.url)
+    port = u.port
+  } catch { /* incomplete URL */ }
+  if (port) {
+    const hit = containerOptions.value.find((c) => c.ports.some((p) => p.startsWith(port + '→')))
+    if (hit) return hit.name
+  }
+  const n = appForm.name.trim().toLowerCase()
+  if (n.length >= 3) {
+    const hit = containerOptions.value.find((c) => c.name.toLowerCase().includes(n))
+    if (hit) return hit.name
+  }
+  return ''
 })
 
 // Personalize
@@ -158,8 +191,10 @@ function openAddApp() {
     pinned: true,
     openNewTab: true,
     sortOrder: 0,
+    dockerContainer: '',
   })
   showAppModal.value = true
+  loadContainerOptions()
 }
 
 function openEditApp(app) {
@@ -171,8 +206,10 @@ function openEditApp(app) {
     pinned: !!app.pinned,
     openNewTab: app.openNewTab !== false,
     sortOrder: app.sortOrder || 0,
+    dockerContainer: app.dockerContainer || '',
   })
   showAppModal.value = true
+  loadContainerOptions()
 }
 
 async function fetchFavicon() {
@@ -216,6 +253,7 @@ async function saveApp() {
     pinned: appForm.pinned,
     openNewTab: appForm.openNewTab,
     sortOrder: Number(appForm.sortOrder) || 0,
+    dockerContainer: appForm.dockerContainer.trim(),
   }
   try {
     if (editingAppId.value) {
@@ -553,6 +591,23 @@ defineExpose({ openTab, openAddApp, openEditApp })
         </label>
       </div>
     </div>
+    <label class="field">
+      <span>Container <em>(optional — shows a dot when it is stopped)</em></span>
+      <select v-model="appForm.dockerContainer" class="text-in">
+        <option value="">None</option>
+        <option v-for="c in containerOptions" :key="c.name" :value="c.name">{{ c.name }}{{ c.state !== 'running' ? ' (stopped)' : '' }}</option>
+        <option
+          v-if="appForm.dockerContainer && !containerOptions.some((c) => c.name === appForm.dockerContainer)"
+          :value="appForm.dockerContainer"
+        >{{ appForm.dockerContainer }} (not found)</option>
+      </select>
+      <button
+        v-if="suggestedContainer"
+        type="button"
+        class="link-btn"
+        @click="appForm.dockerContainer = suggestedContainer"
+      >Use {{ suggestedContainer }}?</button>
+    </label>
     <div class="row checks">
       <label class="check"><input type="checkbox" v-model="appForm.pinned" /> Pin to Dock</label>
       <label class="check"><input type="checkbox" v-model="appForm.openNewTab" /> Open in new tab</label>
@@ -576,6 +631,8 @@ defineExpose({ openTab, openAddApp, openEditApp })
 </template>
 
 <style scoped>
+.link-btn { align-self: flex-start; border: none; background: none; padding: 2px 0; color: var(--c-accent-text, #93c5fd); font-size: 12px; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .section-label { font-size: var(--fs-sm); }
 .section-label { font-weight: 500; color: var(--c-text-2); }

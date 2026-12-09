@@ -5,7 +5,15 @@ const props = defineProps({
   icon: { type: String, default: '' },
   name: { type: String, default: '' },
   size: { type: Number, default: 46 },
+  // Linked container state: '' (not linked / running) | stopped | problem | missing
+  status: { type: String, default: '' },
 })
+
+const dotTitle = computed(() => ({
+  stopped: 'Container stopped',
+  problem: 'Container has a problem',
+  missing: 'Linked container not found',
+}[props.status] || ''))
 
 const imgError = ref(false)
 watch(() => props.icon, () => { imgError.value = false })
@@ -35,17 +43,27 @@ const hue = computed(() => {
 </script>
 
 <template>
-  <div
-    class="app-icon-box"
-    :style="{
-      width: size + 'px',
-      height: size + 'px',
-      '--hue': hue,
-      fontSize: Math.round(size * 0.46) + 'px',
-    }"
-  >
-    <img v-if="isImage" :src="icon" alt="" @error="imgError = true" />
-    <span v-else class="fallback-glyph">{{ fallbackChar }}</span>
+  <div class="app-icon-wrap" :style="{ width: size + 'px', height: size + 'px' }">
+    <div
+      class="app-icon-box"
+      :class="{ dimmed: status === 'stopped' || status === 'missing' }"
+      :style="{
+        width: size + 'px',
+        height: size + 'px',
+        '--hue': hue,
+        fontSize: Math.round(size * 0.46) + 'px',
+      }"
+    >
+      <img v-if="isImage" :src="icon" alt="" @error="imgError = true" />
+      <span v-else class="fallback-glyph">{{ fallbackChar }}</span>
+    </div>
+    <i
+      v-if="dotTitle"
+      class="app-status-dot"
+      :class="status"
+      :title="dotTitle"
+      :style="{ width: Math.max(9, Math.round(size * 0.2)) + 'px', height: Math.max(9, Math.round(size * 0.2)) + 'px' }"
+    ></i>
   </div>
 </template>
 
@@ -61,6 +79,19 @@ const hue = computed(() => {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   user-select: none;
 }
+.app-icon-wrap { position: relative; flex-shrink: 0; }
+.app-icon-box.dimmed { filter: grayscale(0.7) brightness(0.75); }
+.app-status-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 2px solid rgba(15, 20, 30, 0.9);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
+}
+.app-status-dot.missing { background: #94a3b8; box-shadow: none; }
+.app-status-dot.problem { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.6); }
 .app-icon-box img {
   width: 100%;
   height: 100%;

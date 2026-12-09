@@ -248,6 +248,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 终端：有选中文字时 Ctrl+C 复制，否则照常中断；Ctrl+V 粘贴；Ctrl+Shift+C/V 同样可用（`attachCustomKeyEventHandler`）。
   - `lib/clipboard.js` 的 `copyText`：局域网 HTTP 下 `navigator.clipboard` 不可用，退回 `execCommand('copy')`。日志 Copy 也改用它。**以后复制一律用 copyText。**
   - Overview 横幅固定 68px 一行：1 个问题直接写名字 + 原因 + Logs / Start；多个问题只写数量 + `View ▾` 菜单（逐个进日志，另有 Start All）。
+- 7.4 实测：之前全部通过。路线确定：A（应用关联容器状态）→ 镜像更新（B+E 合并，**不主动提醒**，像 fnOS 在 Images / 卡片上标「Update available」+ 更新按钮，由用户决定）→ 正式版准备（备份还原、版本号 + About、健康检查、测试、`.env` 编辑、手机检查、Logo）→ v1.0。C（分组 / Launchpad）慢慢做。手机用浏览器 / PWA，不做原生 App。
+- **第 8 批：A 应用关联容器**（🧪 代码已完成，等待实测）
+  - `GET /api/apps/status`（`internal/api/app_status.go`）：按 `apps.docker_container`（容器名，重建后不变）返回 `{appId: {state: running|stopped|problem|missing, containerId, container, status}}`；Docker 不可用时返回空，不误报。
+  - 首页每 30 秒轮询（页面可见时；关闭 Docker 窗口、切回标签页时也刷新）。AppIcon 新增 `status`：停止 = 红点 + 图标变灰，问题 = 橙点，找不到容器 = 灰点；运行中不显示。
+  - 点击已停止的应用：确认「Start & Open」→ 先开空白标签页（保留用户点击）→ 启动容器 → 等 1.5 秒 → 跳到应用网址。
+  - Add / Edit App 新增 Container 下拉框（列出所有容器），按 URL 端口或名称给出「Use xxx?」建议。
+- Logo：方案图在 scratchpad 的 logo-options.html（A 精修现有 / B 节点 / C 实心字母 / D 屋顶），等用户选。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

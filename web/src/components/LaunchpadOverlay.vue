@@ -5,6 +5,7 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps({
   open: Boolean,
   apps: { type: Array, default: () => [] },
+  statusOf: { type: Function, default: () => '' },
 })
 
 const emit = defineEmits(['close', 'launch', 'app-context'])
@@ -60,7 +61,7 @@ function handleEnter() {
             @click="emit('launch', app); emit('close')"
             @contextmenu.prevent.stop="emit('app-context', $event, app)"
           >
-            <AppIcon :icon="app.icon" :name="app.name" :size="68" />
+            <AppIcon :icon="app.icon" :name="app.name" :size="68" :status="statusOf(app)" />
             <span class="lp-name">{{ app.name }}</span>
           </button>
         </div>

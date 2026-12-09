@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { apiFetch, setCsrfToken, setUnauthorizedHandler } from './lib/api'
 import AppIcon from './components/AppIcon.vue'
 import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
@@ -102,13 +102,88 @@ async function loadBootstrap() {
   resetSlideTimer()
 }
 
-function launchApp(app) {
-  if (!app?.url) return
-  if (app.openNewTab !== false) {
+// ---- Linked container status (dot on Dock / Launchpad icons) ----
+const appStatus = ref({}) // { [appId]: { state, containerId, container, status } }
+let statusTimer = 0
+
+async function loadAppStatus() {
+  if (!authenticated.value || !apps.value.some((a) => a.dockerContainer)) {
+    appStatus.value = {}
+    return
+  }
+  try {
+    const data = await apiFetch('/api/apps/status')
+    appStatus.value = data.apps || {}
+  } catch {
+    // keep the last known state
+  }
+}
+
+// Only stopped / broken apps get a dot; running ones stay clean.
+function statusOf(app) {
+  const st = appStatus.value[app.id]?.state
+  return st && st !== 'running' ? st : ''
+}
+
+function startStatusPolling() {
+  clearInterval(statusTimer)
+  loadAppStatus()
+  statusTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') loadAppStatus()
+  }, 30000)
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && authenticated.value) loadAppStatus()
+})
+
+watch(() => [authenticated.value, apps.value], ([on]) => {
+  if (on) startStatusPolling()
+  else clearInterval(statusTimer)
+})
+
+// Docker window closed: something may have been started / stopped there.
+watch(showDocker, (on) => { if (!on) loadAppStatus() })
+
+function openUrl(app, win) {
+  if (win) {
+    win.opener = null
+    win.location.href = app.url
+  } else if (app.openNewTab !== false) {
     window.open(app.url, '_blank', 'noopener,noreferrer')
   } else {
     window.location.href = app.url
   }
+}
+
+async function launchApp(app) {
+  if (!app?.url) return
+  const st = appStatus.value[app.id]
+  if (st && (st.state === 'stopped') && st.containerId) {
+    const ok = await confirmDialog({
+      title: `${app.name} is stopped`,
+      message: `Its container "${st.container}" is not running. Start it and open ${app.name}?`,
+      confirmText: 'Start & Open',
+    })
+    if (!ok) return
+    // Open the tab right away (still counts as a user click), point it at the app once started.
+    const win = app.openNewTab !== false ? window.open('', '_blank') : null
+    const pending = toast.progress(`Starting ${app.name}…`)
+    try {
+      await apiFetch(`/api/docker/containers/${encodeURIComponent(st.containerId)}/start`, { method: 'POST' })
+      await new Promise((r) => setTimeout(r, 1500)) // give the service a moment to listen
+      toast.dismiss(pending)
+      appStatus.value = { ...appStatus.value, [app.id]: { ...st, state: 'running' } }
+      openUrl(app, win)
+      loadAppStatus()
+    } catch (e) {
+      toast.dismiss(pending)
+      win?.close()
+      toast.error(`Could not start ${app.name}: ${e.message}`)
+    }
+    return
+  }
+  openUrl(app, null)
 }
 
 // target: 'settings' | 'docker' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
@@ -302,7 +377,7 @@ onUnmounted(() => {
           @click="launchApp(app)"
           @contextmenu="appContextMenu($event, app)"
         >
-          <AppIcon :icon="app.icon" :name="app.name" :size="46" />
+          <AppIcon :icon="app.icon" :name="app.name" :size="46" :status="statusOf(app)" />
         </button>
 
         <div class="dock-sep"></div>
@@ -331,6 +406,7 @@ onUnmounted(() => {
     <LaunchpadOverlay
       :open="showLaunchpad"
       :apps="apps"
+      :status-of="statusOf"
       @close="showLaunchpad = false"
       @launch="launchApp"
       @app-context="appContextMenu"
