@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import LiveChart from '../LiveChart.vue'
+import { useLiveStats, statsList, statsLoaded, hostNow, hostCpu, hostMem, HOST_WINDOW } from './liveStats'
 import {
   overview, containers, composeProjects, images, loading, defaultComposeRoot,
   disk, diskError, diskTotal, DISK_KINDS, loadDiskUsage, openCleanup,
@@ -63,15 +64,11 @@ const projectSummary = computed(() => {
 
 const imagesSize = computed(() => images.value.reduce((sum, i) => sum + (i.size || 0), 0))
 
-// ---- Live usage (Server-Sent Events while visible) ----
-const stats = ref([])
-const statsLoaded = ref(false)
+// ---- Live usage (shared stream, cached between visits) ----
+const stats = statsList
 const sortKey = ref('cpu') // click a column header to sort
 
-const HOST_WINDOW = 120 // one sample per second, last 2 minutes
-const hostCpu = ref([])
-const hostMem = ref([])
-const hostNow = ref({ cpu: 0, memUsed: 0, memTotal: 0 })
+useLiveStats(() => props.active)
 
 const sortedStats = computed(() => {
   const list = [...stats.value]
@@ -91,44 +88,9 @@ const containerTotals = computed(() => {
   return { cpu, mem }
 })
 
-function pushSample(listRef, v) {
-  const next = listRef.value.length >= HOST_WINDOW ? listRef.value.slice(1) : listRef.value.slice()
-  next.push(v)
-  listRef.value = next
-}
-
-let source = null
-
-function startStats() {
-  stopStats()
-  source = new EventSource('/api/docker/stats/stream')
-  source.addEventListener('host', (ev) => {
-    const d = JSON.parse(ev.data)
-    hostNow.value = { cpu: d.cpu ?? hostNow.value.cpu, memUsed: d.memUsed || 0, memTotal: d.memTotal || 0 }
-    if (d.cpu !== undefined) pushSample(hostCpu, d.cpu)
-    if (d.memTotal) pushSample(hostMem, (d.memUsed / d.memTotal) * 100)
-  })
-  source.addEventListener('containers', (ev) => {
-    stats.value = JSON.parse(ev.data) || []
-    statsLoaded.value = true
-  })
-}
-
-function stopStats() {
-  if (source) source.close()
-  source = null
-}
-
 watch(() => props.active, (on) => {
-  if (on) {
-    startStats()
-    loadDiskUsage() // slow-ish, so only on entering the page
-  } else {
-    stopStats()
-  }
+  if (on) loadDiskUsage() // slow-ish, so only on entering the page
 }, { immediate: true })
-
-onUnmounted(stopStats)
 
 function cpuBar(st) {
   return Math.min(100, st.cpuPercent / (overview.value.ncpu || 1))

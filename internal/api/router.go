@@ -92,6 +92,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/docker/networks", s.handleDockerCreateNetwork)
 			protected.Delete("/docker/networks/{id}", s.handleDockerRemoveNetwork)
 			protected.Get("/docker/stats/stream", s.handleDockerStatsStream)
+			protected.Get("/docker/events", s.handleDockerEvents)
 			protected.Get("/docker/disk-usage", s.handleDockerDiskUsage)
 			protected.Post("/docker/cleanup", s.handleDockerCleanup)
 
@@ -104,6 +105,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/docker/compose/hashes", s.handleComposeHashes)
 			protected.Post("/docker/compose/save", s.handleComposeSave)
 			protected.Post("/docker/compose/action", s.handleComposeAction)
+			protected.Post("/docker/compose/delete", s.handleComposeDelete)
 			protected.Post("/docker/compose/external-action", s.handleComposeExternalAction)
 			protected.Post("/docker/compose/self-update", s.handleSelfUpdate)
 			protected.Get("/docker/compose/self-update", s.handleSelfUpdateStatus)

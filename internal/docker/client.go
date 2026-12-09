@@ -315,7 +315,7 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (map[string]an
 }
 
 // OpenLogsStream opens a follow log stream and indicates whether the container uses TTY.
-func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int) (io.ReadCloser, bool, error) {
+func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int, since string) (io.ReadCloser, bool, error) {
 	insp, err := c.InspectContainer(ctx, id)
 	tty := false
 	if err == nil {
@@ -328,6 +328,9 @@ func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int) (io.Re
 
 	_, baseURL, hc := c.snapshot()
 	path := fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&follow=1&timestamps=1&tail=%d", url.PathEscape(id), tail)
+	if since != "" {
+		path += "&since=" + url.QueryEscape(since)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
 	if err != nil {
 		return nil, tty, err

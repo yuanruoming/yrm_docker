@@ -9,7 +9,7 @@ import {
   netDialog, createNetwork, pullDialog, pullImage,
   cleanup, cleanupTotal, runCleanup, disk, DISK_KINDS, formatBytes,
   editor, handleComposeSaved, defaultComposeRoot, showRootPicker, saveDockerSettings,
-  task, hideTask,
+  task, hideTask, deleteDialog, deleteProject,
 } from './useDocker'
 
 function closeEditor() {
@@ -89,6 +89,21 @@ function onRootPicked(path) {
     </template>
   </BaseModal>
 
+  <!-- Delete Project -->
+  <BaseModal :open="deleteDialog.open" :title="`Delete project “${deleteDialog.project?.name || ''}”?`" :width="460" form @close="deleteDialog.open = false" @submit="deleteProject">
+    <p class="form-hint del-text">Containers and networks will be removed, and the project folder will be deleted:</p>
+    <code class="del-path">{{ deleteDialog.project?.dir }}</code>
+    <p class="form-hint del-warn">Everything inside this folder, including data the containers stored there, is deleted. This cannot be undone.</p>
+    <label class="check">
+      <input v-model="deleteDialog.volumes" type="checkbox" />
+      <span>Also delete named volumes</span>
+    </label>
+    <template #footer>
+      <button type="button" class="btn" @click="deleteDialog.open = false">Cancel</button>
+      <button type="submit" class="btn danger-solid">Delete</button>
+    </template>
+  </BaseModal>
+
   <ComposeEditorModal
     :open="editor.open"
     :isNew="editor.isNew"
@@ -107,6 +122,16 @@ function onRootPicked(path) {
 </template>
 
 <style scoped>
+.del-text { margin: 0; }
+.del-path {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+.del-warn { margin: 0; color: var(--c-warn-text, #fcd34d); }
 .nf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cu-list { display: flex; flex-direction: column; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
 .cu-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }

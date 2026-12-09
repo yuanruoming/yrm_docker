@@ -58,7 +58,7 @@ web/src/components/
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor；item 支持 sep / disabled + hint / danger
-  ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success / error（不自动消失，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
   BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
@@ -236,7 +236,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - Start / Stop / Restart（项目和单服务）只用进度 Toast（`streamTask(..., quiet)`），失败 Toast 的 View details 打开进度窗口；Build / Update / Down 保留窗口。
   - YAML 标签页内编辑（运行中也可编辑），Save / Cancel，Tab 缩进、Ctrl+S 保存；有未保存修改时切标签、Esc、面包屑、侧边栏都会先确认（`setLeaveGuard`）。新建 Compose 仍用 ComposeEditorModal。
   - 菜单项支持 `dot` / `note`；ActionMenu 支持 `dot`。
-- 待做 7.3：日志缓存 + `since` 增量接续、首次一次性显示；Refresh 改图标按钮；Docker `/events` 推送静默刷新（仅窗口打开时）。
+- 7.2 实测：YAML 通过。反馈：端口列对不齐；错误 Toast 要自动消失；Down / Delete 要分开；进详情要等 ~2s 才有 CPU / 内存。→ 7.3。
+- **第 7.3 批**（🧪 代码已完成，等待实测）
+  - 端口在服务表格和 Info 面板左对齐。错误 Toast 5 秒消失，悬停暂停（`pauseToast` / `resumeToast`）。
+  - Delete 项目：••• 最底部 `Delete…`（Down 保留，Down 不删文件和数据）。`POST /api/docker/compose/delete {dir, project, volumes}`：`down`（可选 `--volumes`）→ `RemoveProjectDir`（必须在 stack root 内、不能是 root 本身、目录里要有 compose 文件）。自身 / External 禁用。
+  - 实时用量：`docker/liveStats.js` 全局共用一条 SSE，页面订阅计数，最后一个离开 4 秒后断开；数值缓存，再进入立即显示。后端连上 400ms 后先推一次 containers，之后第 1 秒、每 2 秒。
+  - 日志：`docker/logCache.js` 每容器缓存 1000 行；再次打开先显示缓存，再用 `?since=秒.纳秒` 只接新行（去重）。首次打开等历史收齐（静默 150ms，最多 1.2s）一次性显示并停在底部。
+  - Refresh 改为图标按钮（转一圈，最少 0.7s）。`GET /api/docker/events`（SSE，Docker `/events` 过滤 exec / health 等噪音，500ms 合并）→ 前端 `loadData(true)` 静默刷新；只在 Docker 窗口打开时连接。`loadData` 同一时间只跑一个，期间的请求合并成一次。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

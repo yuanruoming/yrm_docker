@@ -76,6 +76,26 @@ func (m *Manager) IsAllowedPath(target string) bool {
 	return false
 }
 
+// RemoveProjectDir deletes a project folder. It must sit inside a stack root
+// and can never be a root itself.
+func (m *Manager) RemoveProjectDir(dir string) error {
+	cleaned := filepath.Clean(dir)
+	if !m.IsAllowedPath(cleaned) {
+		return fmt.Errorf("path outside allowed stack roots")
+	}
+	resolved := resolveExisting(cleaned)
+	for _, root := range m.Roots {
+		r := filepath.Clean(root)
+		if cleaned == r || resolved == resolveExisting(r) {
+			return fmt.Errorf("refusing to delete a stack root")
+		}
+	}
+	if _, ok := FindComposeFile(cleaned); !ok {
+		return fmt.Errorf("no compose file found in %s", cleaned)
+	}
+	return os.RemoveAll(cleaned)
+}
+
 func within(path, root string) bool {
 	if path == root {
 		return true
@@ -333,6 +353,8 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 		args = []string{"compose", "-f", filename, "restart"}
 	case "down":
 		args = []string{"compose", "-f", filename, "down"}
+	case "down-volumes":
+		args = []string{"compose", "-f", filename, "down", "--volumes"}
 	case "pull":
 		args = []string{"compose", "-f", filename, "pull"}
 	case "pull-update":

@@ -262,6 +262,49 @@ func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 	s.streamComposeCommand(w, r, dir, body.Filename, body.Action, body.Services...)
 }
 
+// handleComposeDelete shuts a project down (optionally with its named volumes)
+// and deletes its folder. Streams output like other compose actions.
+func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dir     string `json:"dir"`
+		Project string `json:"project"`
+		Volumes bool   `json:"volumes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	dir := filepath.Clean(strings.TrimSpace(body.Dir))
+	if body.Project != "" && s.isSelfProject(r.Context(), body.Project) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home cannot delete itself"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher, _ := w.(http.Flusher)
+	fw := &flushWriter{w: w, flusher: flusher}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+
+	action := "down"
+	if body.Volumes {
+		action = "down-volumes"
+	}
+	_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
+	if err := s.compose.RunCompose(ctx, dir, "", action, nil, fw); err != nil {
+		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+		return
+	}
+	_, _ = fmt.Fprintf(fw, "$ rm -rf %s\n", dir)
+	if err := s.compose.RemoveProjectDir(dir); err != nil {
+		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+		return
+	}
+	_, _ = fmt.Fprintln(fw, "\n[done]")
+}
+
 // handleComposeHashes returns the current config hash of each service, so the
 // UI can tell which containers do not match the saved YAML yet.
 func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {

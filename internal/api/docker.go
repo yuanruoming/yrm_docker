@@ -83,11 +83,20 @@ func (s *Server) handleDockerContainerAction(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+var sinceRe = regexp.MustCompile(`^\d{1,12}(\.\d{1,9})?$`)
+
 func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
 	id := pathParam(r, "id")
 	tail := 200
 	if t, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil && t > 0 && t <= 2000 {
 		tail = t
+	}
+	// since: continue after cached lines ("seconds.nanoseconds").
+	since := r.URL.Query().Get("since")
+	if !sinceRe.MatchString(since) {
+		since = ""
+	} else {
+		tail = 2000
 	}
 
 	wsConn, err := wsUpgrader.Upgrade(w, r, nil)
@@ -109,7 +118,7 @@ func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	stream, tty, err := s.docker.OpenLogsStream(ctx, id, tail)
+	stream, tty, err := s.docker.OpenLogsStream(ctx, id, tail, since)
 	if err != nil {
 		_ = wsConn.WriteMessage(websocket.TextMessage, []byte("[error] "+err.Error()+"\n"))
 		return
@@ -462,8 +471,7 @@ func (s *Server) handleDockerRemoveNetwork(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// handleDockerStats samples CPU/memory of all running containers in parallel.
-// handleDockerStatsStream pushes live usage as Server-Sent Events while the Overview is open:
+// handleDockerStatsStream pushes live usage as Server-Sent Events while a Docker page needs it:
 //
 //	event "host"       every second: whole-host CPU % and memory
 //	event "containers" every 2 seconds: per running container CPU % and memory
@@ -545,8 +553,32 @@ func (s *Server) handleDockerStatsStream(w http.ResponseWriter, r *http.Request)
 		return true
 	}
 
+	sendContainers := func() bool {
+		mu.Lock()
+		out := make([]statEntry, 0, len(latest))
+		for _, e := range latest {
+			out = append(out, e)
+		}
+		mu.Unlock()
+		sort.Slice(out, func(i, j int) bool { return out[i].CPUPercent > out[j].CPUPercent })
+		return send("containers", out)
+	}
+
 	syncContainers()
 	prevBusy, prevTotal, _ := docker.HostCPUTimes()
+
+	// First numbers as soon as the streams answer, instead of after a full tick.
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(400 * time.Millisecond):
+	}
+	mu.Lock()
+	early := len(latest) > 0
+	mu.Unlock()
+	if early && !sendContainers() {
+		return
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for n := 1; ; n++ {
@@ -571,15 +603,8 @@ func (s *Server) handleDockerStatsStream(w http.ResponseWriter, r *http.Request)
 			return
 		}
 
-		if n%2 == 0 {
-			mu.Lock()
-			out := make([]statEntry, 0, len(latest))
-			for _, e := range latest {
-				out = append(out, e)
-			}
-			mu.Unlock()
-			sort.Slice(out, func(i, j int) bool { return out[i].CPUPercent > out[j].CPUPercent })
-			if !send("containers", out) {
+		if n == 1 || n%2 == 0 {
+			if !sendContainers() {
 				return
 			}
 		}

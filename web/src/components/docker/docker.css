@@ -391,7 +391,7 @@
   white-space: nowrap;
 }
 .dk .svc-name:hover { color: var(--c-accent-text); }
-.dk .svc-row .ports { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.dk .svc-row .ports { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; min-width: 0; max-width: none; }
 .dk .svc-acts { display: flex; justify-content: flex-end; gap: 2px; }
 .dk .info-panel { padding: 6px 0 10px; }
 .dk .ip-group {
@@ -405,7 +405,7 @@
 .dk .ip-row { display: flex; align-items: center; gap: 16px; padding: 7px 18px; font-size: var(--fs-sm); min-height: 34px; }
 .dk .ip-row > span { width: 90px; flex: none; color: var(--c-text-3); }
 .dk .ip-row > em { flex: 1; min-width: 0; font-style: normal; word-break: break-all; }
-.dk .ip-row > em.ports { display: flex; flex-wrap: wrap; gap: 4px; }
+.dk .ip-row > em.ports { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; max-width: none; }
 .dk .ip-row code { font-size: 12px; background: rgba(255, 255, 255, 0.06); padding: 1px 6px; border-radius: 5px; }
 .dk .ip-metric { max-width: 360px; }
 .dk .dt-yaml-edit { resize: none; outline: none; white-space: pre; tab-size: 2; }

@@ -18,8 +18,30 @@ export const defaultComposeRoot = ref('/docker')
 export const dockerHostInput = ref('unix:///var/run/docker.sock')
 export const stackRoots = ref([])
 
-export async function loadData() {
-  loading.value = true
+// silent: background refresh (Docker events), no loading state and no error toast.
+let loadRunning = null
+let loadAgain = false
+
+export async function loadData(silent = false) {
+  if (loadRunning) {
+    // One refresh at a time; a request during it queues exactly one more.
+    loadAgain = true
+    return loadRunning
+  }
+  loadRunning = doLoad(silent)
+  try {
+    await loadRunning
+  } finally {
+    loadRunning = null
+  }
+  if (loadAgain) {
+    loadAgain = false
+    await loadData(true)
+  }
+}
+
+async function doLoad(silent) {
+  if (!silent) loading.value = true
   try {
     const [ov, comp, cfg] = await Promise.all([
       apiFetch('/api/docker/overview'),
@@ -49,10 +71,24 @@ export async function loadData() {
       occupiedPorts.value = []
     }
   } catch (e) {
-    toast.error(e.message || 'Failed to load Docker state')
+    if (!silent) toast.error(e.message || 'Failed to load Docker state')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
+}
+
+// Docker events while the window is open: refresh quietly when something changes.
+let events = null
+
+export function startEvents() {
+  if (events) return
+  events = new EventSource('/api/docker/events')
+  events.addEventListener('change', () => loadData(true))
+}
+
+export function stopEvents() {
+  if (events) events.close()
+  events = null
 }
 
 // ---------------------------------------------------------------- formatting
@@ -245,6 +281,11 @@ const COMPOSE_TASKS = {
   'ext-start': { title: 'Start project', steps: [{ label: 'Starting containers' }], done: 'All containers started.' },
   'ext-stop': { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
   'ext-restart': { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  delete: {
+    title: 'Delete project',
+    steps: [{ label: 'Removing containers & networks' }, { label: 'Deleting project folder', match: /\$ rm -rf/ }],
+    done: 'Project deleted.',
+  },
   down: {
     title: 'Shut down project',
     steps: [{ label: 'Stopping containers', match: /Stop/i }, { label: 'Removing containers & networks', match: /Remov/i }],
@@ -403,12 +444,27 @@ export async function runComposeAction(p, action) {
   }
   if (action === 'down' && !(await confirmDialog({
     title: 'Shut down project?',
-    message: `"${p.name}" will be stopped and its containers and networks removed (docker compose down).`,
+    message: `"${p.name}" will be stopped and its containers and networks removed. The compose file and data in the project folder are kept, so Start brings it back.`,
     confirmText: 'Down',
     danger: true,
   }))) return
   await streamTask(action, p.name, '/api/docker/compose/action', { dir: p.dir, filename: p.file, action, project: p.name }, QUIET.has(action))
   if (action === 'build' || action === 'up' || action === 'update') checkPending(p)
+}
+
+// Delete: down (+ named volumes if chosen) and remove the project folder.
+export const deleteDialog = reactive({ open: false, project: null, volumes: false })
+
+export function openDeleteProject(p) {
+  Object.assign(deleteDialog, { open: true, project: p, volumes: false })
+}
+
+export async function deleteProject() {
+  const p = deleteDialog.project
+  if (!p) return
+  deleteDialog.open = false
+  if (view.value?.kind === 'project' && view.value.key === projectKey(p)) view.value = null
+  await streamTask('delete', p.name, '/api/docker/compose/delete', { dir: p.dir, project: p.name, volumes: deleteDialog.volumes })
 }
 
 // One service of a project. Uses compose (so a container stuck in "Created" is recreated);
@@ -527,7 +583,8 @@ export function composeMenu(p, inDetail = false) {
       { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
     ]),
     { sep: true },
-    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', action: () => runComposeAction(p, 'down') },
+    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', note: 'Remove containers and networks. Files and data stay.', action: () => runComposeAction(p, 'down') },
+    { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, hint: ext ? extHint : SELF_HINT, action: () => openDeleteProject(p) },
   ]
 }
 

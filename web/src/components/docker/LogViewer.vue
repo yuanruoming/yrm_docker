@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { appendCache, cachedLines, lastKey, parseLogLine, sinceParam } from './logCache'
 
 // Live logs of one or more containers, merged by timestamp like `docker compose logs`:
 //   nginx   | GET / 200
@@ -16,15 +17,19 @@ const MAX_LINES = 3000
 const TAIL = 300
 const COLORS = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#f87171', '#22d3ee', '#fb923c']
 
-const lines = ref([]) // { t, seq, src, text }
+const lines = shallowRef([]) // { t, seq, src, text }, ordered by time
 const filter = ref(props.initialFilter) // '' = all sources
 const search = ref('')
 const follow = ref(true)
 const boxRef = ref(null)
 const states = ref({}) // id -> 'connecting' | 'live' | 'closed'
+const ready = ref(false) // first batch shown (no line-by-line filling while history arrives)
 
 let sockets = []
 let seq = 0
+let pending = [] // entries received but not rendered yet
+let flushTimer = 0
+let firstTimer = 0
 
 const multi = computed(() => props.sources.length > 1)
 const labelWidth = computed(() => Math.max(...props.sources.map((s) => s.label.length), 4))
@@ -40,6 +45,7 @@ function labelOf(id) {
 
 const visible = computed(() => {
   const q = search.value.trim().toLowerCase()
+  if (!filter.value && !q) return lines.value
   return lines.value.filter((l) =>
     (!filter.value || l.src === filter.value) && (!q || l.text.toLowerCase().includes(q))
   )
@@ -53,30 +59,7 @@ const status = computed(() => {
   return 'closed'
 })
 
-// "2026-12-10T08:00:00.123456789Z message" → { t, text }
-function parseLine(raw) {
-  const m = /^(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))\s?(.*)$/.exec(raw)
-  if (!m) return { t: Date.now(), text: raw }
-  const t = Date.parse(m[1])
-  return { t: Number.isNaN(t) ? Date.now() : t, text: m[2] }
-}
-
-// Insert keeping time order (history from several containers arrives in bursts).
-function insert(entry) {
-  const arr = lines.value
-  let lo = 0
-  let hi = arr.length
-  if (!arr.length || arr[arr.length - 1].t <= entry.t) {
-    arr.push(entry)
-  } else {
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (arr[mid].t <= entry.t) lo = mid + 1
-      else hi = mid
-    }
-    arr.splice(lo, 0, entry)
-  }
-}
+const byTime = (a, b) => a.t - b.t || a.seq - b.seq
 
 async function scrollToEnd() {
   if (!follow.value) return
@@ -84,36 +67,101 @@ async function scrollToEnd() {
   if (boxRef.value) boxRef.value.scrollTop = boxRef.value.scrollHeight
 }
 
+// Render everything received since the last flush in one go.
+function flush() {
+  flushTimer = 0
+  if (!pending.length) return
+  const batch = pending
+  pending = []
+  let next
+  const last = lines.value[lines.value.length - 1]
+  batch.sort(byTime)
+  if (!last || batch[0].t >= last.t) next = lines.value.concat(batch)
+  else next = lines.value.concat(batch).sort(byTime) // history of several containers interleaves
+  if (next.length > MAX_LINES) next = next.slice(next.length - MAX_LINES)
+  lines.value = next
+  scrollToEnd()
+}
+
+function scheduleFlush() {
+  if (!ready.value || flushTimer) return
+  flushTimer = setTimeout(flush, 80)
+}
+
+// The first batch waits until the history burst has arrived (short quiet gap or a cap),
+// then appears at once, already scrolled to the bottom.
+function settleFirst() {
+  clearTimeout(firstTimer)
+  firstTimer = setTimeout(markReady, 150)
+}
+
+function markReady() {
+  clearTimeout(firstTimer)
+  if (ready.value) return
+  ready.value = true
+  flush()
+}
+
 function connectOne(src) {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const ws = new WebSocket(`${proto}//${window.location.host}/api/docker/containers/${encodeURIComponent(src.id)}/logs?tail=${TAIL}`)
+  const since = lastKey(src.id)
+  const query = since ? `since=${sinceParam(since)}` : `tail=${TAIL}`
+  const ws = new WebSocket(`${proto}//${window.location.host}/api/docker/containers/${encodeURIComponent(src.id)}/logs?${query}`)
   let rest = ''
+  let after = since // skip lines we already have (since is inclusive)
   states.value = { ...states.value, [src.id]: 'connecting' }
   ws.onopen = () => { states.value = { ...states.value, [src.id]: 'live' } }
-  ws.onclose = () => { states.value = { ...states.value, [src.id]: 'closed' } }
+  ws.onclose = () => {
+    states.value = { ...states.value, [src.id]: 'closed' }
+    if (!ready.value && !sockets.some((s) => s.readyState === WebSocket.OPEN)) markReady()
+  }
   ws.onmessage = async (ev) => {
     const text = typeof ev.data === 'string' ? ev.data : await ev.data.text()
     const parts = (rest + text.replace(/\r\n/g, '\n')).split('\n')
     rest = parts.pop() // incomplete last line waits for the next chunk
+    const fresh = []
     for (const raw of parts) {
-      const { t, text: body } = parseLine(raw)
-      insert({ t, seq: seq++, src: src.id, text: body })
+      const e = parseLogLine(raw)
+      if (after && e.key && e.key <= after) continue
+      fresh.push(e)
     }
-    if (lines.value.length > MAX_LINES) lines.value.splice(0, lines.value.length - MAX_LINES)
-    scrollToEnd()
+    if (!fresh.length) return
+    after = ''
+    appendCache(src.id, fresh)
+    for (const e of fresh) pending.push({ t: e.t, seq: seq++, src: src.id, text: e.text })
+    if (ready.value) scheduleFlush()
+    else settleFirst()
   }
   return ws
 }
 
 function connect() {
   disconnect()
-  lines.value = []
   states.value = {}
+  pending = []
+  // Cached lines first: they show immediately.
+  const merged = []
+  for (const src of props.sources) {
+    for (const l of cachedLines(src.id)) merged.push({ t: l.t, seq: seq++, src: src.id, text: l.text })
+  }
+  merged.sort(byTime)
+  lines.value = merged.length > MAX_LINES ? merged.slice(merged.length - MAX_LINES) : merged
+  const allCached = props.sources.every((s) => lastKey(s.id))
+  ready.value = allCached
+  if (!allCached) firstTimer = setTimeout(markReady, 1200) // cap the wait
+  follow.value = true
+  scrollToEnd()
   sockets = props.sources.map(connectOne)
 }
 
 function disconnect() {
-  for (const ws of sockets) ws.close()
+  clearTimeout(flushTimer)
+  clearTimeout(firstTimer)
+  flushTimer = 0
+  for (const ws of sockets) {
+    ws.onclose = null
+    ws.close()
+  }
   sockets = []
 }
 
@@ -185,7 +233,7 @@ onUnmounted(disconnect)
         <span v-if="multi" class="lv-pipe">|</span>
         <span class="lv-text">{{ l.text }}</span>
       </div>
-      <div v-if="!visible.length" class="lv-empty">{{ status === 'connecting' ? 'Connecting…' : 'No log lines.' }}</div>
+      <div v-if="ready && !visible.length" class="lv-empty">No log lines.</div>
     </div>
   </div>
 </template>

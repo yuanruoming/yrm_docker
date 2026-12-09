@@ -1,5 +1,5 @@
 <script setup>
-import { toastState, dismiss } from '../lib/toast'
+import { toastState, dismiss, pauseToast, resumeToast } from '../lib/toast'
 import Icon from './Icon.vue'
 
 function clickBody(t) {
@@ -22,6 +22,8 @@ function runAction(t) {
         :class="[t.kind, { clickable: !!t.onClick }]"
         role="status"
         @click="clickBody(t)"
+        @mouseenter="pauseToast(t.id)"
+        @mouseleave="resumeToast(t.id)"
       >
         <span class="tst-ic">
           <span v-if="t.kind === 'progress'" class="tst-spin"></span>

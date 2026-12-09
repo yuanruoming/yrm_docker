@@ -1,27 +1,69 @@
 import { onUnmounted, ref, watch } from 'vue'
 
-// Live per-container CPU / memory from the stats stream, connected only while
-// active() is true. Returns a ref: { [containerId]: { cpuPercent, memUsage, memLimit } }.
+// One shared live-usage stream (/api/docker/stats/stream) for every Docker page.
+// Pages subscribe while visible; the connection closes a few seconds after the
+// last one leaves. The latest numbers stay cached, so a page shows them at once
+// when it is opened again and simply keeps updating.
+
+export const HOST_WINDOW = 120 // host chart: one sample per second, last 2 minutes
+
+export const statsById = ref({}) // { [containerId]: { id, name, project, cpuPercent, memUsage, memLimit } }
+export const statsList = ref([])
+export const statsLoaded = ref(false)
+export const hostNow = ref({ cpu: 0, memUsed: 0, memTotal: 0 })
+export const hostCpu = ref([])
+export const hostMem = ref([])
+
+let source = null
+let users = 0
+let closeTimer = 0
+
+function pushSample(listRef, v) {
+  const next = listRef.value.length >= HOST_WINDOW ? listRef.value.slice(1) : listRef.value.slice()
+  next.push(v)
+  listRef.value = next
+}
+
+function open() {
+  clearTimeout(closeTimer)
+  if (source) return
+  source = new EventSource('/api/docker/stats/stream')
+  source.addEventListener('host', (ev) => {
+    const d = JSON.parse(ev.data)
+    hostNow.value = { cpu: d.cpu ?? hostNow.value.cpu, memUsed: d.memUsed || 0, memTotal: d.memTotal || 0 }
+    if (d.cpu !== undefined) pushSample(hostCpu, d.cpu)
+    if (d.memTotal) pushSample(hostMem, (d.memUsed / d.memTotal) * 100)
+  })
+  source.addEventListener('containers', (ev) => {
+    const list = JSON.parse(ev.data) || []
+    const map = {}
+    for (const st of list) map[st.id] = st
+    statsList.value = list
+    statsById.value = map
+    statsLoaded.value = true
+  })
+}
+
+function release() {
+  users = Math.max(0, users - 1)
+  if (users > 0) return
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(() => {
+    if (users === 0 && source) {
+      source.close()
+      source = null
+    }
+  }, 4000)
+}
+
+// Subscribe while active() is true. Returns the shared per-container map.
 export function useLiveStats(active) {
-  const byId = ref({})
-  let source = null
-
-  function stop() {
-    if (source) source.close()
-    source = null
+  let subscribed = false
+  const set = (on) => {
+    if (on && !subscribed) { subscribed = true; users++; open() }
+    else if (!on && subscribed) { subscribed = false; release() }
   }
-
-  function start() {
-    stop()
-    source = new EventSource('/api/docker/stats/stream')
-    source.addEventListener('containers', (ev) => {
-      const map = {}
-      for (const st of JSON.parse(ev.data) || []) map[st.id] = st
-      byId.value = map
-    })
-  }
-
-  watch(active, (on) => (on ? start() : stop()), { immediate: true })
-  onUnmounted(stop)
-  return byId
+  watch(active, (on) => set(!!on), { immediate: true })
+  onUnmounted(() => set(false))
+  return statsById
 }

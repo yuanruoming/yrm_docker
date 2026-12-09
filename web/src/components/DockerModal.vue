@@ -16,7 +16,7 @@ import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
 import {
-  loading, loadData, composeProjects, containers, projectKey,
+  loading, loadData, composeProjects, containers, projectKey, startEvents, stopEvents,
   view, closeDetail, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup,
 } from './docker/useDocker'
 
@@ -78,8 +78,23 @@ function openPull() {
 
 // The window is only hidden when closed, so tab / search / detail survive.
 watch(() => props.open, (val) => {
-  if (val) loadData()
-})
+  if (val) {
+    loadData()
+    startEvents()
+  } else {
+    stopEvents()
+  }
+}, { immediate: true })
+
+// Refresh: icon spins at least one turn, the button keeps its size.
+const spinning = ref(false)
+async function refresh() {
+  if (spinning.value) return
+  spinning.value = true
+  const minTurn = new Promise((r) => setTimeout(r, 700))
+  await Promise.all([loadData(), minTurn])
+  spinning.value = false
+}
 </script>
 
 <template>
@@ -106,8 +121,8 @@ watch(() => props.open, (val) => {
 
     <template #actions>
       <input v-if="searchable && !inDetail" v-model="query" class="text-in head-search" placeholder="Search..." />
-      <button v-if="tab !== 'settings'" class="btn small" :disabled="loading" @click="loadData">
-        {{ loading ? 'Loading...' : 'Refresh' }}
+      <button v-if="tab !== 'settings'" class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" title="Refresh" @click="refresh">
+        <Icon name="restart" :size="15" />
       </button>
       <template v-if="!inDetail">
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
@@ -145,6 +160,10 @@ watch(() => props.open, (val) => {
 
 <style scoped>
 .dk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.refresh-btn { width: 30px; height: 30px; }
+.refresh-btn:disabled { opacity: 0.55; cursor: default; }
+.refresh-btn.spinning :deep(svg) { animation: refresh-spin 0.7s linear; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
 .head-search { width: 210px; padding: 6px 10px; font-size: 12px; }
 .crumb {
   border: none;
