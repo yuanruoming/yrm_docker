@@ -119,21 +119,6 @@ async function saveAccount(kind) {
   }
 }
 
-async function logout(all) {
-  if (all && !(await confirmDialog({
-    title: 'Log out all devices?',
-    message: 'Every session, including this one, will be signed out.',
-    confirmText: 'Log Out All',
-    danger: true,
-  }))) return
-  try {
-    await apiFetch(all ? '/api/auth/logout-all' : '/api/auth/logout', { method: 'POST' })
-  } catch {
-    // Ignore: the session may already be gone.
-  }
-  emit('logged-out')
-}
-
 watch(() => props.open, (val) => {
   if (val) {
     Object.assign(localSettings, {
@@ -431,10 +416,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
               <div class="acc-who">
                 <div class="acc-label">Signed in as</div>
                 <div class="acc-name">{{ accountUser || '…' }}</div>
-              </div>
-              <div class="acc-actions">
-                <button type="button" class="btn small" @click="logout(false)">Log Out</button>
-                <button type="button" class="btn small danger" @click="logout(true)">Log Out All Devices</button>
               </div>
             </section>
 
@@ -920,8 +901,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .acc-who { max-width: 100%; }
 .acc-label { font-size: 11.5px; color: rgba(255, 255, 255, 0.55); }
 .acc-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acc-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
-.acc-actions .btn { width: 100%; padding: 8px 10px; }
 .acc-title { font-size: 14px; font-weight: 600; }
 .acc-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.75); }
 .acc-field em { font-style: normal; color: rgba(255, 255, 255, 0.45); }

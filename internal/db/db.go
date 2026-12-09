@@ -82,11 +82,19 @@ CREATE TABLE IF NOT EXISTS sessions (
 	csrf_token TEXT NOT NULL,
 	expires_at INTEGER NOT NULL,
 	created_at INTEGER NOT NULL,
-	last_seen_at INTEGER NOT NULL
+	last_seen_at INTEGER NOT NULL,
+	remember INTEGER NOT NULL DEFAULT 1
 );
 `
 	if _, err := s.DB.Exec(schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+
+	// v3: sessions remember whether "Remember me" was ticked (existing ones count as remembered).
+	if !s.hasColumn("sessions", "remember") {
+		if _, err := s.DB.Exec(`ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 1`); err != nil {
+			return fmt.Errorf("migrate sessions.remember: %w", err)
+		}
 	}
 
 	// v2: session tokens are stored as SHA-256 hashes. Drop sessions created by older
@@ -104,9 +112,24 @@ CREATE TABLE IF NOT EXISTS sessions (
 	return nil
 }
 
+func (s *Store) hasColumn(table, column string) bool {
+	rows, err := s.DB.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil && name == column {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) seedDefaults() error {
 	defaults := map[string]string{
-		"site_title":           "yrm_home",
+		"site_title":           "YRM Home",
 		"wallpaper_url":        "",
 		"wallpaper_pos_x":      "50",
 		"wallpaper_pos_y":      "50",
@@ -128,8 +151,8 @@ func (s *Store) seedDefaults() error {
 			return fmt.Errorf("seed setting %s: %w", k, err)
 		}
 	}
-	// Rename the old untouched default title; custom titles are left alone.
-	if _, err := s.DB.Exec(`UPDATE settings SET value = 'yrm_home' WHERE key = 'site_title' AND value = 'YRM Home'`); err != nil {
+	// Display name is "YRM Home" (identifiers stay yrm_home); fix the interim default.
+	if _, err := s.DB.Exec(`UPDATE settings SET value = 'YRM Home' WHERE key = 'site_title' AND value = 'yrm_home'`); err != nil {
 		return fmt.Errorf("migrate site_title: %w", err)
 	}
 

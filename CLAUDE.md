@@ -7,6 +7,7 @@
 - 项目处于 **Beta** 阶段。每次只做一小批（一到两个页面或功能），做完交给用户测试，拿到反馈再继续下一批。
 - 用户把每次更新 commit 到虚拟机上直接实测，然后回来反馈。
 - **语言**：给用户的回复（改动摘要、测试清单、说明）用中文；**产品界面文字、代码、commit message 一律英文**（项目长期保持英文界面）。
+- **定位**：只给用户自己一个人用（单管理员、局域网，以后用 NPM 加域名访问）。只为他本人优化，不为「开源给所有人用」做通用化或额外防护。
 - **节奏**：一批做完后先说明下一步计划，等用户说「开始」再动手。测试清单要精简，按页面分组。
 
 ### 每次更新结束时，Claude 必须给出以下四项
@@ -78,7 +79,7 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
 | `REQUIRE_SETUP_TOKEN` | 关 | 设为 `true` 时，初始化需要输入日志中打印的一次性令牌 |
 | `SETUP_TOKEN` | 空 | 直接指定初始化令牌 |
-| `TRUSTED_PROXIES` | 空 | 反代的 IP/CIDR；只信任来自这些地址的 `X-Forwarded-*` |
+| `TRUSTED_PROXIES` | 内网/本机网段 | 反代的 IP/CIDR；只信任来自这些地址的 `X-Forwarded-*`。`none` = 都不信任 |
 | `ALLOWED_ORIGINS` | 空 | 额外允许的 WebSocket 来源 |
 
 ---
@@ -164,6 +165,21 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - Overview：Health 卡（绿 / 橙：有正常停止的容器 / 红：退出码非 0、dead、restarting、unhealthy；列出问题容器，附 Logs、Start 按钮）+ Engine 卡 + Resource Usage（只在 Overview 页打开时每 5s 刷新，可按 CPU / Memory 排序）。
 - Network：`Networks | Ports` 分段切换；网络卡片可展开查看容器和 IP，••• 和右键里有 Delete；顶栏 `+ New Network`；Ports 按主机端口排序，端口可点击打开。
 
+3C 实测：全部通过。反馈：Overview 的 Health 卡被拉伸到和 Engine 一样高，下方留白；Resource Usage 卡片很矮，页面下半部分空着，整体显得空。
+
+### 后续路线（已和用户确定）
+- **第 4 批：安全与登录精简**（🧪 代码已完成，等待实测）
+  - 删除 Account 页的 Log Out / Log Out All Devices，以及 `/api/auth/logout`、`/api/auth/logout-all` 接口（自用，不需要）。改密码后仍然注销其他会话。
+  - 登录框加 Remember me（默认勾选）：勾选 = 持久 Cookie，90 天滑动续期；不勾 = 浏览器会话 Cookie，服务端 12 小时。`sessions.remember` 列由迁移添加。
+  - `TRUSTED_PROXIES` 不填时默认信任内网网段；填 `none` 表示都不信任。
+  - `IsAllowedPath` 会解析符号链接（用 resolveExisting 处理还不存在的路径）。
+  - 显示名称为 **YRM Home**（标签页标题、site_title 默认值）。代码和容器的标识仍是 `yrm_home`。
+  - 不做：初始化时间窗口、Compose 根目录设置向导、私有首页、HTTP 警告。
+- **第 5 批：UI 统一（一）**：tokens.css + base.css + BaseModal；Settings、Account、登录框、各种小弹窗换装。
+- **第 6 批：UI 统一（二）**：Docker 窗口换装，同时做 Overview 改版（状态横幅、四个数字块、Usage 占满高度并带汇总、Storage 卡用 `/system/df`，附一键清理）。
+- 以后再考虑：Dock 图标显示对应容器的运行状态（`docker_container` 字段）、镜像更新检查、Volumes 页、容器详情。
+- Logo / favicon：YRM 是用户的个人标志（yuanruoming，虚构人名，有对应的 .com）。设计要围绕 YRM，不急。
+
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
 
 **3. External Compose 可控**
@@ -198,7 +214,7 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 
 ## 已知注意事项
 
-- **TRUSTED_PROXIES**：通过 Nginx、Caddy 等反代访问时必须配置。否则所有请求都被当作来自代理 IP，登录限速可能误锁所有人，Cookie 也不会带 Secure。反代如果改写了 Host，WebSocket 同源校验依赖 `X-Forwarded-Host`（同样需要代理在可信列表中）或 `ALLOWED_ORIGINS`。
+- **TRUSTED_PROXIES**：默认信任内网/本机网段（第 4 批起），NPM 无需配置。反代如果改写了 Host，WebSocket 同源校验依赖 `X-Forwarded-Host` 或 `ALLOWED_ORIGINS`。
 - **Ubuntu 宿主机**：需要安装 `docker-compose-v2`（`docker compose` 插件），旧的 `docker-compose` v1 不兼容。
 - **Docker 相关页面未经实机测试**：第 1 批的开发环境没有 Docker 引擎，Docker 中心的所有行为都以用户虚拟机上的实测为准。
 - **安全边界**：挂载 `docker.sock` 等于 root。面板不要直接暴露到公网，应放在 VPN 或带认证的反代后面。

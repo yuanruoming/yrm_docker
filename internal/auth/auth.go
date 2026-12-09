@@ -20,7 +20,10 @@ import (
 
 const (
 	SessionCookieName = "yrm_session"
-	SessionTTL        = 30 * 24 * time.Hour
+	// SessionTTL is the sliding lifetime of a "Remember me" session.
+	SessionTTL = 90 * 24 * time.Hour
+	// ShortSessionTTL applies when "Remember me" is off; the cookie also ends with the browser.
+	ShortSessionTTL   = 12 * time.Hour
 	MaxLoginFailures  = 5
 	LockoutDuration   = 60 * time.Second
 	MinPasswordLength = 8
@@ -270,8 +273,16 @@ func (m *Manager) UpdateCredentials(newUsername, newPassword string) error {
 	return nil
 }
 
-// CreateSession creates a 30-day session in SQLite and sets the session cookie.
-func (m *Manager) CreateSession(w http.ResponseWriter, r *http.Request) (*Session, error) {
+func sessionTTL(remember bool) time.Duration {
+	if remember {
+		return SessionTTL
+	}
+	return ShortSessionTTL
+}
+
+// CreateSession creates a session in SQLite and sets the session cookie.
+// remember=true: persistent 90-day sliding session; false: browser-session cookie, 12h on the server.
+func (m *Manager) CreateSession(w http.ResponseWriter, r *http.Request, remember bool) (*Session, error) {
 	token, err := randomHex(32)
 	if err != nil {
 		return nil, err
@@ -282,22 +293,29 @@ func (m *Manager) CreateSession(w http.ResponseWriter, r *http.Request) (*Sessio
 	}
 
 	now := time.Now()
-	expires := now.Add(SessionTTL)
+	expires := now.Add(sessionTTL(remember))
 	_, _ = m.store.DB.Exec(`DELETE FROM sessions WHERE expires_at < ?`, now.Unix())
 	_, err = m.store.DB.Exec(
-		`INSERT INTO sessions(token, csrf_token, expires_at, created_at, last_seen_at) VALUES(?, ?, ?, ?, ?)`,
-		HashToken(token), csrf, expires.Unix(), now.Unix(), now.Unix(),
+		`INSERT INTO sessions(token, csrf_token, expires_at, created_at, last_seen_at, remember) VALUES(?, ?, ?, ?, ?, ?)`,
+		HashToken(token), csrf, expires.Unix(), now.Unix(), now.Unix(), boolInt(remember),
 	)
 	if err != nil {
 		return nil, err
 	}
 
 	sess := &Session{Token: token, CSRFToken: csrf, ExpiresAt: expires}
-	setSessionCookie(w, r, token, expires)
+	setSessionCookie(w, r, token, expires, remember)
 	return sess, nil
 }
 
-// CheckAndRenew validates the cookie, deletes expired sessions, and extends valid sessions by 30 days.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// CheckAndRenew validates the cookie, deletes expired sessions, and slides the expiry forward.
 func (m *Manager) CheckAndRenew(w http.ResponseWriter, r *http.Request) (*Session, bool) {
 	c, err := r.Cookie(SessionCookieName)
 	if err != nil || c.Value == "" {
@@ -307,10 +325,11 @@ func (m *Manager) CheckAndRenew(w http.ResponseWriter, r *http.Request) (*Sessio
 	key := HashToken(c.Value)
 	var csrf string
 	var expiresUnix int64
+	var remember int
 	err = m.store.DB.QueryRow(
-		`SELECT csrf_token, expires_at FROM sessions WHERE token = ?`,
+		`SELECT csrf_token, expires_at, remember FROM sessions WHERE token = ?`,
 		key,
-	).Scan(&csrf, &expiresUnix)
+	).Scan(&csrf, &expiresUnix, &remember)
 	if err == sql.ErrNoRows || err != nil {
 		return nil, false
 	}
@@ -322,22 +341,14 @@ func (m *Manager) CheckAndRenew(w http.ResponseWriter, r *http.Request) (*Sessio
 		return nil, false
 	}
 
-	newExpiry := now.Add(SessionTTL)
+	newExpiry := now.Add(sessionTTL(remember == 1))
 	_, _ = m.store.DB.Exec(
 		`UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE token = ?`,
 		newExpiry.Unix(), now.Unix(), key,
 	)
-	setSessionCookie(w, r, c.Value, newExpiry)
+	setSessionCookie(w, r, c.Value, newExpiry, remember == 1)
 
 	return &Session{Token: c.Value, CSRFToken: csrf, ExpiresAt: newExpiry}, true
-}
-
-// DestroySession removes the current session from SQLite and clears the cookie.
-func (m *Manager) DestroySession(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
-		_, _ = m.store.DB.Exec(`DELETE FROM sessions WHERE token = ?`, HashToken(c.Value))
-	}
-	clearSessionCookie(w, r)
 }
 
 // DestroyOtherSessions removes every session except the one making this request.
@@ -349,15 +360,6 @@ func (m *Manager) DestroyOtherSessions(r *http.Request) error {
 	}
 	_, err = m.store.DB.Exec(`DELETE FROM sessions WHERE token != ?`, HashToken(c.Value))
 	return err
-}
-
-// DestroyAllSessions removes all active sessions from SQLite and clears the current cookie.
-func (m *Manager) DestroyAllSessions(w http.ResponseWriter, r *http.Request) error {
-	if _, err := m.store.DB.Exec(`DELETE FROM sessions`); err != nil {
-		return err
-	}
-	clearSessionCookie(w, r)
-	return nil
 }
 
 // RequireAdmin enforces a valid session and CSRF token on state-changing HTTP methods.
@@ -390,17 +392,20 @@ func isHTTPS(r *http.Request) bool {
 	return TrustProxyHeaders(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time, persistent bool) {
+	c := &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
-		Expires:  expires,
-		MaxAge:   int(SessionTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+	if persistent {
+		c.Expires = expires
+		c.MaxAge = int(time.Until(expires).Seconds())
+	}
+	http.SetCookie(w, c)
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {

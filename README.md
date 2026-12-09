@@ -24,14 +24,15 @@ docker compose up -d
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
 | `REQUIRE_SETUP_TOKEN` | 关 | `true` 时初始化需要日志中打印的一次性令牌 |
 | `SETUP_TOKEN` | 空 | 直接指定初始化令牌（优先于上一项） |
-| `TRUSTED_PROXIES` | 空 | 反向代理的 IP/CIDR。只有来自这些地址的请求才信任 `X-Forwarded-For/Host/Proto` |
+| `TRUSTED_PROXIES` | 内网/本机网段 | 反向代理的 IP/CIDR，只有来自这些地址的请求才信任 `X-Forwarded-For/Host/Proto`。默认信任 10/8、172.16/12、192.168/16、127/8，NPM 等内网反代无需配置；填 `none` 表示都不信任 |
 | `ALLOWED_ORIGINS` | 空 | 额外允许打开日志/终端 WebSocket 的来源，如 `https://home.example.com` |
 
 ## 安全说明
 
 - 面板挂载了 `docker.sock`，**拿到面板管理员 = 拿到宿主机 root**（编辑 Compose、打开容器终端都可以控制整台机器）。这是所有 Docker 面板的固有性质。
 - **不要直接暴露到公网**。请放在 VPN（如 Tailscale/WireGuard）或带认证的反向代理后面。
-- 放在反向代理后时请设置 `TRUSTED_PROXIES`，否则登录限速会把所有人当成代理同一个 IP。
+- 反向代理在内网时无需额外配置；如果代理在公网地址上，请把它写进 `TRUSTED_PROXIES`。
+- 登录时勾选 Remember me 保持登录 90 天（使用即续期）；不勾选则关闭浏览器后失效。
 - 已内置：登录失败 5 次锁定 60 秒（按真实 IP）、写操作 CSRF 校验、WebSocket 同源校验、会话令牌哈希存储、修改密码后注销其他设备、CSP / X-Frame-Options 等安全响应头、上传/抓取的 SVG 在沙箱中提供。
 
 ## 本地开发

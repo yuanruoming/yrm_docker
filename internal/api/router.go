@@ -49,7 +49,6 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 		api.Post("/auth/setup", s.handleSetup)
 		api.Post("/auth/login", s.handleLogin)
-		api.Post("/auth/logout", s.handleLogout)
 		api.Get("/auth/me", s.handleMe)
 
 		api.Group(func(protected chi.Router) {
@@ -57,7 +56,6 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 			protected.Post("/auth/password", s.handleChangePassword)
 			protected.Get("/auth/account", s.handleAccount)
-			protected.Post("/auth/logout-all", s.handleLogoutAll)
 
 			protected.Post("/categories", s.handleCreateCategory)
 			protected.Put("/categories/{id}", s.handleUpdateCategory)
@@ -204,7 +202,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.ClearLoginFailures(clientKey)
-	sess, err := s.auth.CreateSession(w, r)
+	sess, err := s.auth.CreateSession(w, r, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create session"})
 		return
@@ -233,6 +231,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Remember *bool  `json:"remember"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -245,7 +244,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.auth.ClearLoginFailures(clientKey)
-	sess, err := s.auth.CreateSession(w, r)
+	remember := body.Remember == nil || *body.Remember
+	sess, err := s.auth.CreateSession(w, r, remember)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create session"})
 		return
@@ -256,19 +256,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"csrfToken":     sess.CSRFToken,
 		"expiresAt":     sess.ExpiresAt,
 	})
-}
-
-func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	s.auth.DestroySession(w, r)
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-}
-
-func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
-	if err := s.auth.DestroyAllSessions(w, r); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to clear sessions"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

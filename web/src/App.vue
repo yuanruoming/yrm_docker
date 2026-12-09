@@ -36,6 +36,7 @@ const setupBusy = ref(false)
 
 const username = ref('')
 const password = ref('')
+const rememberMe = ref(true)
 const loginError = ref('')
 const loginBusy = ref(false)
 
@@ -173,7 +174,7 @@ async function handleLogin() {
   try {
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username: username.value.trim(), password: password.value }),
+      body: JSON.stringify({ username: username.value.trim(), password: password.value, remember: rememberMe.value }),
     })
     password.value = ''
     showLogin.value = false
@@ -451,6 +452,10 @@ onUnmounted(() => {
         <h2>Unlock</h2>
         <input v-model="username" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" autofocus required />
         <input v-model="password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <label class="remember">
+          <input v-model="rememberMe" type="checkbox" />
+          <span>Remember me</span>
+        </label>
         <p v-if="loginError" class="error">{{ loginError }}</p>
         <div class="modal-actions">
           <button type="button" class="pill-btn secondary" @click="showLogin = false">Cancel</button>
@@ -639,5 +644,7 @@ input, textarea, select, [contenteditable="true"], pre, code {
 .error { color: #fca5a5; font-size: 13px; }
 .hint { color: rgba(255, 255, 255, 0.62); font-size: 12.5px; line-height: 1.5; }
 .setup-card { width: 360px; }
+.remember { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, 0.8); cursor: pointer; align-self: flex-start; }
+.modal-card .remember input { width: auto; padding: 0; border: none; background: none; accent-color: #3b82f6; }
 .pill-btn:disabled { opacity: 0.6; cursor: default; }
 </style>

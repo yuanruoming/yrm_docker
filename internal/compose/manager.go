@@ -60,24 +60,54 @@ func NewManager() *Manager {
 	return &Manager{Roots: roots}
 }
 
-// IsAllowedPath checks whether target is inside one of the configured Roots.
+// IsAllowedPath checks whether target is inside one of the configured Roots, both
+// lexically and after resolving symlinks (so a link inside a root cannot point outside).
 func (m *Manager) IsAllowedPath(target string) bool {
 	cleaned := filepath.Clean(target)
+	resolved := resolveExisting(cleaned)
 	for _, root := range m.Roots {
 		r := filepath.Clean(root)
-		if cleaned == r {
-			return true
-		}
-		sep := string(filepath.Separator)
-		prefix := r
-		if !strings.HasSuffix(prefix, sep) {
-			prefix += sep
-		}
-		if strings.HasPrefix(cleaned, prefix) {
+		if within(cleaned, r) && within(resolved, resolveExisting(r)) {
 			return true
 		}
 	}
 	return false
+}
+
+func within(path, root string) bool {
+	if path == root {
+		return true
+	}
+	prefix := root
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	return strings.HasPrefix(path, prefix)
+}
+
+// resolveExisting resolves symlinks in the longest existing prefix of path and
+// re-appends the parts that do not exist yet (e.g. a folder about to be created).
+func resolveExisting(path string) string {
+	rest := ""
+	cur := path
+	for {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			if rest == "" {
+				return real
+			}
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return path
+		}
+		if rest == "" {
+			rest = filepath.Base(cur)
+		} else {
+			rest = filepath.Join(filepath.Base(cur), rest)
+		}
+		cur = parent
+	}
 }
 
 // Browse lists subdirectories under dir (must be inside Roots).
