@@ -3,6 +3,7 @@ import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { useEscape } from '../lib/escape'
 
 const props = defineProps({
   open: Boolean,
@@ -10,6 +11,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close'])
+useEscape(() => props.open, () => emit('close'))
 
 const shell = ref('/bin/sh')
 const termHostRef = ref(null)

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useEscape } from '../lib/escape'
 
 const props = defineProps({
   open: Boolean,
@@ -10,6 +11,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'save'])
+useEscape(() => props.open, () => emit('close'))
 
 const state = reactive({
   x: 50,

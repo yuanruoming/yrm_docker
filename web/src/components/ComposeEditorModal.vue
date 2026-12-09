@@ -1,6 +1,8 @@
 <script setup>
 import { reactive, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
+import { confirmDialog } from '../lib/confirm'
+import { useEscape } from '../lib/escape'
 import FolderPickerModal from './FolderPickerModal.vue'
 
 const props = defineProps({
@@ -21,6 +23,8 @@ const form = reactive({
 })
 
 const loading = ref(false)
+// YAML as last loaded / created, to detect unsaved edits.
+const original = ref('')
 const errorMsg = ref('')
 const showFolderPicker = ref(false)
 const dirManuallyEdited = ref(false)
@@ -77,6 +81,7 @@ async function loadExisting() {
     form.dir = data.dir
     form.filename = data.filename || 'docker-compose.yaml'
     form.content = data.content || ''
+    original.value = form.content
     form.name = data.dir.split('/').pop() || ''
   } catch (e) {
     errorMsg.value = e.message || 'Failed to read compose file'
@@ -106,6 +111,17 @@ function submit(start) {
   })
 }
 
+async function closeWithEsc() {
+  if (form.content !== original.value && !(await confirmDialog({
+    title: 'Discard changes?',
+    message: 'Your edits to the YAML have not been saved.',
+    confirmText: 'Discard',
+    danger: true,
+  }))) return
+  emit('close')
+}
+useEscape(() => props.open, closeWithEsc)
+
 watch(() => props.open, (val) => {
   if (!val) return
   errorMsg.value = ''
@@ -115,6 +131,7 @@ watch(() => props.open, (val) => {
     form.dir = props.defaultRoot
     form.filename = 'docker-compose.yaml'
     form.content = `services:\n  app:\n    image: \n    container_name: \n    restart: unless-stopped\n    ports:\n      - "8080:80"\n`
+    original.value = form.content
   } else {
     loadExisting()
   }

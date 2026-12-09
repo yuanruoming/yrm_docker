@@ -13,6 +13,7 @@ import SystemTile from './components/SystemTile.vue'
 import { toast } from './lib/toast'
 import { confirmDialog } from './lib/confirm'
 import { openContextMenu } from './lib/menu'
+import { useEscape } from './lib/escape'
 
 const authenticated = ref(false)
 const settings = ref({})
@@ -115,8 +116,13 @@ function openTarget(target) {
   if (!target) return
   const t = typeof target === 'string' ? { name: target } : target
   showLaunchpad.value = false
-  if (t.name === 'docker') showDocker.value = true
+  // One window at a time; the other is only hidden and keeps its state.
+  if (t.name === 'docker') {
+    showSettings.value = false
+    showDocker.value = true
+  }
   if (t.name === 'settings') {
+    showDocker.value = false
     showSettings.value = true
     nextTick(() => {
       const m = settingsRef.value
@@ -214,12 +220,18 @@ function onContextMenu(ev) {
   }
 }
 
-function onKeyDown(ev) {
-  if (!authenticated.value) return
-  if (ev.key === 'Escape') {
-    showLaunchpad.value = false
-    return
+function toggleLaunchpad() {
+  if (!showLaunchpad.value) {
+    showSettings.value = false
+    showDocker.value = false
   }
+  showLaunchpad.value = !showLaunchpad.value
+}
+
+useEscape(() => showLaunchpad.value, () => { showLaunchpad.value = false })
+
+function onKeyDown(ev) {
+  if (!authenticated.value || ev.key === 'Escape') return
   const tag = (ev.target?.tagName || '').toLowerCase()
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
   if (!typing && !showSettings.value && !showDocker.value) {
@@ -261,10 +273,10 @@ onUnmounted(() => {
     </Transition>
     <div class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
-    <footer v-if="authenticated" class="dock-shell">
+    <footer v-if="authenticated" class="dock-shell" :class="{ 'over-window': showSettings || showDocker }">
       <div class="dock">
         <!-- Native macOS Launchpad 3x3 grid icon -->
-        <button class="dock-btn" data-label="ALL" @click="showLaunchpad = !showLaunchpad">
+        <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
           <div class="system-tile all-tile">
             <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
               <rect x="3" y="3" width="4.6" height="4.6" rx="1.2" fill="#f87171" />
@@ -404,6 +416,8 @@ input, textarea, select, [contenteditable="true"], pre, code {
   display: flex;
   justify-content: center;
 }
+/* Above the Settings / Docker backdrop so the Dock can switch windows. */
+.dock-shell.over-window { z-index: 65; }
 .dock {
   display: flex;
   align-items: center;

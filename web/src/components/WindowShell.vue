@@ -2,10 +2,11 @@
 import { ref } from 'vue'
 import Icon from './Icon.vue'
 import SystemTile from './SystemTile.vue'
+import { useEscape } from '../lib/escape'
 
 // Shared frame for the big app windows (Settings, Docker):
 // left sidebar with logo + nav, top bar with page title + actions, scrolling body.
-defineProps({
+const props = defineProps({
   open: Boolean,
   logo: { type: String, required: true }, // SystemTile name
   title: { type: String, required: true }, // window name next to the logo
@@ -15,12 +16,14 @@ defineProps({
   heading: { type: String, default: '' }, // page title in the top bar
 })
 const emit = defineEmits(['select', 'close'])
+useEscape(() => props.open, () => emit('close'))
 
 const maximized = ref(false)
 </script>
 
 <template>
-  <div v-if="open" class="ws-backdrop" :class="{ maximized }">
+  <!-- v-show, not v-if: hiding keeps page, scroll and search state for the next open. -->
+  <div v-show="open" class="ws-backdrop" :class="{ maximized }">
     <div class="ws-window" :class="{ maximized }">
       <aside class="ws-sidebar">
         <div class="ws-brand">
@@ -85,9 +88,11 @@ const maximized = ref(false)
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  /* Bottom space keeps the Dock (z-index 65) visible for switching windows. */
+  padding: 16px 20px var(--dock-space);
 }
-.ws-backdrop.maximized { padding: 0; }
+/* Maximized covers the Dock too. */
+.ws-backdrop.maximized { padding: 0; z-index: 66; }
 .ws-window {
   width: var(--win-w);
   height: var(--win-h);

@@ -2,13 +2,16 @@
 // Shared small dialog: title bar with ×, body slot, footer slot.
 // Never closes on backdrop click (project rule) — only × or the footer buttons.
 // With `form`, the card is a <form> and Enter submits it (emits "submit").
-defineProps({
+import { useEscape } from '../lib/escape'
+
+const props = defineProps({
   open: Boolean,
   title: { type: String, default: '' },
   width: { type: Number, default: 420 },
   form: Boolean,
 })
 const emit = defineEmits(['close', 'submit'])
+useEscape(() => props.open, () => emit('close'))
 </script>
 
 <template>

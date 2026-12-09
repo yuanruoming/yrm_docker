@@ -383,7 +383,10 @@ defineExpose({ openTab, openAddApp, openEditApp })
         <Icon name="plus" :size="13" /><span>Add App</span>
       </button>
       <template v-if="tab === 'personalize'">
-        <button v-if="localSettings.wallpaper_url && localSettings.wallpaper_mode !== 'slideshow'" class="btn small" @click="showFraming = true">Edit Position</button>
+        <template v-if="localSettings.wallpaper_url && localSettings.wallpaper_mode !== 'slideshow'">
+          <button class="btn small" @click="selectWallpaper('')">Use Default</button>
+          <button class="btn small" @click="showFraming = true">Edit Position</button>
+        </template>
         <label class="btn primary small">
           <Icon name="plus" :size="13" /><span>Upload Wallpaper</span>
           <input type="file" accept="image/*" hidden @change="uploadWallpaper" />
@@ -393,7 +396,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
 
     <!-- APPS -->
     <div v-if="tab === 'apps'" class="page">
-      <div class="page-sub">{{ apps.length }} {{ apps.length === 1 ? 'app' : 'apps' }}</div>
       <div class="card list">
         <div v-for="app in apps" :key="app.id" class="app-row">
           <AppIcon :icon="app.icon" :name="app.name" :size="36" />
@@ -432,8 +434,8 @@ defineExpose({ openTab, openAddApp, openEditApp })
             <span>Slideshow</span>
           </label>
           <select
-            v-if="localSettings.wallpaper_mode === 'slideshow'"
             v-model="localSettings.wallpaper_interval"
+            :disabled="localSettings.wallpaper_mode !== 'slideshow'"
             class="text-in interval-sel"
             @change="saveSettings"
           >
@@ -446,14 +448,8 @@ defineExpose({ openTab, openAddApp, openEditApp })
       </div>
 
       <div class="card wp-box">
-        <div class="wp-grid">
-          <div
-            class="wp-card gradient-card"
-            :class="{ selected: localSettings.wallpaper_mode !== 'slideshow' && !localSettings.wallpaper_url }"
-            @click="selectWallpaper('')"
-          >
-            <span>Default</span>
-          </div>
+        <div v-if="!wallpapers.length" class="empty">No wallpapers yet — the default background is used. Click <strong>Upload Wallpaper</strong> to add one.</div>
+        <div v-else class="wp-grid">
           <div
             v-for="wp in wallpapers"
             :key="wp"
@@ -581,7 +577,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 
 <style scoped>
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.page-sub, .section-label { font-size: var(--fs-sm); color: var(--c-text-3); }
+.section-label { font-size: var(--fs-sm); }
 .section-label { font-weight: 500; color: var(--c-text-2); }
 .row { display: flex; gap: 8px; align-items: center; }
 .checks { gap: 22px; padding-top: 2px; }
@@ -602,7 +598,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .app-sub { font-size: 12px; color: var(--c-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-btn { width: 84px; }
 .pin-btn.on { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.4); color: var(--c-success-text); }
-.empty { margin: auto; padding: 40px 0; font-size: var(--fs-md); color: var(--c-text-3); }
+.empty { margin: auto; padding: 40px 16px; font-size: var(--fs-md); color: var(--c-text-3); text-align: center; }
 
 /* Personalize */
 .effects { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 14px 18px; flex-shrink: 0; }
@@ -611,8 +607,9 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .slider input { width: 100%; accent-color: var(--c-accent); }
 .wp-bar { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; min-height: 30px; }
 .wp-bar-right { display: flex; align-items: center; gap: 12px; }
+.interval-sel:disabled { opacity: 0.4; cursor: default; }
 .interval-sel { width: auto; padding: 5px 8px; font-size: 12px; background: #161d2d; }
-.wp-box { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.wp-box { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; }
 .wp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .wp-card {
   position: relative;
@@ -625,13 +622,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
 }
 .wp-card.selected { border-color: var(--c-accent-border); }
 .wp-card img { width: 100%; height: 100%; object-fit: cover; }
-.gradient-card {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  background: radial-gradient(circle at 20% 20%, #1d2b4a, #0b101b 70%);
-}
 .wp-del, .wp-pick {
   position: absolute;
   top: 6px;

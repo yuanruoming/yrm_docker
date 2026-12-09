@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useEscape } from '../lib/escape'
 
 const props = defineProps({
   open: Boolean,
@@ -7,6 +8,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close'])
+useEscape(() => props.open, () => emit('close'))
 
 const lines = ref([])
 const filterText = ref('')

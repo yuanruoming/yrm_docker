@@ -48,6 +48,7 @@
   --fs-xl: 18px;
 
   /* Window size, identical for Settings and Docker */
+  --dock-space: 96px; /* room left for the Dock below an open window */
   --win-w: min(1180px, 94vw);
-  --win-h: min(760px, 90vh);
+  --win-h: min(760px, calc(100vh - var(--dock-space) - 16px));
 }

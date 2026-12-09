@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
+import { useEscape } from '../lib/escape'
 
 const props = defineProps({
   open: Boolean,
@@ -8,6 +9,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'select'])
+useEscape(() => props.open, () => emit('close'))
 
 const currentPath = ref('')
 const roots = ref([])

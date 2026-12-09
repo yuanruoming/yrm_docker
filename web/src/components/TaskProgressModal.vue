@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
 import Icon from './Icon.vue'
+import { useEscape } from '../lib/escape'
 
 // task: { open, title, subtitle, steps: [{ label, state: 'pending'|'active'|'done'|'error' }],
 //         running, ok (null|true|false), summary, output }
@@ -30,6 +31,7 @@ watch(() => [props.task.output, showDetails.value], async () => {
 function tryClose() {
   emit('close')
 }
+useEscape(() => props.task.open, tryClose)
 </script>
 
 <template>

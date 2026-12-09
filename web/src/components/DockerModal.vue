@@ -677,11 +677,15 @@ function switchTab(next) {
   showImagesMenu.value = false
 }
 
+// The window is only hidden when closed, so tab / search / expanded cards survive.
 watch(() => props.open, (val) => {
+  showImagesMenu.value = false
   if (val) {
-    query.value = ''
-    showImagesMenu.value = false
     loadData()
+  } else {
+    // Drawers sit outside the window: don't leave them floating over other windows.
+    showLogs.value = false
+    showTerm.value = false
   }
 })
 
