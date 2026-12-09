@@ -9,6 +9,7 @@ const props = defineProps({
   sources: { type: Array, default: () => [] },
   active: Boolean, // connect only while visible
   initialFilter: { type: String, default: '' },
+  name: { type: String, default: '' }, // download file name
 })
 
 const MAX_LINES = 3000
@@ -123,9 +124,26 @@ function onScroll() {
   follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 40
 }
 
+function visibleText(withTime) {
+  return visible.value.map((l) =>
+    (withTime ? new Date(l.t).toISOString() + ' ' : '') +
+    (multi.value ? `${labelOf(l.src).padEnd(labelWidth.value)} | ` : '') + l.text
+  ).join('\n')
+}
+
 function copyVisible() {
-  const text = visible.value.map((l) => (multi.value ? `${labelOf(l.src).padEnd(labelWidth.value)} | ` : '') + l.text).join('\n')
-  navigator.clipboard?.writeText(text)
+  navigator.clipboard?.writeText(visibleText(false))
+}
+
+function downloadVisible() {
+  const blob = new Blob([visibleText(true) + '\n'], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  a.href = url
+  a.download = `${props.name || 'logs'}-${stamp}.txt`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function fmtTime(t) {
@@ -148,20 +166,17 @@ onUnmounted(disconnect)
 <template>
   <div class="lv">
     <div class="lv-bar">
-      <div v-if="multi" class="lv-chips">
-        <button :class="{ on: !filter }" @click="filter = ''">All</button>
-        <button
-          v-for="s in sources"
-          :key="s.id"
-          :class="{ on: filter === s.id }"
-          @click="filter = s.id"
-        ><i :style="{ background: colorOf(s.id) }"></i>{{ s.label }}</button>
-      </div>
+      <slot name="left" />
       <span class="lv-spacer"></span>
+      <select v-if="multi" v-model="filter" class="text-in lv-select" title="Show one service">
+        <option value="">All services</option>
+        <option v-for="s in sources" :key="s.id" :value="s.id">{{ s.label }}</option>
+      </select>
       <input v-model="search" class="text-in lv-search" placeholder="Filter lines…" />
       <span class="lv-status" :class="status" :title="status"></span>
       <button class="btn small" :class="{ primary: follow }" title="Keep scrolling to new lines" @click="follow = !follow; scrollToEnd()">Follow</button>
-      <button class="btn small" @click="copyVisible">Copy</button>
+      <button class="btn small" title="Copy shown lines" @click="copyVisible">Copy</button>
+      <button class="btn small" title="Download shown lines as .txt" @click="downloadVisible">Download</button>
     </div>
     <div ref="boxRef" class="lv-box selectable" @scroll="onScroll">
       <div v-for="l in visible" :key="l.seq" class="lv-line">
@@ -177,24 +192,10 @@ onUnmounted(disconnect)
 
 <style scoped>
 .lv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.lv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.lv-chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.lv-chips button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--c-border-strong);
-  background: transparent;
-  color: var(--c-text-2);
-  font-size: 12px;
-  cursor: pointer;
-}
-.lv-chips button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
-.lv-chips i { width: 8px; height: 8px; border-radius: 50%; }
+.lv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+.lv-select { width: auto; max-width: 180px; padding: 5px 8px; font-size: 12px; background: #161d2d; }
 .lv-spacer { flex: 1; }
-.lv-search { width: 200px; padding: 5px 10px; font-size: 12px; }
+.lv-search { width: 170px; padding: 5px 10px; font-size: 12px; }
 .lv-status { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
 .lv-status.live { background: var(--c-success); box-shadow: 0 0 6px var(--c-success); }
 .lv-status.connecting { background: var(--c-warn); }

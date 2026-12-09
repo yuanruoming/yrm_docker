@@ -220,6 +220,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - `DockerModal.vue` 拆分为 `components/docker/*`（见目录结构）。
   - 详情页（窗口内跳转，面包屑「来源页 › 名称」，Esc 返回来源页）：点 Compose / 容器卡片进入，去掉展开；卡片保留主按钮、端口链接、•••。Project：Overview（服务列表）/ Logs（合并日志，`服务名 |` 前缀着色，服务筛选，Follow，Copy）/ YAML（只读，停止后可 Edit）/ Terminal（选服务）。Container：Logs / Terminal / Info（inspect 摘要：基本信息、网络、挂载、环境变量）。••• 的 Logs / Terminal 跳到对应标签。底部抽屉 LogDrawer / TerminalDrawer 已删除。
   - README 加「长期维护」：宿主机 Docker 大升级后重新构建镜像。
+- 第 7 批实测：删 `<none>`、自动删旧镜像、窗口切换保留详情通过。反馈 → 7.1。
+- **第 7.1 批**（🧪 代码已完成，等待实测）：参考 DSM / 飞牛。
+  - Compose 详情标签：Info · YAML · Terminal · Logs（默认 Info）。Info = 汇总（运行数 / CPU / 内存）+ 每个服务一张卡（状态、镜像、端口、实时 CPU / 内存、Terminal / Logs 按钮）。
+  - 容器详情标签：Info · Terminal · Logs（默认 Info）。Info 只放基础：状态、镜像、创建时间、重启策略、实时用量、端口、网络 IP、挂载；**不显示环境变量**。
+  - 标签和该标签的工具同一行（`DetailTabs.vue` 放进 LogViewer / TerminalView 的 `left` 插槽）；日志服务筛选改下拉框，加 Download（.txt）。
+  - 终端自动选 shell（`shell=auto`：有 bash 用 bash，否则 sh），去掉下拉框。
+  - 详情页实时用量复用 `/api/docker/stats/stream`（`docker/liveStats.js`）。Overview 表头排序改为高亮，不要箭头。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

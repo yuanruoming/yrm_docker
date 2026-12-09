@@ -379,8 +379,10 @@ func ReadDemuxedLogs(r io.Reader, tty bool, onChunk func([]byte) error) error {
 
 // StartExec creates and attaches to an interactive TTY exec session inside a container.
 func (c *Client) StartExec(ctx context.Context, containerID, shell string) (execID string, conn net.Conn, reader *bufio.Reader, err error) {
+	cmd := []string{shell}
 	if shell == "" {
-		shell = "/bin/sh"
+		// Pick the best shell inside the container: bash if present, else sh.
+		cmd = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"}
 	}
 	var createResp struct {
 		ID string `json:"Id"`
@@ -390,7 +392,7 @@ func (c *Client) StartExec(ctx context.Context, containerID, shell string) (exec
 		"AttachStdout": true,
 		"AttachStderr": true,
 		"Tty":          true,
-		"Cmd":          []string{shell},
+		"Cmd":          cmd,
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/containers/"+url.PathEscape(containerID)+"/exec", createBody, &createResp); err != nil {
 		return "", nil, nil, err

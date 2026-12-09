@@ -10,7 +10,6 @@ const props = defineProps({
   active: Boolean, // the session only exists while visible
 })
 
-const shell = ref('/bin/sh')
 const hostRef = ref(null)
 const connected = ref(false)
 
@@ -45,7 +44,7 @@ async function start() {
   fitAddon.fit()
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  ws = new WebSocket(`${proto}//${window.location.host}/api/docker/containers/${encodeURIComponent(props.containerId)}/exec?shell=${encodeURIComponent(shell.value)}`)
+  ws = new WebSocket(`${proto}//${window.location.host}/api/docker/containers/${encodeURIComponent(props.containerId)}/exec?shell=auto`)
   ws.binaryType = 'arraybuffer'
   ws.onopen = () => {
     connected.value = true
@@ -91,11 +90,6 @@ onUnmounted(stop)
       <slot name="left" />
       <span class="tv-spacer"></span>
       <span class="tv-status" :class="{ on: connected }">{{ connected ? 'Connected' : 'Disconnected' }}</span>
-      <select v-model="shell" class="text-in tv-shell" @change="start">
-        <option value="/bin/sh">/bin/sh</option>
-        <option value="/bin/bash">/bin/bash</option>
-        <option value="/bin/ash">/bin/ash</option>
-      </select>
       <button class="btn small" @click="start">Reconnect</button>
     </div>
     <div ref="hostRef" class="tv-host"></div>
@@ -104,11 +98,10 @@ onUnmounted(stop)
 
 <style scoped>
 .tv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.tv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
 .tv-spacer { flex: 1; }
 .tv-status { font-size: 12px; color: var(--c-text-3); }
 .tv-status.on { color: var(--c-success-text); }
-.tv-shell { width: auto; padding: 5px 8px; font-size: 12px; background: #161d2d; }
 .tv-host {
   flex: 1;
   min-height: 0;

@@ -119,8 +119,8 @@
   color: var(--c-text-3);
   cursor: pointer;
 }
-.dk .us-cols button:hover, .dk .us-cols button.on { color: var(--c-text); }
-.dk .us-cols button i { font-style: normal; margin-left: 3px; }
+.dk .us-cols button:hover { color: var(--c-text-2); }
+.dk .us-cols button.on { color: #fff; font-weight: 600; }
 .dk .us-row.clickable { cursor: pointer; border-radius: var(--r-sm); }
 .dk .us-row.clickable:hover { background: var(--c-hover); }
 .dk .us-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -344,9 +344,46 @@
 .dk .dt-head { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .dk .dt-head .item-icon { width: 40px; height: 40px; border-radius: 12px; }
 .dk .dt-name { font-size: var(--fs-lg); font-weight: 600; }
-.dk .dt-tabs { flex-shrink: 0; }
 .dk .dt-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.dk .dt-body.scroll { overflow-y: auto; }
+.dk .dt-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.dk .dt-tabs { flex-shrink: 0; }
+.dk .pj-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.dk .pj-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface, rgba(255, 255, 255, 0.04));
+}
+.dk .pj-stat span { font-size: 12px; color: var(--c-text-3); }
+.dk .pj-stat b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dk .pj-stat small { font-size: 12px; font-weight: 400; color: var(--c-text-3); }
+.dk .svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.dk .svc-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dk .svc-top { display: flex; align-items: center; gap: 8px; }
+.dk .svc-name {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--c-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk .svc-name:hover { color: var(--c-accent-text); }
+.dk .svc-spacer { flex: 1; }
+.dk .svc-kv { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); }
+.dk .svc-kv > div { display: flex; gap: 10px; min-width: 0; }
+.dk .svc-kv dt { width: 52px; flex: none; color: var(--c-text-3); }
+.dk .svc-kv dd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk .svc-kv dd.ports, .dk .kv dd.ports { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }
+.dk .svc-usage { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--c-border); }
+.dk .us-metric .svc-lbl { width: 32px; text-align: left; font-size: 11px; color: var(--c-text-3); }
 .dk .dt-bar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .dk .dt-spacer { flex: 1; }
 .dk .dt-path { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -367,12 +404,6 @@
   font-size: 12.5px;
   line-height: 1.55;
 }
-.dk .svc-list { display: flex; flex-direction: column; padding: 4px; }
-.dk .svc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm); }
-.dk .svc-row + .svc-row { border-top: 1px solid var(--c-border); border-radius: 0; }
-.dk .svc-row:hover { background: var(--c-hover); }
-.dk .svc-meta { cursor: pointer; }
-.dk .svc-meta:hover .sub-name { color: var(--c-accent-text); }
 .dk .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .dk .info-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .dk .info-card.wide { grid-column: 1 / -1; }
@@ -386,18 +417,6 @@
 .dk .kv code, .dk .mount-row code { font-size: 12px; background: rgba(255, 255, 255, 0.06); padding: 1px 6px; border-radius: 5px; }
 .dk .mount-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); flex-wrap: wrap; }
 .dk .mount-src { word-break: break-all; }
-.dk .env-box {
-  margin: 0;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  background: #0b0f17;
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
 @media (max-width: 860px) {
   .dk .info-grid { grid-template-columns: 1fr; }
 }

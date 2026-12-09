@@ -108,11 +108,11 @@ export function portLinks(c) {
 // { kind: 'project', key, tab, service } | { kind: 'container', id, tab }
 export const view = ref(null)
 
-export function openProject(p, tab = 'overview', service = '') {
+export function openProject(p, tab = 'info', service = '') {
   view.value = { kind: 'project', key: projectKey(p), tab, service }
 }
 
-export function openContainer(c, tab = 'logs') {
+export function openContainer(c, tab = 'info') {
   view.value = { kind: 'container', id: c.id, tab }
 }
 

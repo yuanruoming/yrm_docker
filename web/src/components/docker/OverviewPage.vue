@@ -141,7 +141,7 @@ function memBar(st) {
 
 function openStat(st) {
   const c = containers.value.find((x) => x.id === st.id)
-  if (c) openContainer(c, 'logs')
+  if (c) openContainer(c)
 }
 
 // ---- Storage donut ----
@@ -233,9 +233,9 @@ const diskSegments = computed(() => {
           </div>
           <div class="us-list">
             <div class="us-row us-cols">
-              <button :class="{ on: sortKey === 'name' }" @click="sortKey = 'name'">Container<i v-if="sortKey === 'name'">↓</i></button>
-              <button :class="{ on: sortKey === 'cpu' }" @click="sortKey = 'cpu'">CPU<i v-if="sortKey === 'cpu'">↓</i></button>
-              <button :class="{ on: sortKey === 'mem' }" @click="sortKey = 'mem'">Memory<i v-if="sortKey === 'mem'">↓</i></button>
+              <button :class="{ on: sortKey === 'name' }" @click="sortKey = 'name'">Container</button>
+              <button :class="{ on: sortKey === 'cpu' }" @click="sortKey = 'cpu'">CPU</button>
+              <button :class="{ on: sortKey === 'mem' }" @click="sortKey = 'mem'">Memory</button>
             </div>
             <div class="us-scroll">
               <div v-for="st in sortedStats" :key="st.id" class="us-row clickable" title="Open container" @click="openStat(st)">

@@ -123,9 +123,10 @@ func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDockerExecWS(w http.ResponseWriter, r *http.Request) {
 	id := pathParam(r, "id")
+	// Default "auto": bash when the image has it, otherwise sh.
 	shell := strings.TrimSpace(r.URL.Query().Get("shell"))
-	if shell != "/bin/bash" && shell != "/bin/sh" && shell != "sh" && shell != "bash" {
-		shell = "/bin/sh"
+	if shell != "/bin/bash" && shell != "/bin/sh" {
+		shell = ""
 	}
 
 	wsConn, err := wsUpgrader.Upgrade(w, r, nil)

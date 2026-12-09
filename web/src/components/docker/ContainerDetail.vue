@@ -2,11 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
+import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
 import { apiFetch } from '../../lib/api'
+import { useLiveStats } from './liveStats'
 import {
-  view, composeProjects, containerStatus, portLinks, containerMenu, runContainerAction, openProject,
+  view, overview, composeProjects, containerStatus, portLinks, containerMenu, runContainerAction, openProject,
+  formatMem, formatBytes,
 } from './useDocker'
 
 const props = defineProps({
@@ -15,13 +18,13 @@ const props = defineProps({
 })
 
 const TABS = [
-  { key: 'logs', label: 'Logs' },
-  { key: 'terminal', label: 'Terminal' },
   { key: 'info', label: 'Info' },
+  { key: 'terminal', label: 'Terminal' },
+  { key: 'logs', label: 'Logs' },
 ]
 
 const tab = computed({
-  get: () => view.value?.tab || 'logs',
+  get: () => (TABS.some((t) => t.key === view.value?.tab) ? view.value.tab : 'info'),
   set: (v) => { if (view.value) view.value = { ...view.value, tab: v } },
 })
 
@@ -34,7 +37,7 @@ function goProject() {
   if (p) openProject(p)
 }
 
-// ---- Info (docker inspect, summarized) ----
+// ---- Info: the basics only (the full config is in the compose YAML) ----
 const info = ref(null)
 const infoError = ref('')
 
@@ -51,38 +54,40 @@ watch(() => [tab.value, props.active, c.value.id, c.value.state], ([t, on]) => {
   if (t === 'info' && on) loadInfo()
 }, { immediate: true })
 
+const statsById = useLiveStats(() => props.active && tab.value === 'info' && running.value)
+const st = computed(() => statsById.value[c.value.id] || null)
+
+const cpuBar = computed(() => Math.min(100, (st.value?.cpuPercent || 0) / (overview.value.ncpu || 1)))
+const memLimit = computed(() => st.value?.memLimit || overview.value.memTotalBytes || 0)
+const memBar = computed(() => (memLimit.value && st.value ? Math.min(100, (st.value.memUsage / memLimit.value) * 100) : 0))
+
 function fmtDate(s) {
   if (!s || s.startsWith('0001')) return '—'
   const d = new Date(s)
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString()
 }
 
+const RESTART_LABELS = {
+  'no': 'Never',
+  'always': 'Always',
+  'unless-stopped': 'Unless stopped',
+  'on-failure': 'On failure',
+}
+
 const details = computed(() => {
   const i = info.value
   if (!i) return null
-  const cfg = i.Config || {}
   const host = i.HostConfig || {}
-  const st = i.State || {}
-  const nets = Object.entries(i.NetworkSettings?.Networks || {}).map(([name, n]) => ({ name, ip: n.IPAddress || '' }))
-  const mounts = (i.Mounts || []).map((m) => ({
-    source: m.Type === 'volume' ? m.Name : m.Source,
-    dest: m.Destination,
-    type: m.Type,
-    rw: m.RW,
-  }))
-  const restart = host.RestartPolicy?.Name || 'no'
+  const name = host.RestartPolicy?.Name || 'no'
   return {
-    image: cfg.Image || c.value.image,
     created: fmtDate(i.Created),
-    started: fmtDate(st.StartedAt),
-    finished: !st.Running ? fmtDate(st.FinishedAt) : '',
-    exitCode: !st.Running ? st.ExitCode : null,
-    restart,
-    command: [...(cfg.Entrypoint || []), ...(cfg.Cmd || [])].join(' '),
-    workdir: cfg.WorkingDir || '',
-    nets,
-    mounts,
-    env: cfg.Env || [],
+    restart: RESTART_LABELS[name] || name,
+    nets: Object.entries(i.NetworkSettings?.Networks || {}).map(([n, v]) => ({ name: n, ip: v.IPAddress || '' })),
+    mounts: (i.Mounts || []).map((m) => ({
+      source: m.Type === 'volume' ? m.Name : m.Source,
+      dest: m.Destination,
+      ro: !m.RW,
+    })),
   }
 })
 </script>
@@ -99,12 +104,6 @@ const details = computed(() => {
         </div>
         <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
       </div>
-      <div class="ports">
-        <template v-for="pl in portLinks(c)" :key="pl.label">
-          <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
-          <span v-else class="port muted">{{ pl.label }}</span>
-        </template>
-      </div>
       <div class="item-actions">
         <button v-if="!running" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
         <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
@@ -112,61 +111,82 @@ const details = computed(() => {
       </div>
     </div>
 
-    <div class="seg dt-tabs">
-      <button v-for="t in TABS" :key="t.key" :class="{ on: tab === t.key }" @click="tab = t.key">{{ t.label }}</button>
-    </div>
+    <!-- INFO -->
+    <div v-if="tab === 'info'" class="dt-body">
+      <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
+      <div class="dt-scroll">
+        <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
+        <div v-else class="info-grid">
+          <section class="card info-card">
+            <h4>Status</h4>
+            <dl class="kv">
+              <div><dt>State</dt><dd>{{ c.status }}</dd></div>
+              <div><dt>Image</dt><dd><code>{{ c.image }}</code></dd></div>
+              <div><dt>Created</dt><dd>{{ details ? details.created : '…' }}</dd></div>
+              <div><dt>Restart</dt><dd>{{ details ? details.restart : '…' }}</dd></div>
+            </dl>
+            <div v-if="running" class="svc-usage">
+              <div class="us-metric">
+                <span class="svc-lbl">CPU</span>
+                <div class="bar"><i class="cpu" :style="{ width: cpuBar + '%' }"></i></div>
+                <span>{{ st ? st.cpuPercent.toFixed(1) + '%' : '…' }}</span>
+              </div>
+              <div class="us-metric">
+                <span class="svc-lbl">Mem</span>
+                <div class="bar"><i class="mem" :style="{ width: memBar + '%' }"></i></div>
+                <span>{{ st ? formatMem(st.memUsage) : '…' }}<small v-if="st && memLimit" class="muted"> / {{ formatBytes(memLimit) }}</small></span>
+              </div>
+            </div>
+          </section>
 
-    <div v-if="tab === 'logs'" class="dt-body">
-      <LogViewer :sources="logSources" :active="active" />
-    </div>
+          <section class="card info-card">
+            <h4>Connections</h4>
+            <dl class="kv">
+              <div>
+                <dt>Ports</dt>
+                <dd class="ports">
+                  <template v-for="pl in portLinks(c)" :key="pl.label">
+                    <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                    <span v-else class="port muted">{{ pl.label }}</span>
+                  </template>
+                  <template v-if="!portLinks(c).length">—</template>
+                </dd>
+              </div>
+              <template v-if="details">
+                <div v-for="n in details.nets" :key="n.name"><dt>Network</dt><dd>{{ n.name }} <code v-if="n.ip">{{ n.ip }}</code></dd></div>
+              </template>
+            </dl>
+          </section>
 
-    <div v-else-if="tab === 'terminal'" class="dt-body">
-      <TerminalView v-if="running" :container-id="c.id" :active="active" />
-      <div v-else class="empty-ok">Container is not running. Start it to open a terminal.</div>
-    </div>
-
-    <div v-else-if="tab === 'info'" class="dt-body scroll">
-      <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
-      <div v-else-if="!details" class="empty-ok">Loading…</div>
-      <div v-else class="info-grid">
-        <section class="card info-card">
-          <h4>General</h4>
-          <dl class="kv">
-            <div><dt>Image</dt><dd><code>{{ details.image }}</code></dd></div>
-            <div><dt>Created</dt><dd>{{ details.created }}</dd></div>
-            <div><dt>Started</dt><dd>{{ details.started }}</dd></div>
-            <div v-if="details.finished"><dt>Stopped</dt><dd>{{ details.finished }} · exit code {{ details.exitCode }}</dd></div>
-            <div><dt>Restart policy</dt><dd>{{ details.restart }}</dd></div>
-            <div v-if="details.command"><dt>Command</dt><dd><code>{{ details.command }}</code></dd></div>
-            <div v-if="details.workdir"><dt>Working dir</dt><dd><code>{{ details.workdir }}</code></dd></div>
-          </dl>
-        </section>
-
-        <section class="card info-card">
-          <h4>Networks</h4>
-          <dl class="kv">
-            <div v-for="n in details.nets" :key="n.name"><dt>{{ n.name }}</dt><dd><code>{{ n.ip || '—' }}</code></dd></div>
-            <div v-if="!details.nets.length"><dt>—</dt><dd>Not attached</dd></div>
-          </dl>
-        </section>
-
-        <section class="card info-card wide">
-          <h4>Mounts</h4>
-          <div v-if="!details.mounts.length" class="muted info-empty">No mounts.</div>
-          <div v-for="m in details.mounts" :key="m.dest" class="mount-row">
-            <span class="badge">{{ m.type }}</span>
-            <code class="mount-src">{{ m.source }}</code>
-            <span class="muted">→</span>
-            <code>{{ m.dest }}</code>
-            <span v-if="!m.rw" class="badge">read-only</span>
-          </div>
-        </section>
-
-        <section class="card info-card wide">
-          <h4>Environment <span class="muted">{{ details.env.length }}</span></h4>
-          <pre class="env-box">{{ details.env.join('\n') || 'None' }}</pre>
-        </section>
+          <section v-if="details && details.mounts.length" class="card info-card wide">
+            <h4>Storage</h4>
+            <div v-for="m in details.mounts" :key="m.dest" class="mount-row">
+              <code class="mount-src">{{ m.source }}</code>
+              <span class="muted">→</span>
+              <code>{{ m.dest }}</code>
+              <span v-if="m.ro" class="badge">read-only</span>
+            </div>
+          </section>
+        </div>
       </div>
+    </div>
+
+    <!-- TERMINAL -->
+    <div v-else-if="tab === 'terminal'" class="dt-body">
+      <TerminalView v-if="running" :container-id="c.id" :active="active">
+        <template #left><DetailTabs v-model="tab" :tabs="TABS" /></template>
+      </TerminalView>
+      <template v-else>
+        <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
+        <div class="empty-ok">Container is not running. Start it to open a terminal.</div>
+      </template>
+    </div>
+
+    <!-- LOGS -->
+    <div v-else-if="tab === 'logs'" class="dt-body">
+      <LogViewer :sources="logSources" :active="active" :name="c.name">
+        <template #left><DetailTabs v-model="tab" :tabs="TABS" /></template>
+      </LogViewer>
     </div>
   </div>
 </template>
