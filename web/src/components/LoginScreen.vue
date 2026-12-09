@@ -93,25 +93,25 @@ async function setup() {
     <form v-if="mode === 'login'" class="ls-card" @submit.prevent="login">
       <h1 class="ls-title">{{ title }}</h1>
       <p class="ls-sub">Sign in to continue</p>
-      <input ref="userRef" v-model="form.username" class="ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
-      <input v-model="form.password" class="ls-in" type="password" placeholder="Password" autocomplete="current-password" required />
-      <label class="ls-remember">
+      <input ref="userRef" v-model="form.username" class="text-in ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+      <input v-model="form.password" class="text-in ls-in" type="password" placeholder="Password" autocomplete="current-password" required />
+      <label class="check ls-remember">
         <input v-model="form.remember" type="checkbox" />
         <span>Remember me</span>
       </label>
       <p v-if="error" class="ls-err">{{ error }}</p>
-      <button type="submit" class="ls-btn" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign In' }}</button>
+      <button type="submit" class="btn primary ls-btn" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign In' }}</button>
     </form>
 
     <form v-else class="ls-card" @submit.prevent="setup">
       <h1 class="ls-title">Welcome</h1>
       <p class="ls-sub">Create the admin account for {{ title }}</p>
-      <input ref="userRef" v-model="form.username" class="ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
-      <input v-model="form.password" class="ls-in" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password" required />
-      <input v-model="form.confirm" class="ls-in" type="password" placeholder="Confirm password" autocomplete="new-password" required />
-      <input v-if="setupTokenRequired" v-model="form.token" class="ls-in" type="text" placeholder="Setup token (from container logs)" autocomplete="off" spellcheck="false" required />
+      <input ref="userRef" v-model="form.username" class="text-in ls-in" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+      <input v-model="form.password" class="text-in ls-in" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password" required />
+      <input v-model="form.confirm" class="text-in ls-in" type="password" placeholder="Confirm password" autocomplete="new-password" required />
+      <input v-if="setupTokenRequired" v-model="form.token" class="text-in ls-in" type="text" placeholder="Setup token (from container logs)" autocomplete="off" spellcheck="false" required />
       <p v-if="error" class="ls-err">{{ error }}</p>
-      <button type="submit" class="ls-btn" :disabled="busy">{{ busy ? 'Creating…' : 'Create Account' }}</button>
+      <button type="submit" class="btn primary ls-btn" :disabled="busy">{{ busy ? 'Creating…' : 'Create Account' }}</button>
     </form>
   </div>
 </template>
@@ -142,38 +142,15 @@ async function setup() {
   padding: 26px 24px 22px;
   border-radius: 22px;
   background: rgba(20, 25, 38, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--c-border-strong);
+  box-shadow: var(--shadow-dialog);
 }
 .ls-title { font-size: 20px; font-weight: 600; text-align: center; }
-.ls-sub { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); text-align: center; margin: -6px 0 6px; }
-.ls-in {
-  width: 100%;
-  padding: 11px 13px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
-  font-size: 14px;
-  outline: none;
-}
-.ls-in:focus { border-color: rgba(96, 165, 250, 0.7); background: rgba(255, 255, 255, 0.1); }
-.ls-remember { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, 0.8); cursor: pointer; align-self: flex-start; }
-.ls-remember input { accent-color: #3b82f6; }
-.ls-err { color: #fca5a5; font-size: 12.5px; }
-.ls-btn {
-  margin-top: 4px;
-  padding: 11px;
-  border-radius: 11px;
-  border: 1px solid #60a5fa;
-  background: #3b82f6;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.ls-btn:hover:not(:disabled) { background: #2563eb; }
-.ls-btn:disabled { opacity: 0.6; cursor: default; }
+.ls-sub { font-size: var(--fs-sm); color: var(--c-text-3); text-align: center; margin: -6px 0 6px; }
+.ls-in { padding: 11px 13px; font-size: 14px; border-radius: 11px; }
+.ls-remember { align-self: flex-start; font-size: 13px; }
+.ls-err { color: var(--c-danger-text); font-size: var(--fs-sm); }
+.ls-btn { margin-top: 4px; padding: 11px; border-radius: 11px; font-size: 14px; font-weight: 500; }
 @media (max-height: 560px) {
   .ls-clock { display: none; }
 }

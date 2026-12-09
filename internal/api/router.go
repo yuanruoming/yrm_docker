@@ -73,7 +73,6 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/wallpapers", s.handleUploadMedia("wallpapers", 20*1024*1024))
 			protected.Delete("/wallpapers/{name}", s.handleDeleteWallpaper)
 
-			protected.Post("/avatar/upload", s.handleUploadMedia("icons", 5*1024*1024))
 			protected.Put("/settings", s.handleUpdateSettings)
 
 			// Docker Center (Phase 3 & 4)

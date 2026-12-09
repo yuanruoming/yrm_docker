@@ -10,6 +10,8 @@ import ComposeEditorModal from './ComposeEditorModal.vue'
 import TaskProgressModal from './TaskProgressModal.vue'
 import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
+import WindowShell from './WindowShell.vue'
+import BaseModal from './BaseModal.vue'
 import FolderPickerModal from './FolderPickerModal.vue'
 
 const props = defineProps({
@@ -19,7 +21,6 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 
 const tab = ref('overview')
-const maximized = ref(false)
 const loading = ref(false)
 
 // Overview & Containers
@@ -60,6 +61,7 @@ const NAV = [
   { key: 'network', label: 'Network', icon: 'network' },
 ]
 
+const NAV_BOTTOM = [{ key: 'settings', label: 'Settings', icon: 'settings' }]
 const tabTitle = computed(() => tab.value.charAt(0).toUpperCase() + tab.value.slice(1))
 
 const filteredCompose = computed(() => {
@@ -879,34 +881,19 @@ async function removeNetwork(n) {
 </script>
 
 <template>
-  <div v-if="open" class="docker-backdrop" :class="{ maximized }" @click="showImagesMenu = false">
-    <div class="docker-window" :class="{ maximized }">
-      <aside class="dw-sidebar">
-        <div class="dw-brand">
-          <span class="dw-brand-icon">🐳</span>
-          <span>Docker</span>
-        </div>
-
-        <nav class="dw-nav">
-          <button v-for="n in NAV" :key="n.key" :class="{ active: tab === n.key }" @click="switchTab(n.key)">
-            <Icon :name="n.icon" :size="15" />
-            <span>{{ n.label }}</span>
-          </button>
-        </nav>
-
-        <div class="dw-nav-bottom">
-          <button :class="{ active: tab === 'settings' }" @click="switchTab('settings')">
-            <Icon name="settings" :size="15" />
-            <span>Settings</span>
-          </button>
-        </div>
-      </aside>
-
-      <div class="dw-main">
-        <!-- Unified Top Toolbar -->
-        <header class="dw-head">
-          <h2 class="dw-title">{{ tabTitle }}</h2>
-          <div class="dw-right">
+  <WindowShell
+    :open="open"
+    logo="docker"
+    title="Docker"
+    :nav="NAV"
+    :nav-bottom="NAV_BOTTOM"
+    :active="tab"
+    :heading="tabTitle"
+    @select="switchTab"
+    @close="emit('close')"
+    @click="showImagesMenu = false"
+  >
+    <template #actions>
 
             <input
               v-if="tab === 'compose' || tab === 'containers' || tab === 'images' || tab === 'network'"
@@ -935,34 +922,8 @@ async function removeNetwork(n) {
               </div>
             </div>
 
-            <button
-              class="icon-btn"
-              :title="maximized ? 'Restore' : 'Maximize'"
-              @click="maximized = !maximized"
-            >
-              <svg v-if="!maximized" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="15 3 21 3 21 9" />
-                <polyline points="9 21 3 21 3 15" />
-                <line x1="21" y1="3" x2="14" y2="10" />
-                <line x1="3" y1="21" x2="10" y2="14" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="4 14 10 14 10 20" />
-                <polyline points="20 10 14 10 14 4" />
-                <line x1="14" y1="10" x2="21" y2="3" />
-                <line x1="3" y1="21" x2="10" y2="14" />
-              </svg>
-            </button>
-            <button class="icon-btn close-btn" title="Close" @click="emit('close')">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        </header>
+    </template>
 
-        <div class="dw-body">
           <!-- OVERVIEW -->
           <div v-if="tab === 'overview'" class="ov-page">
             <div v-if="!overview.available && !loading" class="offline-box">
@@ -1273,66 +1234,47 @@ async function removeNetwork(n) {
               </div>
             </div>
           </div>
-        </div>
+  </WindowShell>
+
+    <!-- New Network -->
+    <BaseModal :open="showNewNetwork" title="New Network" form @close="showNewNetwork = false" @submit="createNetwork">
+      <label class="field">
+        <span>Name</span>
+        <input v-model="netForm.name" class="text-in" placeholder="my-network" autofocus required />
+      </label>
+      <div class="nf-row">
+        <label class="field">
+          <span>Subnet <em>(optional)</em></span>
+          <input v-model="netForm.subnet" class="text-in" placeholder="172.30.0.0/16" />
+        </label>
+        <label class="field">
+          <span>Gateway <em>(optional)</em></span>
+          <input v-model="netForm.gateway" class="text-in" placeholder="172.30.0.1" :disabled="!netForm.subnet" />
+        </label>
       </div>
-    </div>
+      <label class="check">
+        <input v-model="netForm.internal" type="checkbox" />
+        <span>Isolated (no internet access)</span>
+      </label>
+      <template #footer>
+        <button type="button" class="btn" @click="showNewNetwork = false">Cancel</button>
+        <button type="submit" class="btn primary" :disabled="creatingNetwork || !netForm.name.trim()">
+          {{ creatingNetwork ? 'Creating…' : 'Create' }}
+        </button>
+      </template>
+    </BaseModal>
 
-    <!-- New Network Modal -->
-    <div v-if="showNewNetwork" class="sub-backdrop">
-      <form class="sub-modal" @submit.prevent="createNetwork">
-        <div class="sub-head">
-          <h3>New Network</h3>
-          <button type="button" class="close-x" @click="showNewNetwork = false">×</button>
-        </div>
-        <label class="nf-field">
-          <span>Name</span>
-          <input v-model="netForm.name" class="text-in" placeholder="my-network" autofocus required />
-        </label>
-        <div class="nf-row">
-          <label class="nf-field">
-            <span>Subnet <em>(optional)</em></span>
-            <input v-model="netForm.subnet" class="text-in" placeholder="172.30.0.0/16" />
-          </label>
-          <label class="nf-field">
-            <span>Gateway <em>(optional)</em></span>
-            <input v-model="netForm.gateway" class="text-in" placeholder="172.30.0.1" :disabled="!netForm.subnet" />
-          </label>
-        </div>
-        <label class="nf-check">
-          <input v-model="netForm.internal" type="checkbox" />
-          <span>Isolated (no internet access)</span>
-        </label>
-        <div class="row end">
-          <button type="button" class="btn" @click="showNewNetwork = false">Cancel</button>
-          <button type="submit" class="btn primary" :disabled="creatingNetwork || !netForm.name.trim()">
-            {{ creatingNetwork ? 'Creating…' : 'Create' }}
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <!-- Add / Pull Image Modal -->
-    <div v-if="showPullModal" class="sub-backdrop">
-      <form class="sub-modal" @submit.prevent="pullImage">
-        <div class="sub-head">
-          <h3>Pull Image</h3>
-          <button type="button" class="close-x" @click="showPullModal = false">×</button>
-        </div>
-        <input
-          v-model="pullImageRef"
-          class="text-in"
-          placeholder="e.g. nginx:latest or ghcr.io/user/app:latest"
-          autofocus
-          required
-        />
-        <div class="row end">
-          <button type="button" class="btn" @click="showPullModal = false">Cancel</button>
-          <button type="submit" class="btn primary" :disabled="pulling">
-            {{ pulling ? 'Pulling...' : 'Pull' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <!-- Pull Image -->
+    <BaseModal :open="showPullModal" title="Pull Image" form @close="showPullModal = false" @submit="pullImage">
+      <label class="field">
+        <span>Image</span>
+        <input v-model="pullImageRef" class="text-in" placeholder="nginx:latest or ghcr.io/user/app:latest" autofocus required />
+      </label>
+      <template #footer>
+        <button type="button" class="btn" @click="showPullModal = false">Cancel</button>
+        <button type="submit" class="btn primary" :disabled="pulling">{{ pulling ? 'Pulling…' : 'Pull' }}</button>
+      </template>
+    </BaseModal>
 
     <LogDrawer :open="showLogs" :container="activeLogContainer" @close="showLogs = false" />
     <TerminalDrawer :open="showTerm" :container="activeTermContainer" @close="showTerm = false" />
@@ -1350,98 +1292,11 @@ async function removeNetwork(n) {
       @close="showDefaultRootPicker = false"
       @select="onDefaultRootPicked"
     />
-  </div>
   <!-- Outside the window so "View details" from a toast works even when Docker is closed. -->
   <TaskProgressModal :task="task" @close="hideTask" />
 </template>
 
 <style scoped>
-.docker-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.docker-backdrop.maximized { padding: 0; }
-.docker-window {
-  width: min(1260px, 94vw);
-  height: min(780px, 90vh);
-  background: rgba(20, 25, 38, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 22px;
-  display: flex;
-  overflow: hidden;
-  color: #f3f6fc;
-  transition: width 0.15s ease, height 0.15s ease, border-radius 0.15s ease;
-}
-.docker-window.maximized {
-  width: 100vw;
-  height: 100vh;
-  border-radius: 0;
-  border: none;
-}
-.dw-sidebar {
-  width: 192px;
-  flex-shrink: 0;
-  background: rgba(12, 16, 26, 0.65);
-  border-right: 1px solid rgba(255, 255, 255, 0.09);
-  padding: 18px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.dw-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.dw-brand-icon { font-size: 18px; }
-.dw-nav, .dw-nav-bottom { display: flex; flex-direction: column; gap: 4px; }
-.dw-nav-bottom {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.dw-nav button, .dw-nav-bottom button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  cursor: pointer;
-  font-size: 13px;
-}
-.dw-nav button:hover, .dw-nav-bottom button:hover { background: rgba(255, 255, 255, 0.06); }
-.dw-nav button.active, .dw-nav-bottom button.active {
-  background: rgba(59, 130, 246, 0.18);
-  border-color: rgba(96, 165, 250, 0.35);
-  color: #93c5fd;
-  font-weight: 500;
-}
-.dw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.dw-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  flex-shrink: 0;
-  gap: 12px;
-}
-.dw-title { font-size: 15px; font-weight: 600; }
-.dw-right { display: flex; align-items: center; gap: 8px; }
 .head-search {
   width: 210px;
   padding: 6px 10px;
@@ -1479,24 +1334,6 @@ async function removeNetwork(n) {
 
 .msg-ok { color: #86efac; font-size: 12px; }
 .msg-err { color: #fca5a5; font-size: 12px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.72);
-  cursor: pointer;
-}
-.icon-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-}
-.close-x { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; }
-.dw-body { flex: 1; min-height: 0; padding: 16px 18px; display: flex; flex-direction: column; }
 .offline-box { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: rgba(255, 255, 255, 0.72); }
 .offline-box p { font-size: 12px; color: rgba(255, 255, 255, 0.48); }
 
@@ -1620,11 +1457,7 @@ async function removeNetwork(n) {
 a.port-big:hover { color: #bfdbfe; }
 .port-big.muted { color: rgba(255, 255, 255, 0.6); }
 .port-arrow { font-size: 12px; color: rgba(255, 255, 255, 0.5); min-width: 90px; }
-.nf-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, 0.75); flex: 1; }
-.nf-field em { font-style: normal; color: rgba(255, 255, 255, 0.4); }
-.nf-row { display: flex; gap: 10px; }
-.nf-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
-.nf-check input { accent-color: #3b82f6; }
+.nf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .text-in:disabled { opacity: 0.45; }
 .panel {
   background: rgba(255, 255, 255, 0.04);
@@ -1811,28 +1644,4 @@ a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
 .mini-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .mini-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-.sub-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.sub-modal {
-  width: min(440px, 95vw);
-  background: rgba(20, 25, 38, 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  color: #f3f6fc;
-}
-.sub-head { display: flex; justify-content: space-between; align-items: center; }
-.sub-head h3 { font-size: 15px; }
 </style>

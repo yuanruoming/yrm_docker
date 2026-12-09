@@ -171,10 +171,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		"wallpaper_mode":     true,
 		"wallpaper_interval": true,
 		"wallpaper_playlist": true,
-		"avatar_url":         true,
-		"avatar_pos_x":       true,
-		"avatar_pos_y":       true,
-		"avatar_scale":       true,
 	}
 	for k, v := range body {
 		if !allowed[k] {

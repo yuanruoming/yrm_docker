@@ -42,12 +42,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
         <h3 class="cf-title">{{ confirmState.title }}</h3>
         <p v-if="confirmState.message" class="cf-msg">{{ confirmState.message }}</p>
         <div class="cf-actions">
-          <button type="button" class="cf-btn" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</button>
+          <button type="button" class="btn" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</button>
           <button
             ref="okRef"
             type="button"
-            class="cf-btn"
-            :class="confirmState.danger ? 'danger' : 'primary'"
+            class="btn"
+            :class="confirmState.danger ? 'danger-solid' : 'primary'"
             @click="resolveConfirm(true)"
           >{{ confirmState.confirmText }}</button>
         </div>
@@ -61,7 +61,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--c-backdrop);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
@@ -71,11 +71,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
 .cf-card {
   width: min(360px, 92vw);
   padding: 22px 22px 18px;
-  border-radius: 20px;
-  background: rgba(22, 27, 40, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
-  color: #f3f6fc;
+  border-radius: var(--r-xl);
+  background: var(--c-dialog);
+  border: 1px solid var(--c-border-strong);
+  box-shadow: var(--shadow-dialog);
+  color: var(--c-text);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -89,15 +89,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(59, 130, 246, 0.18);
-  color: #93c5fd;
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
 }
-.cf-icon.danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
-.cf-title { font-size: 16px; font-weight: 600; }
+.cf-icon.danger { background: var(--c-danger-soft); color: var(--c-danger-text); }
+.cf-title { font-size: var(--fs-lg); font-weight: 600; }
 .cf-msg {
   font-size: 13px;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--c-text-2);
   word-break: break-word;
 }
 .cf-actions {
@@ -107,21 +107,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   gap: 10px;
   margin-top: 8px;
 }
-.cf-btn {
-  padding: 9px 12px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-}
-.cf-btn:hover { background: rgba(255, 255, 255, 0.14); }
-.cf-btn.primary { background: #3b82f6; border-color: #60a5fa; }
-.cf-btn.primary:hover { background: #2563eb; }
-.cf-btn.danger { background: rgba(239, 68, 68, 0.85); border-color: rgba(248, 113, 113, 0.9); }
-.cf-btn.danger:hover { background: #dc2626; }
-.cf-btn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+.cf-actions .btn { padding: 9px 12px; font-size: var(--fs-md); }
 
 .cf-enter-active, .cf-leave-active { transition: opacity 0.15s ease; }
 .cf-enter-active .cf-card, .cf-leave-active .cf-card { transition: transform 0.15s ease; }

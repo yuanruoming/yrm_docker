@@ -9,6 +9,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import MenuHost from './components/MenuHost.vue'
 import LoginScreen from './components/LoginScreen.vue'
+import SystemTile from './components/SystemTile.vue'
 import { toast } from './lib/toast'
 import { confirmDialog } from './lib/confirm'
 import { openContextMenu } from './lib/menu'
@@ -296,25 +297,12 @@ onUnmounted(() => {
 
         <!-- Docker Center Icon -->
         <button class="dock-btn" data-label="Docker" @click="openTarget('docker')">
-          <div class="system-tile docker-tile">
-            <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="10" width="3.5" height="3.2" rx="0.5" />
-              <rect x="8.5" y="10" width="3.5" height="3.2" rx="0.5" />
-              <rect x="13" y="10" width="3.5" height="3.2" rx="0.5" />
-              <rect x="8.5" y="6" width="3.5" height="3.2" rx="0.5" />
-              <path d="M2.5 14.5h16.2c1.8 0 2.8-1.2 2.8-2.8 0 0-1.2-.6-2.2-.2-.3-1.2-1.2-2-1.2-2s-1 .8-1 2c0 .6.2 1 .2 1H2.5c0 3.6 2.8 6.5 7.8 6.5 4.9 0 8.5-2.3 10.2-5.8" />
-            </svg>
-          </div>
+          <SystemTile name="docker" />
         </button>
 
         <!-- Settings Icon -->
         <button class="dock-btn" data-label="Settings" @click="openTarget('settings')">
-          <div class="system-tile settings-tile">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </div>
+          <SystemTile name="settings" />
         </button>
       </div>
     </footer>
@@ -467,8 +455,6 @@ input, textarea, select, [contenteditable="true"], pre, code {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(148, 163, 184, 0.14));
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
-.docker-tile { background: linear-gradient(145deg, #0ea5e9, #0369a1); }
-.settings-tile { background: linear-gradient(145deg, #64748b, #334155); }
 .dock-sep {
   width: 1px;
   height: 30px;

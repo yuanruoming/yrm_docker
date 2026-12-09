@@ -56,6 +56,12 @@ web/src/components/
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor；item 支持 sep / disabled + hint / danger
   ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success / error（不自动消失，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
+  WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
+  BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
+  SystemTile.vue    Docker / Settings 的系统图标（Dock 和窗口 logo 共用）
+  LoginScreen.vue   全屏登录 / 初始化页
+web/src/styles/tokens.css   颜色、圆角、字号、窗口尺寸等 CSS 变量
+web/src/styles/base.css     全局 .btn(.primary/.danger/.danger-solid/.ghost/.small) .icon-btn .text-in .field .check .card .form-error .form-hint
 ```
 
 ### 构建与运行（由用户执行）
@@ -181,7 +187,8 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 未登录时 `/api/bootstrap` 只返回 setupRequired 和 lockScreenSettings（标题 + 一张静态壁纸），不返回 apps、categories、wallpapers。
   - `lib/api.js` 的 `setUnauthorizedHandler`：任何受保护请求返回 401 时，App 关闭所有窗口，回到登录页。
   - App.vue 去掉了 openProtected / requireAuth / pendingTarget，统一使用 `openTarget`。Dock、Launchpad、Settings、Docker 只在已登录时渲染。
-- **第 5 批：UI 统一（一）**：tokens.css + base.css + BaseModal；**Settings 和 Docker 共用窗口外壳**（左侧边栏，顶部 SVG logo 用 Dock 上的同款图标：齿轮 / 鲸鱼）；Account 改成列表式（头像首字母 + 用户名 + Administrator；Username / Password 两行，各带 [Change] 按钮，点击后弹出 BaseModal。**不做「This device / Remembered until」那一行**）；删除闲置的头像代码（`avatar_*` 设置和 `/avatar/upload`）；换装登录页和各种小弹窗。
+- 第 4.1 批实测：全屏登录页正常（之前「没变化」是因为已登录，看不到登录页）。用户不要在界面上显示版本号（影响美观）。
+- **第 5 批：UI 统一（一）**（🧪 代码已完成，等待实测）：tokens.css + base.css + BaseModal；**Settings 和 Docker 共用窗口外壳**（左侧边栏，顶部 SVG logo 用 Dock 上的同款图标：齿轮 / 鲸鱼）；Account 改成列表式（头像首字母 + 用户名 + Administrator；Username / Password 两行，各带 [Change] 按钮，点击后弹出 BaseModal。**不做「This device / Remembered until」那一行**）；删除闲置的头像代码（`avatar_*` 设置和 `/avatar/upload`）；换装登录页和各种小弹窗。
 - **第 6 批：UI 统一（二）**：Docker 窗口换装，同时做 Overview 改版（状态横幅、四个数字块、Usage 占满高度并带汇总、Storage 卡用 `/system/df`，附一键清理）。
 - 以后再考虑：Dock 图标显示对应容器的运行状态（`docker_container` 字段）、镜像更新检查、Volumes 页、容器详情。
 - Logo / favicon：YRM 是用户的个人标志（yuanruoming，虚构人名，有对应的 .com）。设计要围绕 YRM，不急。

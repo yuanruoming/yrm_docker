@@ -126,7 +126,9 @@ watch(() => props.open, (val) => {
     <div class="ce-card">
       <header class="ce-head">
         <h3>{{ isNew ? 'New Compose' : `Edit · ${form.name}` }}</h3>
-        <button class="close-x" @click="emit('close')">×</button>
+        <button class="icon-btn" title="Close" @click="emit('close')">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+        </button>
       </header>
 
       <div v-if="isNew" class="ce-meta">
@@ -177,7 +179,7 @@ watch(() => props.open, (val) => {
   position: fixed;
   inset: 0;
   z-index: 75;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--c-backdrop);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
@@ -187,35 +189,26 @@ watch(() => props.open, (val) => {
 .ce-card {
   width: min(820px, 95vw);
   height: min(600px, 88vh);
-  background: rgba(18, 23, 36, 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 20px;
-  padding: 18px 20px;
+  background: var(--c-dialog);
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-dialog);
+  padding: 16px 20px 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  color: #f3f6fc;
+  color: var(--c-text);
 }
 .ce-head { display: flex; justify-content: space-between; align-items: center; }
-.ce-head h3 { font-size: 15px; }
-.close-x { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; }
+.ce-head h3 { font-size: var(--fs-lg); font-weight: 600; }
 .ce-meta { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field.grow { flex: 1; min-width: 220px; }
 .field.name-field { width: 200px; }
 .ce-path { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: -4px; }
-.field label { font-size: 11px; color: rgba(255, 255, 255, 0.62); }
+.field label { font-size: 12px; color: var(--c-text-2); }
 .row { display: flex; gap: 6px; }
-.text-in {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  font-size: 12px;
-  outline: none;
-}
+.text-in { padding: 8px 10px; font-size: 12.5px; }
 select.text-in option { background: #161d2d; color: #fff; }
 .yaml-editor {
   flex: 1;
@@ -234,18 +227,5 @@ select.text-in option { background: #161d2d; color: #fff; }
 }
 .ce-actions { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1; }
-.msg-err { color: #fca5a5; font-size: 12px; }
-.btn {
-  padding: 8px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn.primary { background: #3b82f6; border-color: #60a5fa; }
-.btn:disabled { opacity: 0.4; cursor: default; }
-
+.msg-err { color: var(--c-danger-text); font-size: 12px; }
 </style>

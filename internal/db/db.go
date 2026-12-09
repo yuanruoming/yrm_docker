@@ -139,10 +139,6 @@ func (s *Store) seedDefaults() error {
 		"wallpaper_mode":       "static",
 		"wallpaper_interval":   "10",
 		"wallpaper_playlist":   "[]",
-		"avatar_url":           "",
-		"avatar_pos_x":         "50",
-		"avatar_pos_y":         "50",
-		"avatar_scale":         "1",
 		"docker_host":          "unix:///var/run/docker.sock",
 		"default_compose_root": "/docker",
 	}
@@ -154,6 +150,10 @@ func (s *Store) seedDefaults() error {
 	// Display name is "YRM Home" (identifiers stay yrm_home); fix the interim default.
 	if _, err := s.DB.Exec(`UPDATE settings SET value = 'YRM Home' WHERE key = 'site_title' AND value = 'yrm_home'`); err != nil {
 		return fmt.Errorf("migrate site_title: %w", err)
+	}
+	// The avatar feature was removed; drop its leftover settings.
+	if _, err := s.DB.Exec(`DELETE FROM settings WHERE key IN ('avatar_url', 'avatar_pos_x', 'avatar_pos_y', 'avatar_scale')`); err != nil {
+		return fmt.Errorf("drop avatar settings: %w", err)
 	}
 
 	return nil
