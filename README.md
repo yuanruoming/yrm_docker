@@ -47,9 +47,7 @@ docker compose up -d
 
 ## 通知（Telegram）
 
-Settings › Notifications：用 @BotFather 建一个机器人，粘贴 token；在 Telegram 里给机器人发 `/start`，点 **Detect** 自动填入 Chat；**Send Test** 确认能收到，再 **Save**。
-
-会通知：容器崩溃（自己 Stop / Update / Down 不算）、反复崩溃、unhealthy、恢复正常、磁盘超过 90%；每日镜像更新检查默认关闭。只通知，不会自动重启或更新任何东西。
+Settings › Notifications 填入 Telegram 机器人的 token 和 Chat（Detect 自动读取），右侧开关可随时暂停。会通知：容器崩溃（自己 Stop / Update / Down 不算）、反复崩溃、unhealthy、恢复正常、磁盘超过 90%；每日镜像更新检查默认关闭。只通知，不会自动重启或更新任何东西。
 
 ## 长期维护
 

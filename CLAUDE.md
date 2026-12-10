@@ -358,6 +358,9 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 接口：`GET/PUT /api/notifications`、`POST /api/notifications/detect {token}`、`POST /api/notifications/test {token, chatId}`。
   - 前端：Settings › Notifications（`NotificationsPage.vue`，图标 bell / send）：Telegram 行（On/Off 标签、Send Test、Save）+ Bot token（遮住，👁）/ Chat（Detect 后显示「Sends to 名字」）；下方「Notify me when」6 个开关，点了立即保存。
   - 消息不带时间（Telegram 自己有收到时间，也避开容器时区问题）。
+- 16 实测：通过（「running again」未测，等自然发生）。Detect 失败是因为 /start 发给了 @BotFather → 错误提示写出机器人名字。眼睛按钮统一为 base.css 的 `.eye-btn` + `.text-in.masked`（.env 和 token 共用）。
+- **第 16.1 批**（🧪 代码已完成，等待实测）：`notify_config.enabled` 手动开关（base.css 新增通用 `.switch`）；第一次 Save 补全 token + chat 时自动打开，之后只认手动；token / chat 为空时强制关闭；关掉时 watcher 断开 Docker events。旧配置没有 enabled 字段视为开。`chatName` 一并保存，状态行显示「On · sends to 名字 / Paused / Not set up」。去掉页面上的教学文字（自用）。
+- 用户已把 GitHub 仓库改名为 `yrm_docker`，本地 remote 已改为 `https://github.com/yuanruoming/yrm_docker.git`。**第 17 批：改名 YRM Docker**（显示名、界面文字、程序 / 镜像 / 辅助容器名、Go 模块名、站点标题迁移；结束时给用户可复制的 SSH 指令，这次不能自更新）。
 - 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

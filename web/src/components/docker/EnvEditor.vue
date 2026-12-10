@@ -241,7 +241,7 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
                 spellcheck="false"
                 autocomplete="off"
               />
-              <button v-if="isSecretKey(it.key)" class="env-eye" tabindex="-1" @click="toggleReveal(it.id)">
+              <button v-if="isSecretKey(it.key)" class="eye-btn" tabindex="-1" @click="toggleReveal(it.id)">
                 <Icon :name="revealed.has(it.id) ? 'eye-off' : 'eye'" :size="14" />
               </button>
             </div>
@@ -262,7 +262,7 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
                 @focus="onGhostFocus($event, k)"
                 @input="setGhost(k, $event.target.value)"
               />
-              <button v-if="isSecretKey(k)" class="env-eye" tabindex="-1" @click="toggleReveal('g:' + k)">
+              <button v-if="isSecretKey(k)" class="eye-btn" tabindex="-1" @click="toggleReveal('g:' + k)">
                 <Icon :name="revealed.has('g:' + k) ? 'eye-off' : 'eye'" :size="14" />
               </button>
             </div>
@@ -302,24 +302,7 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
   font-size: 12px;
 }
 .env-valcell.secret .text-in { padding-right: 32px; }
-.env-eye {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--c-text-3);
-  cursor: pointer;
-}
-.env-eye:hover { color: var(--c-text); background: rgba(148, 163, 184, 0.14); }
 .env-key.bad { color: var(--c-warn-text); }
-.env-val.masked { -webkit-text-security: disc; text-security: disc; }
 .ghost .env-key { color: var(--c-text-3); background: transparent; border-style: dashed; cursor: default; }
 .ghost .env-key:focus { outline: none; }
 .env-tag { flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); color: #94a3b8; }

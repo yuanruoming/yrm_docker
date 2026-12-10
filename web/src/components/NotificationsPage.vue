@@ -5,7 +5,8 @@ import { apiFetch } from '../lib/api'
 import { toast } from '../lib/toast'
 
 // Settings › Notifications: a Telegram bot that tells you when something goes wrong.
-// It only reports; nothing on the host is changed.
+// It only reports; nothing on the host is changed. The switch pauses it without
+// forgetting the token; the first save that completes the setup turns it on.
 
 const EVENTS = [
   { key: 'crash', label: 'A container crashes', hint: 'Stops on its own with an error. Stopping, updating or removing it yourself does not count.' },
@@ -24,7 +25,12 @@ const showToken = ref(false)
 const busy = ref('') // '' | detect | test | save
 
 const dirty = computed(() => saved.value && (token.value.trim() !== saved.value.token || chatId.value.trim() !== saved.value.chatId))
-const active = computed(() => saved.value && saved.value.token && saved.value.chatId)
+const configured = computed(() => !!(saved.value?.token && saved.value?.chatId))
+const status = computed(() => {
+  if (!configured.value) return 'Not set up'
+  if (!saved.value.enabled) return 'Paused'
+  return saved.value.chatName ? `On · sends to ${saved.value.chatName}` : 'On'
+})
 
 onMounted(async () => {
   try {
@@ -32,6 +38,7 @@ onMounted(async () => {
     saved.value = cfg
     token.value = cfg.token || ''
     chatId.value = cfg.chatId || ''
+    chatName.value = cfg.chatName || ''
   } catch (err) {
     toast.error(err.message || 'Could not load notification settings.')
   }
@@ -69,12 +76,23 @@ async function sendTest() {
 async function save() {
   busy.value = 'save'
   try {
-    await put({ ...saved.value, token: token.value.trim(), chatId: chatId.value.trim() })
-    toast.success(active.value ? 'Notifications are on.' : 'Saved. Notifications stay off until a token and chat are set.')
+    const first = !configured.value
+    const cfg = { ...saved.value, token: token.value.trim(), chatId: chatId.value.trim(), chatName: chatName.value }
+    if (first) cfg.enabled = true
+    await put(cfg)
+    toast.success(first && configured.value ? 'Notifications are on.' : 'Saved.')
   } catch (err) {
     toast.error(err.message)
   } finally {
     busy.value = ''
+  }
+}
+
+async function setEnabled(on) {
+  try {
+    await put({ ...saved.value, enabled: on })
+  } catch (err) {
+    toast.error(err.message)
   }
 }
 
@@ -94,24 +112,25 @@ async function toggle(key) {
       <div class="nt-row">
         <div class="nt-icon"><Icon name="send" :size="18" /></div>
         <div class="nt-text">
-          <h4>
-            Telegram
-            <span class="nt-state" :class="{ on: active }">{{ active ? 'On' : 'Off' }}</span>
-          </h4>
-          <p>Create a bot with @BotFather and paste its token. Then open your bot, send it /start and press Detect.</p>
+          <h4>Telegram</h4>
+          <p>{{ status }}</p>
         </div>
         <div class="nt-btns">
           <button class="btn" :disabled="!token || !chatId || !!busy" @click="sendTest">
             <span v-if="busy === 'test'" class="nt-spin"></span><span>Send Test</span>
           </button>
           <button class="btn primary" :disabled="!dirty || !!busy" @click="save">Save</button>
+          <label class="switch nt-switch">
+            <input type="checkbox" :checked="configured && saved.enabled" :disabled="!configured" @change="setEnabled($event.target.checked)" />
+            <span></span>
+          </label>
         </div>
       </div>
       <div class="nt-form">
         <label class="nt-label">Bot token</label>
         <div class="nt-secret">
           <input v-model="token" class="text-in" :class="{ masked: !showToken }" placeholder="123456789:AA…" autocomplete="off" spellcheck="false" />
-          <button type="button" class="nt-eye" @click="showToken = !showToken"><Icon :name="showToken ? 'eye-off' : 'eye'" :size="15" /></button>
+          <button type="button" class="eye-btn" tabindex="-1" @click="showToken = !showToken"><Icon :name="showToken ? 'eye-off' : 'eye'" :size="14" /></button>
         </div>
         <label class="nt-label">Chat</label>
         <div class="nt-chat">
@@ -149,11 +168,10 @@ async function toggle(key) {
   color: var(--c-accent-text);
 }
 .nt-text { flex: 1; min-width: 0; }
-.nt-text h4 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+.nt-text h4 { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
 .nt-text p { font-size: 12.5px; line-height: 1.5; color: var(--c-text-3); }
-.nt-state { font-size: 10.5px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
-.nt-state.on { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
-.nt-btns { flex: none; display: flex; gap: 8px; }
+.nt-btns { flex: none; display: flex; align-items: center; gap: 8px; }
+.nt-switch { margin-left: 8px; }
 .nt-form {
   display: grid;
   grid-template-columns: 90px minmax(0, 1fr);
@@ -164,21 +182,7 @@ async function toggle(key) {
 }
 .nt-label { font-size: 12.5px; color: var(--c-text-2); }
 .nt-secret { position: relative; max-width: 520px; }
-.nt-secret .text-in { width: 100%; padding-right: 34px; }
-.nt-secret .masked { -webkit-text-security: disc; }
-.nt-eye {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--c-text-3);
-}
-.nt-eye:hover { color: var(--c-text); background: var(--c-hover); }
+.nt-secret .text-in { width: 100%; padding-right: 32px; }
 .nt-chat { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nt-chat .text-in { width: 200px; }
 .nt-who { font-size: 12px; color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -117,5 +117,14 @@ func DetectChat(ctx context.Context, token string) (Chat, error) {
 		}
 		return Chat{ID: strconv.FormatInt(c.ID, 10), Name: name}, nil
 	}
-	return Chat{}, errors.New("No message yet: open your bot in Telegram, send /start, then Detect again")
+	bot := "your bot"
+	if me, err := callBot(ctx, token, "getMe", nil); err == nil {
+		var info struct {
+			Username string `json:"username"`
+		}
+		if json.Unmarshal(me, &info) == nil && info.Username != "" {
+			bot = "@" + info.Username
+		}
+	}
+	return Chat{}, fmt.Errorf("%s has no message yet: open %s in Telegram (not @BotFather), press Start, then Detect again", bot, bot)
 }

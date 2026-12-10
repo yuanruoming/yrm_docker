@@ -22,13 +22,15 @@ import (
 // the image update check once a day. It never changes anything on the host.
 
 type notifyConfig struct {
-	Token  string       `json:"token"`
-	ChatID string       `json:"chatId"`
-	Events notify.Prefs `json:"events"`
+	Enabled  bool         `json:"enabled"` // the on/off switch; token and chat stay when off
+	Token    string       `json:"token"`
+	ChatID   string       `json:"chatId"`
+	ChatName string       `json:"chatName"`
+	Events   notify.Prefs `json:"events"`
 }
 
 func (c notifyConfig) enabled() bool {
-	return strings.TrimSpace(c.Token) != "" && strings.TrimSpace(c.ChatID) != ""
+	return c.Enabled && strings.TrimSpace(c.Token) != "" && strings.TrimSpace(c.ChatID) != ""
 }
 
 type notifier struct {
@@ -47,7 +49,8 @@ func newNotifier(s *Server) *notifier {
 }
 
 func loadNotifyConfig(store *db.Store) notifyConfig {
-	cfg := notifyConfig{Events: notify.DefaultPrefs()}
+	// Enabled defaults to true so a config saved before the switch existed stays on.
+	cfg := notifyConfig{Enabled: true, Events: notify.DefaultPrefs()}
 	if raw := store.GetSetting(db.NotifyConfigKey); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &cfg)
 	}
@@ -93,7 +96,8 @@ func (n *notifier) run() {
 	go n.periodic()
 }
 
-// watchEvents follows Docker events while notifications are set up.
+// watchEvents follows Docker events while notifications are on; switching them off
+// closes the stream.
 func (n *notifier) watchEvents() {
 	failing := false
 	for {
@@ -104,7 +108,20 @@ func (n *notifier) watchEvents() {
 			}
 			continue
 		}
-		err := n.s.docker.StreamEvents(context.Background(), func(ev docker.Event) {
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			for ctx.Err() == nil {
+				select {
+				case <-ctx.Done():
+				case <-n.wake:
+				case <-time.After(30 * time.Second):
+				}
+				if !n.config().enabled() {
+					cancel()
+				}
+			}
+		}()
+		err := n.s.docker.StreamEvents(ctx, func(ev docker.Event) {
 			cfg := n.config()
 			if !cfg.enabled() {
 				return
@@ -113,6 +130,11 @@ func (n *notifier) watchEvents() {
 				n.send(msgs...)
 			}
 		})
+		stopped := ctx.Err() != nil
+		cancel()
+		if stopped {
+			continue // switched off
+		}
 		if err != nil && !failing {
 			log.Printf("[notify] docker events unavailable, retrying: %v", err)
 		}
@@ -232,6 +254,9 @@ func (s *Server) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg.Token = strings.TrimSpace(cfg.Token)
 	cfg.ChatID = strings.TrimSpace(cfg.ChatID)
+	if cfg.Token == "" || cfg.ChatID == "" {
+		cfg.Enabled = false
+	}
 	raw, _ := json.Marshal(cfg)
 	if err := s.store.SetSetting(db.NotifyConfigKey, string(raw)); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save"})
