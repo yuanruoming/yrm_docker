@@ -7,7 +7,7 @@ import { useLiveStats, statsById, hostNow, hostCpu, hostMem, HOST_WINDOW } from 
 import {
   overview, containers, composeProjects, images, loading, defaultComposeRoot,
   disk, diskError, diskTotal, DISK_KINDS, loadDiskUsage, openCleanup,
-  formatBytes, formatMem, runContainerAction, containerContextMenu, openContainer, openProject,
+  formatBytes, formatMem, runContainerAction, containerContextMenu, openContainer,
 } from './useDocker'
 
 // active: the Overview is the visible page (window open + this tab, no detail view).
@@ -77,71 +77,24 @@ const projectSummary = computed(() => {
 
 const imagesSize = computed(() => images.value.reduce((sum, i) => sum + (i.size || 0), 0))
 
-// ---- Live usage (shared stream, cached between visits) ----
-// One row per Compose project (its running containers added up) and one per container
-// outside any project. Rows come from the container list, which is already loaded, so
-// they are there at once; the numbers fill in when the stream answers.
-const sortKey = ref('cpu') // click a column header to sort
-
+// ---- Live usage: whole-host charts (per-service numbers are on the project page) ----
 useLiveStats(() => props.active)
-
-const usageRows = computed(() => {
-  const byKey = new Map()
-  for (const c of containers.value) {
-    if (c.state !== 'running') continue
-    const proj = (c.composeProject || '').toLowerCase()
-    const key = proj ? `p:${proj}` : `c:${c.id}`
-    let row = byKey.get(key)
-    if (!row) {
-      row = { key, name: proj || c.name, project: proj, container: proj ? null : c, count: 0, cpu: 0, mem: 0, has: false }
-      byKey.set(key, row)
-    }
-    row.count++
-    const st = statsById.value[c.id]
-    if (st) {
-      row.cpu += st.cpuPercent || 0
-      row.mem += st.memUsage || 0
-      row.has = true
-    }
-  }
-  const list = [...byKey.values()]
-  if (sortKey.value === 'mem') list.sort((a, b) => b.mem - a.mem || a.name.localeCompare(b.name))
-  else if (sortKey.value === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
-  else list.sort((a, b) => b.cpu - a.cpu || a.name.localeCompare(b.name))
-  return list
-})
 
 const containerTotals = computed(() => {
   let cpu = 0
   let mem = 0
-  for (const r of usageRows.value) {
-    cpu += r.cpu
-    mem += r.mem
+  let has = false
+  for (const st of Object.values(statsById.value)) {
+    cpu += st.cpuPercent || 0
+    mem += st.memUsage || 0
+    has = true
   }
-  return { cpu, mem }
+  return { cpu, mem, has }
 })
 
 watch(() => props.active, (on) => {
   if (on) loadDiskUsage() // slow-ish, so only on entering the page
 }, { immediate: true })
-
-function cpuBar(r) {
-  return Math.min(100, r.cpu / (overview.value.ncpu || 1))
-}
-
-function memBar(r) {
-  const total = hostNow.value.memTotal || overview.value.memTotalBytes || 0
-  return total ? Math.min(100, (r.mem / total) * 100) : 0
-}
-
-function openRow(r) {
-  if (r.container) {
-    openContainer(r.container)
-    return
-  }
-  const p = composeProjects.value.find((x) => x.name.toLowerCase() === r.project)
-  if (p) openProject(p)
-}
 
 // ---- Storage donut ----
 const diskSegments = computed(() => {
@@ -216,45 +169,18 @@ const diskSegments = computed(() => {
         <!-- Resource usage -->
         <section class="ov-card usage">
           <h3 class="ov-h">Resource Usage</h3>
-          <div class="us-totals">
-            <div class="us-total">
-              <div class="us-total-top"><span>Host CPU</span><b>{{ hostNow.cpu.toFixed(1) }}%</b></div>
-              <div class="us-chart"><LiveChart :values="hostCpu" :capacity="HOST_WINDOW" color="#60a5fa" /></div>
-              <div class="us-total-sub">{{ overview.ncpu || 0 }} cores · containers {{ containerTotals.cpu.toFixed(1) }}%</div>
-            </div>
-            <div class="us-total">
-              <div class="us-total-top">
-                <span>Host Memory</span>
-                <b>{{ formatMem(hostNow.memUsed) }}<small> / {{ formatBytes(hostNow.memTotal) }}</small></b>
-              </div>
-              <div class="us-chart"><LiveChart :values="hostMem" :capacity="HOST_WINDOW" color="#a78bfa" /></div>
-              <div class="us-total-sub">{{ hostNow.memTotal ? Math.round((hostNow.memUsed / hostNow.memTotal) * 100) : 0 }}% used · containers {{ formatMem(containerTotals.mem) }}</div>
-            </div>
+          <div class="us-total">
+            <div class="us-total-top"><span>Host CPU</span><b>{{ hostNow.cpu.toFixed(1) }}%</b></div>
+            <div class="us-chart"><LiveChart :values="hostCpu" :capacity="HOST_WINDOW" color="#60a5fa" /></div>
+            <div class="us-total-sub">{{ overview.ncpu || 0 }} cores · containers {{ containerTotals.has ? containerTotals.cpu.toFixed(1) + '%' : '—' }}</div>
           </div>
-          <div class="us-list">
-            <div class="us-row us-cols">
-              <button :class="{ on: sortKey === 'name' }" @click="sortKey = 'name'">Name</button>
-              <button :class="{ on: sortKey === 'cpu' }" @click="sortKey = 'cpu'">CPU</button>
-              <button :class="{ on: sortKey === 'mem' }" @click="sortKey = 'mem'">Memory</button>
+          <div class="us-total">
+            <div class="us-total-top">
+              <span>Host Memory</span>
+              <b>{{ formatMem(hostNow.memUsed) }}<small> / {{ formatBytes(hostNow.memTotal) }}</small></b>
             </div>
-            <div class="us-scroll">
-              <div v-for="r in usageRows" :key="r.key" class="us-row clickable" @click="openRow(r)">
-                <div class="us-name">
-                  <Icon :name="r.project ? 'compose' : 'containers'" :size="14" class="us-kind" />
-                  <span class="c-name">{{ r.name }}</span>
-                  <span v-if="r.project && r.count > 1" class="us-proj">{{ r.count }} containers</span>
-                </div>
-                <div class="us-metric">
-                  <div class="bar"><i class="cpu" :style="{ width: cpuBar(r) + '%' }"></i></div>
-                  <span>{{ r.has ? r.cpu.toFixed(1) + '%' : '—' }}</span>
-                </div>
-                <div class="us-metric">
-                  <div class="bar"><i class="mem" :style="{ width: memBar(r) + '%' }"></i></div>
-                  <span>{{ r.has ? formatMem(r.mem) : '—' }}</span>
-                </div>
-              </div>
-              <div v-if="!usageRows.length" class="empty-ok us-empty">No running containers.</div>
-            </div>
+            <div class="us-chart"><LiveChart :values="hostMem" :capacity="HOST_WINDOW" color="#a78bfa" /></div>
+            <div class="us-total-sub">{{ hostNow.memTotal ? Math.round((hostNow.memUsed / hostNow.memTotal) * 100) : 0 }}% used · containers {{ containerTotals.has ? formatMem(containerTotals.mem) : '—' }}</div>
           </div>
         </section>
 

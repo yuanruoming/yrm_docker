@@ -8,8 +8,6 @@ import { onUnmounted, ref, watch } from 'vue'
 export const HOST_WINDOW = 120 // host chart: one sample per second, last 2 minutes
 
 export const statsById = ref({}) // { [containerId]: { id, name, project, cpuPercent, memUsage, memLimit } }
-export const statsList = ref([])
-export const statsLoaded = ref(false)
 export const hostNow = ref({ cpu: 0, memUsed: 0, memTotal: 0 })
 export const hostCpu = ref([])
 export const hostMem = ref([])
@@ -38,9 +36,7 @@ function open() {
     const list = JSON.parse(ev.data) || []
     const map = {}
     for (const st of list) map[st.id] = st
-    statsList.value = list
     statsById.value = map
-    statsLoaded.value = true
   })
 }
 

@@ -85,47 +85,24 @@
 .dk .ov-grid { flex: 1; min-height: 340px; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; }
 .dk .ov-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 
-.dk .usage { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.dk .us-head { display: flex; align-items: center; justify-content: space-between; }
-.dk .us-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.dk .us-total { padding: 10px 12px; border-radius: var(--r-md); background: var(--c-surface); border: 1px solid var(--c-border); display: flex; flex-direction: column; gap: 7px; }
+/* Two host charts share the card's height. */
+.dk .usage { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.dk .us-total {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .dk .us-total-top { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-sm); color: var(--c-text-2); }
 .dk .us-total-top b { font-size: var(--fs-lg); color: var(--c-text); font-variant-numeric: tabular-nums; }
 .dk .us-total-top b small { font-size: 11.5px; font-weight: 400; color: var(--c-text-3); }
-.dk .us-chart { height: 64px; margin: 0 -2px; }
-.dk .us-total-sub { font-size: 11px; color: var(--c-text-3); }
-.dk .us-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dk .us-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.dk .us-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: center;
-  padding: 8px 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  font-size: var(--fs-sm);
-}
-.dk .us-scroll .us-row:last-child { border-bottom: none; }
-.dk .us-cols { padding-top: 0; }
-.dk .us-cols button {
-  justify-self: start;
-  border: none;
-  background: none;
-  padding: 0;
-  font-size: 11px;
-  color: var(--c-text-3);
-  cursor: pointer;
-}
-.dk .us-cols button:hover { color: var(--c-text-2); }
-.dk .us-cols button.on { color: #fff; font-weight: 600; }
-.dk .us-row.clickable { cursor: pointer; border-radius: var(--r-sm); }
-.dk .us-row.clickable:hover { background: var(--c-hover); }
-.dk .us-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dk .us-proj { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
-.dk .us-kind { flex: none; color: var(--c-text-3); }
-.dk .us-metric { display: flex; align-items: center; gap: 10px; }
-.dk .us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--c-text-2); }
-.dk .us-empty { padding: 24px 0; }
+.dk .us-chart { flex: 1; min-height: 60px; margin: 0 -2px; }
+.dk .us-total-sub { font-size: 11px; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
 .dk .bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .dk .bar i { display: block; height: 100%; border-radius: 99px; transition: width 0.4s ease; }
 .dk .bar i.cpu { background: #60a5fa; }
