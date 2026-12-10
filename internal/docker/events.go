@@ -9,10 +9,19 @@ import (
 	"strings"
 )
 
-// Event is one Docker Engine event, reduced to what the UI needs.
+// Event is one Docker Engine event.
 type Event struct {
 	Type   string `json:"Type"`
 	Action string `json:"Action"`
+	Actor  struct {
+		ID         string            `json:"ID"`
+		Attributes map[string]string `json:"Attributes"`
+	} `json:"Actor"`
+}
+
+// Attr returns one actor attribute ("name", "exitCode", "com.docker.compose.project"…).
+func (e Event) Attr(key string) string {
+	return e.Actor.Attributes[key]
 }
 
 // Relevant reports whether an event changes what the Docker pages show.

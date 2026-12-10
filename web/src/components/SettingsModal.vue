@@ -12,6 +12,7 @@ import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
 import AboutPage from './AboutPage.vue'
 import BackupPage from './BackupPage.vue'
+import NotificationsPage from './NotificationsPage.vue'
 
 const props = defineProps({
   open: Boolean,
@@ -26,6 +27,7 @@ const NAV = [
   { key: 'apps', label: 'Apps', icon: 'apps' },
   { key: 'personalize', label: 'Personalize', icon: 'palette' },
   { key: 'account', label: 'Account', icon: 'user' },
+  { key: 'notifications', label: 'Notifications', icon: 'bell' },
   { key: 'backup', label: 'Backup', icon: 'archive' },
 ]
 const NAV_BOTTOM = [{ key: 'about', label: 'About', icon: 'info' }]
@@ -606,6 +608,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 
     <!-- BACKUP -->
     <BackupPage v-if="tab === 'backup'" @restored="emit('refresh')" />
+    <NotificationsPage v-if="tab === 'notifications'" />
 
     <!-- ACCOUNT -->
     <div v-if="tab === 'account'" class="page account">

@@ -39,6 +39,13 @@ func (s *Store) SetSetting(key, value string) error {
 	return err
 }
 
+// GetSetting returns one setting ("" when it is not set).
+func (s *Store) GetSetting(key string) string {
+	var v string
+	_ = s.DB.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	return v
+}
+
 // ListCategories returns all categories ordered by sort_order, id.
 func (s *Store) ListCategories() ([]Category, error) {
 	rows, err := s.DB.Query(`SELECT id, name, icon, sort_order FROM categories ORDER BY sort_order, id`)
@@ -182,3 +189,9 @@ func boolToInt(b bool) int {
 	}
 	return 0
 }
+
+// Notification settings (Settings › Notifications). Kept out of GetPublicSettings.
+const (
+	NotifyConfigKey      = "notify_config"       // JSON: bot token, chat ID, which events
+	NotifyUpdatesSeenKey = "notify_updates_seen" // image updates already announced
+)

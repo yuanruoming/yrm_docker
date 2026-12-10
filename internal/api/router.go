@@ -23,12 +23,13 @@ import (
 
 // Server holds dependencies for HTTP handlers.
 type Server struct {
-	store   *db.Store
-	auth    *auth.Manager
-	docker  *docker.Client
-	compose *compose.Manager
-	webFS   fs.FS
-	tasks   *taskManager
+	store    *db.Store
+	auth     *auth.Manager
+	docker   *docker.Client
+	compose  *compose.Manager
+	webFS    fs.FS
+	tasks    *taskManager
+	notifier *notifier
 }
 
 // NewRouter constructs the Chi router with API routes and embedded SPA fallback.
@@ -41,6 +42,8 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		webFS:   webDist,
 		tasks:   newTaskManager(),
 	}
+	s.notifier = newNotifier(s)
+	go s.notifier.run()
 	go s.cleanupAfterSelfUpdate()
 
 	r := chi.NewRouter()
@@ -62,6 +65,11 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 			protected.Post("/auth/password", s.handleChangePassword)
 			protected.Get("/auth/account", s.handleAccount)
+
+			protected.Get("/notifications", s.handleNotifyGet)
+			protected.Put("/notifications", s.handleNotifySave)
+			protected.Post("/notifications/detect", s.handleNotifyDetect)
+			protected.Post("/notifications/test", s.handleNotifyTest)
 
 			protected.Post("/categories", s.handleCreateCategory)
 			protected.Put("/categories/{id}", s.handleUpdateCategory)

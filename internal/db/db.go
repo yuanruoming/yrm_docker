@@ -165,9 +165,10 @@ func (s *Store) seedDefaults() error {
 	return nil
 }
 
-// GetPublicSettings returns all settings except sensitive admin_* keys.
+// GetPublicSettings returns all settings except the account (admin_*) and
+// notification (notify_*, holds the bot token) keys.
 func (s *Store) GetPublicSettings() (map[string]string, error) {
-	rows, err := s.DB.Query(`SELECT key, value FROM settings WHERE key NOT LIKE 'admin\_%' ESCAPE '\'`)
+	rows, err := s.DB.Query(`SELECT key, value FROM settings WHERE key NOT LIKE 'admin\_%' ESCAPE '\' AND key NOT LIKE 'notify\_%' ESCAPE '\'`)
 	if err != nil {
 		return nil, err
 	}

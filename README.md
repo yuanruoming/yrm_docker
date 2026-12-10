@@ -45,6 +45,12 @@ docker compose up -d
 - **备份**：Settings › Backup › Download Backup，得到一个 zip，包含首页设置、应用、分类、壁纸、图标，以及每个 Compose 项目的 compose 文件和 `.env`。不含管理员账号、登录会话和容器数据卷。`.env` 可能含密码，请妥善保存。
 - **还原**：Settings › Backup › Choose Backup File…，先列出内容，勾选后还原。已存在的项目默认不覆盖；还原后不会自动启动任何项目。
 
+## 通知（Telegram）
+
+Settings › Notifications：用 @BotFather 建一个机器人，粘贴 token；在 Telegram 里给机器人发 `/start`，点 **Detect** 自动填入 Chat；**Send Test** 确认能收到，再 **Save**。
+
+会通知：容器崩溃（自己 Stop / Update / Down 不算）、反复崩溃、unhealthy、恢复正常、磁盘超过 90%；每日镜像更新检查默认关闭。只通知，不会自动重启或更新任何东西。
+
 ## 长期维护
 
 - 面板本身可以长期不改动。但 Compose 操作使用镜像内自带的 `docker compose` 命令：**宿主机 Docker 升级大版本后，请重新构建一次镜像**（重跑 GitHub Actions 或推一个 commit），以带上新版 `docker-cli` / `compose`，避免出现客户端 API 版本过旧的错误。代码不需要修改。

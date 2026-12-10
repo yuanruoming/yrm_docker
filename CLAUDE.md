@@ -347,7 +347,18 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - Overview：去掉 Resource Usage 列表，只留 Host CPU / Host Memory 两张曲线图，上下各占卡片一半高度，下方一行「containers xx% / xx MB」合计（没数据时 `—`）。每个服务的用量看项目详情。`liveStats.js` 删掉 `statsList` / `statsLoaded`。
   - 进度窗口：所有输出行顶格（去掉开头空格和 compose 的状态符号），图层 ID 都是 12 位，状态自然成列。
   - 以后若要在列表上比较各项目用量：Compose 卡片在 Start/Stop 左边放固定宽度、右对齐的 CPU / 内存，并让后端在网页离开后继续保留约 2 分钟的数字（刷新后立刻有值）。目前不做。
-- 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0 → 之后考虑「问题通知」（容器崩溃 / unhealthy / 磁盘快满 → ntfy / Telegram，更新通知作附带开关默认关；只通知、不改系统）。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
+- 15.1 实测：Overview 通过（进度窗口顶格等有更新时自然测试）。用户决定 v1.0 前先做通知，选 Telegram（WhatsApp 官方接口要企业账号、收费）。
+- **第 16 批：问题通知（Telegram）**（🧪 代码已完成，等待实测）
+  - `internal/notify`：`telegram.go`（`Send`、`DetectChat` 用 getUpdates 找最近给机器人发消息的 chat；`TelegramAPI` 可在测试里替换）；`tracker.go`（纯逻辑，有测试）：
+    - 崩溃 = `die` 且退出码非 0（或 oom），且 60 秒内没有 `kill`（Stop / Restart / Update / Down 都会先 kill）。同容器同类 10 分钟内只发一次。
+    - 10 分钟内 3 次崩溃 = 「keeps crashing」（30 分钟一次）。`health_status: unhealthy` → unhealthy；`healthy` → 恢复。崩溃后重新运行满 60 秒且不是 unhealthy → 「running again」（只在发过问题消息时才发恢复）。容器按名字跟踪（重建后不变）。
+    - `DiskWatch`：≥90% 发一次，降到 85% 以下才会再发。
+  - `internal/api/notify.go`：后台 watcher（只在 token + chat 都填了时连 Docker events）；每 30 秒检查恢复、每 10 分钟查磁盘（`DATA_DIR` 和 stack roots 所在磁盘，`disk_linux.go` 用 statfs）；每日更新检查（开关默认关，上次检查超过 24 小时才跑，复用 `runImageUpdateCheck`，已通知过的 tag+digest 记在 `notify_updates_seen`，不重复通知）。
+  - 设置存在 `notify_config`（JSON：token、chatId、events）。`GetPublicSettings` 排除 `notify_*`；备份包含 `notify_config`（还原后通知照常），不含 `notify_updates_seen`。
+  - 接口：`GET/PUT /api/notifications`、`POST /api/notifications/detect {token}`、`POST /api/notifications/test {token, chatId}`。
+  - 前端：Settings › Notifications（`NotificationsPage.vue`，图标 bell / send）：Telegram 行（On/Off 标签、Send Test、Save）+ Bot token（遮住，👁）/ Chat（Detect 后显示「Sends to 名字」）；下方「Notify me when」6 个开关，点了立即保存。
+  - 消息不带时间（Telegram 自己有收到时间，也避开容器时区问题）。
+- 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。

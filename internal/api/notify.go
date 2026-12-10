@@ -1,0 +1,269 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"yrm_home/internal/db"
+	"yrm_home/internal/docker"
+	"yrm_home/internal/notify"
+)
+
+// Problem notifications (Settings › Notifications). A watcher follows Docker events
+// and sends a Telegram message when a container crashes, turns unhealthy, keeps
+// restarting or recovers; it also watches disk space and, only if switched on, runs
+// the image update check once a day. It never changes anything on the host.
+
+type notifyConfig struct {
+	Token  string       `json:"token"`
+	ChatID string       `json:"chatId"`
+	Events notify.Prefs `json:"events"`
+}
+
+func (c notifyConfig) enabled() bool {
+	return strings.TrimSpace(c.Token) != "" && strings.TrimSpace(c.ChatID) != ""
+}
+
+type notifier struct {
+	s       *Server
+	mu      sync.RWMutex
+	cfg     notifyConfig
+	tracker *notify.Tracker
+	disk    notify.DiskWatch
+	wake    chan struct{}
+}
+
+func newNotifier(s *Server) *notifier {
+	n := &notifier{s: s, tracker: notify.NewTracker(), wake: make(chan struct{}, 1)}
+	n.cfg = loadNotifyConfig(s.store)
+	return n
+}
+
+func loadNotifyConfig(store *db.Store) notifyConfig {
+	cfg := notifyConfig{Events: notify.DefaultPrefs()}
+	if raw := store.GetSetting(db.NotifyConfigKey); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &cfg)
+	}
+	return cfg
+}
+
+func (n *notifier) config() notifyConfig {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.cfg
+}
+
+func (n *notifier) setConfig(cfg notifyConfig) {
+	n.mu.Lock()
+	n.cfg = cfg
+	n.mu.Unlock()
+	select {
+	case n.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (n *notifier) send(msgs ...notify.Message) {
+	cfg := n.config()
+	if !cfg.enabled() {
+		return
+	}
+	for _, m := range msgs {
+		go func(m notify.Message) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := notify.Send(ctx, cfg.Token, cfg.ChatID, m.Text()); err != nil {
+				log.Printf("[notify] %q not sent: %v", m.Title, err)
+				return
+			}
+			log.Printf("[notify] sent: %s", m.Title)
+		}(m)
+	}
+}
+
+func (n *notifier) run() {
+	go n.watchEvents()
+	go n.periodic()
+}
+
+// watchEvents follows Docker events while notifications are set up.
+func (n *notifier) watchEvents() {
+	failing := false
+	for {
+		if !n.config().enabled() {
+			select {
+			case <-n.wake:
+			case <-time.After(time.Minute):
+			}
+			continue
+		}
+		err := n.s.docker.StreamEvents(context.Background(), func(ev docker.Event) {
+			cfg := n.config()
+			if !cfg.enabled() {
+				return
+			}
+			if msgs := n.tracker.Event(ev, time.Now(), cfg.Events); len(msgs) > 0 {
+				n.send(msgs...)
+			}
+		})
+		if err != nil && !failing {
+			log.Printf("[notify] docker events unavailable, retrying: %v", err)
+		}
+		failing = err != nil
+		time.Sleep(10 * time.Second)
+	}
+}
+
+// periodic: recovery checks every 30s, disk every 10 minutes, the daily update
+// check (when switched on) looked at every hour.
+func (n *notifier) periodic() {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	var lastDisk, lastUpdates time.Time
+	start := time.Now()
+	for range tick.C {
+		cfg := n.config()
+		if !cfg.enabled() {
+			continue
+		}
+		now := time.Now()
+		if n.tracker.Pending() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			list, err := n.s.docker.ListContainers(ctx)
+			cancel()
+			if err == nil {
+				n.send(n.tracker.Check(list, now, cfg.Events)...)
+			}
+		}
+		if now.Sub(lastDisk) >= 10*time.Minute {
+			lastDisk = now
+			n.checkDisk(cfg)
+		}
+		if cfg.Events.Updates && now.Sub(start) > 2*time.Minute && now.Sub(lastUpdates) >= time.Hour {
+			lastUpdates = now
+			n.dailyUpdates()
+		}
+	}
+}
+
+// checkDisk looks at the disks holding the data folder and the stack roots
+// (inside the container those are mounts from the host).
+func (n *notifier) checkDisk(cfg notifyConfig) {
+	paths := append([]string{n.s.store.DataDir}, n.s.compose.Roots...)
+	seen := map[[2]uint64]bool{}
+	for _, p := range paths {
+		total, free, err := diskSpace(p)
+		if err != nil || total == 0 {
+			continue
+		}
+		key := [2]uint64{total, free / (1 << 26)} // same filesystem → same numbers
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		used := float64(total-free) / float64(total) * 100
+		if m := n.disk.Check(p, used, free, cfg.Events); m != nil {
+			n.send(*m)
+		}
+	}
+}
+
+// dailyUpdates runs the update check when the last one (manual or automatic) is a
+// day old, and announces tags that have a newer version not announced before.
+func (n *notifier) dailyUpdates() {
+	last := n.s.store.ImageUpdatesCheckedAt()
+	if last > 0 && time.Since(time.Unix(last, 0)) < 24*time.Hour {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	res, err := n.s.runImageUpdateCheck(ctx, nil, nil)
+	if err != nil {
+		log.Printf("[notify] daily update check failed: %v", err)
+		return
+	}
+	digests, _ := n.s.store.ListImageUpdates()
+	seen := map[string]string{}
+	_ = json.Unmarshal([]byte(n.s.store.GetSetting(db.NotifyUpdatesSeenKey)), &seen)
+	current := map[string]string{}
+	var fresh []string
+	for _, ref := range res.Available {
+		d := digests[ref].RemoteDigest
+		current[ref] = d
+		if seen[ref] != d {
+			fresh = append(fresh, ref)
+		}
+	}
+	raw, _ := json.Marshal(current)
+	_ = n.s.store.SetSetting(db.NotifyUpdatesSeenKey, string(raw))
+	if len(fresh) == 0 {
+		return
+	}
+	sort.Strings(fresh)
+	list := fresh
+	if len(list) > 8 {
+		list = append(list[:8:8], "…")
+	}
+	title := "⬆️ 1 image update available"
+	if len(fresh) > 1 {
+		title = fmt.Sprintf("⬆️ %d image updates available", len(fresh))
+	}
+	n.send(notify.Message{Title: title, Detail: strings.Join(list, ", ") + "\nUpdate from Docker when it suits you."})
+}
+
+// ---- HTTP ----
+
+func (s *Server) handleNotifyGet(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.notifier.config())
+}
+
+func (s *Server) handleNotifySave(w http.ResponseWriter, r *http.Request) {
+	var cfg notifyConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	cfg.Token = strings.TrimSpace(cfg.Token)
+	cfg.ChatID = strings.TrimSpace(cfg.ChatID)
+	raw, _ := json.Marshal(cfg)
+	if err := s.store.SetSetting(db.NotifyConfigKey, string(raw)); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save"})
+		return
+	}
+	s.notifier.setConfig(cfg)
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleNotifyDetect(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	chat, err := notify.DetectChat(r.Context(), body.Token)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, chat)
+}
+
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token  string `json:"token"`
+		ChatID string `json:"chatId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	text := "✅ yrm_home can reach you\nProblems with your containers will show up here."
+	if err := notify.Send(r.Context(), body.Token, body.ChatID, text); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

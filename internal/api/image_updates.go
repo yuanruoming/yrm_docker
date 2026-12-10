@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -14,9 +15,9 @@ import (
 	"yrm_home/internal/docker"
 )
 
-// Manual image update check. Nothing runs in the background and nothing is pulled:
-// "Check for Updates" asks each registry which digest a tag points to now, stores it,
-// and the image / container lists compare it with what is on this host.
+// Image update check. Nothing is pulled: "Check for Updates" (or the daily check, only
+// when that notification is switched on) asks each registry which digest a tag points
+// to now, stores it, and the image / container lists compare it with this host.
 // Only images used by a container are checked: an unused image gets cleaned up, not updated.
 
 const (
@@ -47,19 +48,25 @@ func checkableRefs(images []docker.ImageSummary, inUse map[string]bool) ([]strin
 
 // handleImageUpdateCheck streams one JSON object per line:
 // {"total":n} first, {"done":i} after each reference, then {"result":{...}} or {"error":"..."}.
-func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
+// updateCheckResult sums up one check; Available lists the tags with a newer version.
+type updateCheckResult struct {
+	Checked     int
+	Failed      int
+	Available   []string
+	LastChecked int64
+}
 
+// runImageUpdateCheck asks the registries about every tag in use. onTotal runs once
+// the list is known, onDone after each tag (both may be nil).
+func (s *Server) runImageUpdateCheck(ctx context.Context, onTotal func(int), onDone func(int32)) (updateCheckResult, error) {
+	var res updateCheckResult
 	images, err := s.docker.ListImages(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+		return res, err
 	}
 	containers, err := s.docker.ListContainers(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+		return res, err
 	}
 	inUse := map[string]bool{}
 	for _, c := range containers {
@@ -67,20 +74,9 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	}
 	refs, localID := checkableRefs(images, inUse)
 	prev, _ := s.store.ListImageUpdates()
-
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	flusher, _ := w.(http.Flusher)
-	var outMu sync.Mutex
-	send := func(v any) {
-		outMu.Lock()
-		defer outMu.Unlock()
-		_ = json.NewEncoder(w).Encode(v)
-		if flusher != nil {
-			flusher.Flush()
-		}
+	if onTotal != nil {
+		onTotal(len(refs))
 	}
-	send(map[string]int{"total": len(refs)})
 
 	started := time.Now()
 	results := make([]db.ImageUpdate, len(refs))
@@ -115,18 +111,20 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 			} else {
 				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: digest, CheckedAt: now, LocalID: localID[ref]}
 			}
-			send(map[string]int32{"done": doneCount.Add(1)})
+			n := doneCount.Add(1)
+			if onDone != nil {
+				onDone(n)
+			}
 		}(i, ref)
 	}
 	wg.Wait()
 
-	failed := 0
 	firstErr := ""
 	slowest := -1
 	daemonCount := 0
 	for i, u := range results {
 		if u.Error != "" {
-			failed++
+			res.Failed++
 			if firstErr == "" {
 				firstErr = u.Error
 			}
@@ -140,31 +138,69 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	}
 	if slowest >= 0 {
 		log.Printf("[updates] %d images in %.1fs (direct %d, daemon %d), %d failed, slowest: %s %.1fs",
-			len(refs), time.Since(started).Seconds(), len(refs)-daemonCount, daemonCount, failed, refs[slowest], took[slowest].Seconds())
+			len(refs), time.Since(started).Seconds(), len(refs)-daemonCount, daemonCount, res.Failed, refs[slowest], took[slowest].Seconds())
 	}
+	res.Checked = len(refs)
 	if err := s.store.SaveImageUpdates(results); err != nil {
+		return res, err
+	}
+	// "Last checked" only moves when at least one registry answered.
+	if len(refs) > 0 && res.Failed == len(refs) {
+		return res, errors.New("Could not reach any registry: " + firstErr)
+	}
+	_ = s.store.SetImageUpdatesCheckedAt(now)
+	res.LastChecked = now
+
+	s.annotateImages(ctx, images)
+	for _, img := range images {
+		if img.Update != "available" {
+			continue
+		}
+		for _, tag := range img.RepoTags {
+			if tag != "<none>:<none>" {
+				res.Available = append(res.Available, tag)
+			}
+		}
+	}
+	return res, nil
+}
+
+func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+
+	flusher, _ := w.(http.Flusher)
+	var outMu sync.Mutex
+	streaming := false
+	send := func(v any) {
+		outMu.Lock()
+		defer outMu.Unlock()
+		_ = json.NewEncoder(w).Encode(v)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	res, err := s.runImageUpdateCheck(ctx, func(total int) {
+		streaming = true
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Cache-Control", "no-store")
+		send(map[string]int{"total": total})
+	}, func(done int32) {
+		send(map[string]int32{"done": done})
+	})
+	if err != nil {
+		if !streaming {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
 		send(map[string]string{"error": err.Error()})
 		return
 	}
-	// "Last checked" only moves when at least one registry answered.
-	if len(refs) > 0 && failed == len(refs) {
-		send(map[string]string{"error": "Could not reach any registry: " + firstErr})
-		return
-	}
-	_ = s.store.SetImageUpdatesCheckedAt(now)
-
-	s.annotateImages(ctx, images)
-	available := 0
-	for _, img := range images {
-		if img.Update == "available" {
-			available++
-		}
-	}
 	send(map[string]any{"result": map[string]any{
-		"checked":     len(refs),
-		"failed":      failed,
-		"available":   available,
-		"lastChecked": now,
+		"checked":     res.Checked,
+		"failed":      res.Failed,
+		"available":   len(res.Available),
+		"lastChecked": res.LastChecked,
 	}})
 }
 
