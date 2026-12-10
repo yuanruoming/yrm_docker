@@ -64,11 +64,6 @@ func main() {
 
 	authMgr := auth.NewManager(store)
 	dockerClient := docker.NewClient()
-	if os.Getenv("DOCKER_HOST") == "" {
-		if pub, err := store.GetPublicSettings(); err == nil && pub["docker_host"] != "" {
-			dockerClient.SetHost(pub["docker_host"])
-		}
-	}
 	composeMgr := compose.NewManager()
 	webDist, err := web.DistFS()
 	if err != nil {

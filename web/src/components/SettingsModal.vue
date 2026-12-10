@@ -662,7 +662,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
     <p v-if="accountError" class="form-error">{{ accountError }}</p>
     <template #footer>
       <button type="button" class="btn" @click="accountDialog = ''">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="accountBusy">{{ accountBusy ? 'Saving…' : 'Save' }}</button>
+      <button type="submit" class="btn primary" :class="{ busy: accountBusy }" :disabled="accountBusy">Save</button>
     </template>
   </BaseModal>
 
@@ -672,9 +672,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
       <span>URL</span>
       <div class="row">
         <input v-model="appForm.url" class="text-in" placeholder="https://..." required @blur="autoFill" @paste="onUrlPaste" />
-        <button type="button" class="btn" :disabled="fetchingIcon || !appForm.url" @click="fetchFavicon">
-          {{ fetchingIcon ? 'Fetching…' : 'Fetch Icon' }}
-        </button>
+        <button type="button" class="btn" :class="{ busy: fetchingIcon }" :disabled="fetchingIcon || !appForm.url" @click="fetchFavicon">Fetch Icon</button>
       </div>
     </label>
     <label class="field">

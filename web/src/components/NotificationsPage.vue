@@ -46,13 +46,20 @@ async function put(cfg) {
   saved.value = await apiFetch('/api/notifications', { method: 'PUT', body: JSON.stringify(cfg) })
 }
 
+// Errors of the Set Up / Change dialog are shown in the dialog, not as toasts.
+function fail(err) {
+  if (dialog.value) dialogError.value = err.message
+  else toast.error(err.message)
+}
+
 async function test(token, chatId) {
   busy.value = 'test'
+  dialogError.value = ''
   try {
     await apiFetch('/api/notifications/test', { method: 'POST', body: JSON.stringify({ token, chatId }) })
     toast.success('Test message sent. Check Telegram.')
   } catch (err) {
-    toast.error(err.message)
+    fail(err)
   } finally {
     busy.value = ''
   }
@@ -79,21 +86,24 @@ async function toggle(key) {
 const dialog = ref(false)
 const form = ref({ token: '', chatId: '', chatName: '' })
 const showToken = ref(false)
+const dialogError = ref('')
 
 function openDialog() {
   form.value = { token: saved.value.token || '', chatId: saved.value.chatId || '', chatName: saved.value.chatName || '' }
   showToken.value = false
+  dialogError.value = ''
   dialog.value = true
 }
 
 async function detect() {
   busy.value = 'detect'
+  dialogError.value = ''
   try {
     const res = await apiFetch('/api/notifications/detect', { method: 'POST', body: JSON.stringify({ token: form.value.token }) })
     form.value.chatId = res.chatId
     form.value.chatName = res.name
   } catch (err) {
-    toast.error(err.message)
+    fail(err)
   } finally {
     busy.value = ''
   }
@@ -101,6 +111,7 @@ async function detect() {
 
 async function save() {
   busy.value = 'save'
+  dialogError.value = ''
   try {
     const first = !configured.value
     const cfg = { ...saved.value, token: form.value.token.trim(), chatId: form.value.chatId.trim(), chatName: form.value.chatName }
@@ -109,7 +120,7 @@ async function save() {
     dialog.value = false
     toast.success(first && configured.value ? 'Notifications are on.' : 'Saved.')
   } catch (err) {
-    toast.error(err.message)
+    fail(err)
   } finally {
     busy.value = ''
   }
@@ -126,9 +137,7 @@ async function save() {
           <p>{{ status }}</p>
         </div>
         <div class="nt-btns">
-          <button v-if="configured" class="btn" :disabled="!!busy" @click="test(saved.token, saved.chatId)">
-            <span v-if="busy === 'test'" class="nt-spin"></span><span>Send Test</span>
-          </button>
+          <button v-if="configured" class="btn" :class="{ busy: busy === 'test' && !dialog }" :disabled="!!busy" @click="test(saved.token, saved.chatId)">Send Test</button>
           <button class="btn" :class="{ primary: !configured }" :disabled="!saved" @click="openDialog">{{ configured ? 'Change' : 'Set Up' }}</button>
           <label class="switch nt-switch">
             <input type="checkbox" :checked="configured && saved.enabled" :disabled="!configured" @change="setEnabled($event.target.checked)" />
@@ -163,19 +172,16 @@ async function save() {
         <span>Chat</span>
         <div class="nt-chat">
           <input v-model="form.chatId" class="text-in" placeholder="Chat ID" autocomplete="off" spellcheck="false" required @input="form.chatName = ''" />
-          <button type="button" class="btn" :disabled="!form.token || !!busy" @click="detect">
-            <span v-if="busy === 'detect'" class="nt-spin"></span><span>Detect</span>
-          </button>
+          <button type="button" class="btn" :class="{ busy: busy === 'detect' }" :disabled="!form.token || !!busy" @click="detect">Detect</button>
         </div>
         <em v-if="form.chatName">Sends to {{ form.chatName }}</em>
       </label>
+      <p v-if="dialogError" class="form-error">{{ dialogError }}</p>
       <template #footer>
-        <button type="button" class="btn" :disabled="!form.token || !form.chatId || !!busy" @click="test(form.token, form.chatId)">
-          <span v-if="busy === 'test'" class="nt-spin"></span><span>Send Test</span>
-        </button>
+        <button type="button" class="btn" :class="{ busy: busy === 'test' }" :disabled="!form.token || !form.chatId || !!busy" @click="test(form.token, form.chatId)">Send Test</button>
         <span class="nt-gap"></span>
         <button type="button" class="btn" @click="dialog = false">Cancel</button>
-        <button type="submit" class="btn primary" :disabled="!!busy">Save</button>
+        <button type="submit" class="btn primary" :class="{ busy: busy === 'save' }" :disabled="!!busy">Save</button>
       </template>
     </BaseModal>
   </div>
@@ -221,13 +227,4 @@ async function save() {
 .nt-item input { width: auto; accent-color: var(--c-accent); flex: none; }
 .nt-name { flex: none; width: 220px; color: var(--c-text); }
 .nt-meta { flex: 1; min-width: 0; color: var(--c-text-3); font-size: 12px; }
-.nt-spin {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
-  animation: nt-spin 0.8s linear infinite;
-}
-@keyframes nt-spin { to { transform: rotate(360deg); } }
 </style>

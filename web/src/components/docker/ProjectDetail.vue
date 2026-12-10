@@ -293,7 +293,7 @@ function showTerminal(c) {
           <template v-if="editing">
             <span class="muted dt-hint">{{ dirty ? 'Unsaved changes' : 'Editing' }}</span>
             <button class="btn small" @click="cancelEdit">Cancel</button>
-            <button class="btn small primary" :disabled="saving || !dirty" @click="saveYaml">{{ saving ? 'Saving…' : 'Save' }}</button>
+            <button class="btn small primary" :class="{ busy: saving }" :disabled="saving || !dirty" @click="saveYaml">Save</button>
           </template>
           <button v-else class="btn small" :disabled="yamlLoading || !!yamlError" @click="startEdit"><Icon name="edit" :size="13" /><span>Edit</span></button>
         </template>

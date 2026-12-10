@@ -117,7 +117,6 @@ const diskSegments = computed(() => {
     <div v-if="!overview.available && !loading" class="offline-box">
       <h3>Docker Engine Unavailable</h3>
       <p>{{ overview.error || 'Cannot connect to Docker daemon' }}</p>
-      <button class="btn small" @click="emit('go', 'settings')">Configure Source in Settings</button>
     </div>
     <template v-else>
       <!-- Status banner -->

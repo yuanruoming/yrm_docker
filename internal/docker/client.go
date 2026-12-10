@@ -69,14 +69,6 @@ func (c *Client) SetHost(host string) {
 	c.httpClient = &http.Client{Timeout: 15 * time.Second}
 }
 
-// CheckHost tries an endpoint without switching to it.
-func CheckHost(ctx context.Context, host string) error {
-	probe := &Client{}
-	probe.SetHost(host)
-	var v map[string]any
-	return probe.doJSON(ctx, http.MethodGet, "/version", nil, &v)
-}
-
 // GetHost returns the currently configured Docker endpoint.
 func (c *Client) GetHost() string {
 	c.mu.RLock()

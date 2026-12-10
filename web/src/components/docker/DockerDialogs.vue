@@ -3,12 +3,11 @@
 // (teleported / fixed), so they also keep working when it is hidden.
 import BaseModal from '../BaseModal.vue'
 import ComposeEditorModal from '../ComposeEditorModal.vue'
-import FolderPickerModal from '../FolderPickerModal.vue'
 import TaskProgressModal from '../TaskProgressModal.vue'
 import {
   netDialog, createNetwork, pullDialog, pullImage,
   cleanup, cleanupTotal, runCleanup, disk, DISK_KINDS, formatBytes,
-  editor, handleComposeSaved, defaultComposeRoot, showRootPicker, saveDockerSettings,
+  editor, handleComposeSaved, defaultComposeRoot,
   task, hideTask, deleteDialog, deleteProject,
 } from './useDocker'
 
@@ -16,14 +15,6 @@ function closeEditor() {
   editor.open = false
 }
 
-function closeRootPicker() {
-  showRootPicker.value = false
-}
-
-function onRootPicked(path) {
-  showRootPicker.value = false
-  saveDockerSettings({ root: path })
-}
 </script>
 
 <template>
@@ -49,9 +40,7 @@ function onRootPicked(path) {
     </label>
     <template #footer>
       <button type="button" class="btn" @click="netDialog.open = false">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="netDialog.busy || !netDialog.name.trim()">
-        {{ netDialog.busy ? 'Creating…' : 'Create' }}
-      </button>
+      <button type="submit" class="btn primary" :class="{ busy: netDialog.busy }" :disabled="netDialog.busy || !netDialog.name.trim()">Create</button>
     </template>
   </BaseModal>
 
@@ -63,7 +52,7 @@ function onRootPicked(path) {
     </label>
     <template #footer>
       <button type="button" class="btn" @click="pullDialog.open = false">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="pullDialog.busy">{{ pullDialog.busy ? 'Pulling…' : 'Pull' }}</button>
+      <button type="submit" class="btn primary" :class="{ busy: pullDialog.busy }" :disabled="pullDialog.busy">Pull</button>
     </template>
   </BaseModal>
 
@@ -83,9 +72,7 @@ function onRootPicked(path) {
     <template #footer>
       <span class="cu-total">Frees up to <b>{{ formatBytes(cleanupTotal) }}</b></span>
       <button type="button" class="btn" @click="cleanup.open = false">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="cleanup.busy || !Object.values(cleanup.sel).some(Boolean)">
-        {{ cleanup.busy ? 'Cleaning…' : 'Clean Up' }}
-      </button>
+      <button type="submit" class="btn primary" :class="{ busy: cleanup.busy }" :disabled="cleanup.busy || !Object.values(cleanup.sel).some(Boolean)">Clean Up</button>
     </template>
   </BaseModal>
 
@@ -111,12 +98,6 @@ function onRootPicked(path) {
     :initialDir="editor.dir"
     @close="closeEditor"
     @saved="handleComposeSaved"
-  />
-  <FolderPickerModal
-    :open="showRootPicker"
-    :initialPath="defaultComposeRoot"
-    @close="closeRootPicker"
-    @select="onRootPicked"
   />
   <TaskProgressModal :task="task" @close="hideTask" />
 </template>

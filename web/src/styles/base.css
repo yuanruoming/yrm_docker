@@ -22,6 +22,23 @@ code { font-family: inherit; font-size: inherit; }
 }
 .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .btn:disabled { opacity: 0.5; cursor: default; }
+/* Working: the label stays (so the width never changes) but is hidden under a spinner. */
+.btn.busy { position: relative; color: transparent; pointer-events: none; }
+.btn.busy:disabled { opacity: 1; }
+.btn.busy > * { visibility: hidden; }
+.btn.busy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-busy 0.8s linear infinite;
+}
+@keyframes btn-busy { to { transform: rotate(360deg); } }
 .btn.small { padding: 5px 10px; font-size: 12px; }
 .btn.primary { background: var(--c-accent); border-color: var(--c-accent-border); }
 .btn.primary:hover:not(:disabled) { background: var(--c-accent-hover); }

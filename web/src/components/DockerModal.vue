@@ -10,7 +10,6 @@ import ComposePage from './docker/ComposePage.vue'
 import ContainersPage from './docker/ContainersPage.vue'
 import ImagesPage from './docker/ImagesPage.vue'
 import NetworkPage from './docker/NetworkPage.vue'
-import DockerSettingsPage from './docker/DockerSettingsPage.vue'
 import ProjectDetail from './docker/ProjectDetail.vue'
 import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
@@ -35,13 +34,12 @@ const NAV = [
   { key: 'images', label: 'Images', icon: 'images' },
   { key: 'network', label: 'Network', icon: 'network' },
 ]
-const NAV_BOTTOM = [{ key: 'settings', label: 'Settings', icon: 'settings' }]
 
 const tab = ref('overview')
 const query = ref('')
 const netSub = ref('networks')
 
-const tabTitle = computed(() => [...NAV, ...NAV_BOTTOM].find((n) => n.key === tab.value)?.label || '')
+const tabTitle = computed(() => NAV.find((n) => n.key === tab.value)?.label || '')
 const searchable = computed(() => ['compose', 'containers', 'images', 'network'].includes(tab.value))
 
 async function switchTab(next) {
@@ -108,7 +106,6 @@ async function refresh() {
     logo="docker"
     title="Docker"
     :nav="NAV"
-    :nav-bottom="NAV_BOTTOM"
     :active="tab"
     :escape="onEscape"
     :heading="tabTitle"
@@ -126,7 +123,7 @@ async function refresh() {
 
     <template #actions>
       <input v-if="searchable && !inDetail" v-model="query" class="text-in head-search" placeholder="Search..." />
-      <button v-if="tab !== 'settings'" class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" @click="refresh">
+      <button class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" @click="refresh">
         <Icon name="restart" :size="15" />
       </button>
       <template v-if="!inDetail">
@@ -158,7 +155,6 @@ async function refresh() {
         <ContainersPage v-else-if="tab === 'containers'" :query="query" />
         <ImagesPage v-else-if="tab === 'images'" :query="query" />
         <NetworkPage v-else-if="tab === 'network'" v-model:sub="netSub" :query="query" />
-        <DockerSettingsPage v-else-if="tab === 'settings'" />
       </template>
     </div>
   </WindowShell>

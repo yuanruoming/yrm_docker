@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"yrm_docker/internal/compose"
-	"yrm_docker/internal/docker"
 )
 
 type flushWriter struct {
@@ -27,13 +26,9 @@ func (fw *flushWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// New projects go into the first stack root by default; the mounts in the
+// compose file decide what the roots are.
 func (s *Server) getDefaultComposeRoot() string {
-	settings, err := s.store.GetPublicSettings()
-	if err == nil {
-		if v := strings.TrimSpace(settings["default_compose_root"]); v != "" && s.compose.IsAllowedPath(v) {
-			return filepath.Clean(v)
-		}
-	}
 	return s.compose.Roots[0]
 }
 
@@ -41,51 +36,6 @@ func (s *Server) handleComposeSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"roots":       s.compose.Roots,
 		"defaultRoot": s.getDefaultComposeRoot(),
-		"dockerHost":  s.docker.GetHost(),
-	})
-}
-
-func (s *Server) handleUpdateComposeSettings(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		DefaultRoot string `json:"defaultRoot"`
-		DockerHost  string `json:"dockerHost"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
-		return
-	}
-	if strings.TrimSpace(body.DefaultRoot) != "" {
-		target := filepath.Clean(strings.TrimSpace(body.DefaultRoot))
-		if !s.compose.IsAllowedPath(target) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path outside allowed stack roots"})
-			return
-		}
-		if err := s.store.SetSetting("default_compose_root", target); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save default root"})
-			return
-		}
-	}
-	if strings.TrimSpace(body.DockerHost) != "" {
-		host := strings.TrimSpace(body.DockerHost)
-		if host != s.docker.GetHost() {
-			// A wrong address would cut the whole Docker window off: try it first.
-			ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-			err := docker.CheckHost(ctx, host)
-			cancel()
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Cannot reach Docker at " + host + ": " + err.Error()})
-				return
-			}
-		}
-		if err := s.store.SetSetting("docker_host", host); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save docker host"})
-			return
-		}
-		s.docker.SetHost(host)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"defaultRoot": s.getDefaultComposeRoot(),
-		"dockerHost":  s.docker.GetHost(),
 	})
 }
 

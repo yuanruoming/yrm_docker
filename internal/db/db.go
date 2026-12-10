@@ -104,14 +104,12 @@ CREATE TABLE IF NOT EXISTS image_updates (
 
 func (s *Store) seedDefaults() error {
 	defaults := map[string]string{
-		"site_title":           "YRM Docker",
-		"wallpaper_url":        "",
-		"wallpaper_mode":       "static",
-		"wallpaper_interval":   "10",
-		"wallpaper_playlist":   "[]",
-		"wallpaper_frames":     "{}",
-		"docker_host":          "unix:///var/run/docker.sock",
-		"default_compose_root": "/docker",
+		"site_title":         "YRM Docker",
+		"wallpaper_url":      "",
+		"wallpaper_mode":     "static",
+		"wallpaper_interval": "10",
+		"wallpaper_playlist": "[]",
+		"wallpaper_frames":   "{}",
 	}
 	for k, v := range defaults {
 		if _, err := s.DB.Exec(`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`, k, v); err != nil {

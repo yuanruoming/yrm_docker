@@ -101,7 +101,7 @@ async function setup() {
         <span>Remember me</span>
       </label>
       <p v-if="error" class="ls-err">{{ error }}</p>
-      <button type="submit" class="btn primary ls-btn" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign In' }}</button>
+      <button type="submit" class="btn primary ls-btn" :class="{ busy }" :disabled="busy">Sign In</button>
     </form>
 
     <form v-else class="ls-card" @submit.prevent="setup">
@@ -113,7 +113,7 @@ async function setup() {
       <input v-model="form.confirm" class="text-in ls-in" type="password" placeholder="Confirm password" autocomplete="new-password" required />
       <input v-if="setupTokenRequired" v-model="form.token" class="text-in ls-in" type="text" placeholder="Setup token (from container logs)" autocomplete="off" spellcheck="false" required />
       <p v-if="error" class="ls-err">{{ error }}</p>
-      <button type="submit" class="btn primary ls-btn" :disabled="busy">{{ busy ? 'Creating…' : 'Create Account' }}</button>
+      <button type="submit" class="btn primary ls-btn" :class="{ busy }" :disabled="busy">Create Account</button>
     </form>
   </div>
 </template>
