@@ -94,13 +94,15 @@ async function autoFill() {
     appForm.dockerContainer = suggestedContainer.value
     containerAuto.value = true
   }
+  const c = linkedOption.value
+  // Name right away from the container; the page title only when there is none.
+  if (!appForm.name && c) appForm.name = prettyName(c.service || c.name)
   if (!appForm.icon || !appForm.name) {
-    const c = linkedOption.value
     fetchingIcon.value = true
-    const found = await lookupIcon(url, appForm.name || c?.service || c?.name || '', c?.image || '')
+    const found = await lookupIcon(url, appForm.name || '', c?.image || '', c?.name || '')
     fetchingIcon.value = false
     if (!appForm.icon && found.icon) appForm.icon = found.icon
-    if (!appForm.name) appForm.name = found.title || prettyName(c?.service || c?.name || '')
+    if (!appForm.name && found.title) appForm.name = found.title
   }
 }
 
@@ -262,7 +264,7 @@ async function fetchFavicon() {
     const c = linkedOption.value
     const data = await apiFetch('/api/icons/fetch', {
       method: 'POST',
-      body: JSON.stringify({ url: appForm.url, name: appForm.name || c?.service || '', image: c?.image || '' }),
+      body: JSON.stringify({ url: appForm.url, name: appForm.name || c?.service || '', image: c?.image || '', container: appForm.dockerContainer }),
     })
     appForm.icon = data.icon
     if (!appForm.name && data.title) appForm.name = data.title
@@ -628,7 +630,10 @@ defineExpose({ openTab, openAddApp, openEditApp })
     <div class="field">
       <span>Icon <em>(emoji or image URL)</em></span>
       <div class="row">
-        <AppIcon :icon="appForm.icon" :name="appForm.name" :size="38" />
+        <div class="icon-prev">
+          <AppIcon :icon="appForm.icon" :name="appForm.name" :size="38" />
+          <span v-if="fetchingIcon" class="icon-spin" title="Looking for an icon…"></span>
+        </div>
         <input v-model="appForm.icon" class="text-in" placeholder="🌐" />
         <label class="btn">
           Upload
@@ -682,6 +687,26 @@ defineExpose({ openTab, openAddApp, openEditApp })
 <style scoped>
 .link-btn { align-self: flex-start; border: none; background: none; padding: 2px 0; color: var(--c-accent-text, #93c5fd); font-size: 12px; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
+.icon-prev { position: relative; flex: none; }
+.icon-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 26%;
+  background: rgba(10, 14, 22, 0.55) center / 18px 18px no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-spin::after {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  animation: icon-spin 0.8s linear infinite;
+}
+@keyframes icon-spin { to { transform: rotate(360deg); } }
 .ct-line { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 2px; font-size: var(--fs-md); }
 .ct-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex: none; }
 .ct-dot.on { background: var(--c-success, #22c55e); }

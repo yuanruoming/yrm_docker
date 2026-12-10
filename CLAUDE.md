@@ -262,6 +262,10 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 入口：新建 Compose 编辑器底部「Add web services to Home」（默认勾，Save & Start 成功后执行）；容器 •••、Compose •••、服务行右键都有 Add to Home。
   - Add App：贴上 / 离开 URL 输入框自动关联容器（按端口）、抓图标、填名字（只填空的字段）；容器平时显示一行（状态点 + 名字 + auto），点 Change 才出现下拉框。
   - Logo A：`web/public/favicon.svg` 更新；`apple-touch-icon.png`（180，满版）和 `icon-512.png`（圆角，给以后 PWA）用 scratchpad 的 `render_icon.py`（纯 Python）生成；登录卡片顶部加 logo。
+- 8.1 实测：抓图标很慢。查明 yrm_home 容器连不上宿主机局域网 IP（`192.168.0.252:3001` 超时），外网正常。浏览器控制台的 CSP 报错来自浏览器扩展（content.js），无害。
+- **第 8.2 批**（🧪 代码已完成，等待实测）
+  - `favicon.go`：网页地址并行尝试（原网址 + 关联容器时的 Docker 网关:公开端口 + 容器 IP:容器端口，`containerAddresses` / `defaultGateway` 读 `/proc/net/route`）；网站候选和图标库都并行下载（最多 8 个，按排序取第一个成功的）；整体 6 秒、单请求 3 秒；网页连不上就跳过网站候选。日志 `[icons] host via …: page …, total … → site|library|none`。请求体新增 `container`。
+  - 前端：自动生成先建应用（🌐 占位、服务名），后台再补图标 / 名字；Add App 先用容器名填名字，图标位置转圈。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

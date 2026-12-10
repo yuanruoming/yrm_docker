@@ -40,9 +40,10 @@ export function appUrlFor(port) {
 }
 
 // Fetch the best icon (site → icon library) and the page title. Never throws.
-export async function lookupIcon(url, name, image) {
+// container: linked container name, lets the server reach the app over the Docker network.
+export async function lookupIcon(url, name, image, container = '') {
   try {
-    return await apiFetch('/api/icons/fetch', { method: 'POST', body: JSON.stringify({ url, name, image }) })
+    return await apiFetch('/api/icons/fetch', { method: 'POST', body: JSON.stringify({ url, name, image, container }) })
   } catch (e) {
     return { icon: '', title: '', error: e.message }
   }
@@ -60,6 +61,8 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
   } catch { /* treat as none */ }
   const linked = new Set(existing.map((a) => (a.dockerContainer || '').toLowerCase()).filter(Boolean))
 
+  // 1. Create the apps right away (placeholder icon), so they appear immediately.
+  const pending = []
   for (const c of list) {
     const port = webPort(c)
     if (!port) { skipped.push({ name: c.name, reason: 'no web port' }); continue }
@@ -67,15 +70,13 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
 
     const url = appUrlFor(port)
     const base = c.composeService || c.name
-    const found = await lookupIcon(url, base, c.image)
-    const name = GENERIC.has(base.toLowerCase()) && found.title ? found.title : prettyName(base)
     try {
       const app = await apiFetch('/api/apps', {
         method: 'POST',
         body: JSON.stringify({
-          name,
+          name: prettyName(base),
           url,
-          icon: found.icon || '🌐',
+          icon: '🌐',
           pinned: true,
           openNewTab: true,
           sortOrder: 0,
@@ -83,14 +84,26 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
         }),
       })
       created.push(app)
+      pending.push({ app, c, base })
       linked.add(c.name.toLowerCase())
     } catch (e) {
       skipped.push({ name: c.name, reason: e.message })
     }
   }
+  if (created.length) appsChanged.value++
+
+  // 2. Fill in icons (and a better name for generic services) in the background.
+  Promise.all(pending.map(async ({ app, c, base }) => {
+    const found = await lookupIcon(app.url, base, c.image, c.name)
+    const name = GENERIC.has(base.toLowerCase()) && found.title ? found.title : app.name
+    if (!found.icon && name === app.name) return
+    Object.assign(app, { icon: found.icon || app.icon, name })
+    try {
+      await apiFetch(`/api/apps/${app.id}`, { method: 'PUT', body: JSON.stringify(app) })
+    } catch { /* keep the placeholder */ }
+  })).then(() => { if (pending.length) appsChanged.value++ })
 
   if (created.length) {
-    appsChanged.value++
     const names = created.map((a) => a.name).join(', ')
     toast.success(`Added to Home: ${names}`, {
       duration: 8000,
