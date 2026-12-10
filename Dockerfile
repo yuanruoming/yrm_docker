@@ -31,4 +31,6 @@ ENV LISTEN_ADDR=":10443" \
     STACK_ROOTS="/docker"
 
 EXPOSE 10443
+# Healthy = the server answers and its database works.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/app/yrm_home", "healthcheck"]
 ENTRYPOINT ["/app/yrm_home"]

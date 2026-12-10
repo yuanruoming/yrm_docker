@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,8 +28,32 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// healthcheck is run by Docker's HEALTHCHECK inside the container (`yrm_home healthcheck`):
+// it asks the running server's /api/health and exits 0 (healthy) or 1.
+func healthcheck(addr string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		port = strings.TrimPrefix(addr, ":")
+	}
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/api/health")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "unhealthy:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "unhealthy:", resp.Status)
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	addr := envOr("LISTEN_ADDR", ":10443")
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(addr))
+	}
 	dataDir := envOr("DATA_DIR", "./data")
 
 	store, err := db.Open(dataDir)

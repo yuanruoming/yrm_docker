@@ -326,6 +326,11 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 前端：已存在的项目默认不勾；不在 stack roots 内的项目不能选；确认弹窗说明会替换 / 覆盖什么；还原 Home 后 `emit('refresh')` 重新载入首页数据。
   - 进度窗口图层行缩进 4 → 2 格。
   - 测试：`internal/db/backup_test.go`（导出导入、账号不受影响）、`internal/api/backup_test.go`（下载 zip → 删除 → 还原）。
+- 11B 实测：全部通过。反馈：Backup 页两张限宽卡片居中太空 → 12。
+- **第 12 批：Backup 排版 + 健康检查**（🧪 代码已完成，等待实测）
+  - Backup 页改成 Account 式整宽列表：Back Up / Restore 两行，按钮在行右侧（上传后 Restore 行右侧变成 Cancel / Restore Selected）；内容清单是下方整宽卡片，占满剩余高度、内部滚动。
+  - 健康检查：`/api/health` 检查数据库（Docker 不可用不算不健康），返回版本；`yrm_home healthcheck` 子命令（按 LISTEN_ADDR 的端口请求 127.0.0.1，退出码 0 / 1）；Dockerfile `HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3`。
+- 之后路线：13 手机检查（用户先提供手机截图）→ 14 自动化测试 + 注释清理 → Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
