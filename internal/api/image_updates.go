@@ -21,7 +21,7 @@ import (
 
 const (
 	updateCheckWorkers = 8
-	updateCheckTimeout = 8 * time.Second
+	updateCheckTimeout = 20 * time.Second
 )
 
 // checkableRefs lists the tags worth asking a registry about: pulled images (locally
@@ -84,6 +84,7 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	started := time.Now()
 	results := make([]db.ImageUpdate, len(refs))
 	took := make([]time.Duration, len(refs))
+	via := make([]string, len(refs))
 	var wg sync.WaitGroup
 	var doneCount atomic.Int32
 	sem := make(chan struct{}, updateCheckWorkers)
@@ -96,19 +97,19 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 			defer func() { <-sem }()
 			t0 := time.Now()
 			rctx, rcancel := context.WithTimeout(ctx, updateCheckTimeout)
-			digest, err := s.docker.RemoteDigest(rctx, ref)
+			digest, how, err := s.docker.CheckDigest(rctx, ref)
+			timedOut := rctx.Err() == context.DeadlineExceeded
 			rcancel()
 			took[i] = time.Since(t0)
-			if err != nil || digest == "" {
+			via[i] = how
+			if err != nil {
 				// Keep what an earlier check learned; only flag this one as failed.
 				old := prev[ref]
-				msg := "No digest returned"
-				if err != nil {
-					msg = err.Error()
-					if rctx.Err() == context.DeadlineExceeded {
-						msg = "The registry did not answer in time"
-					}
+				msg := err.Error()
+				if timedOut {
+					msg = "The registry did not answer in time"
 				}
+				log.Printf("[updates] %s failed via %s after %.1fs: %v", ref, how, took[i].Seconds(), err)
 				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: old.RemoteDigest, CheckedAt: old.CheckedAt, Error: msg}
 			} else {
 				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: digest, CheckedAt: now}
@@ -121,6 +122,7 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	failed := 0
 	firstErr := ""
 	slowest := -1
+	daemonCount := 0
 	for i, u := range results {
 		if u.Error != "" {
 			failed++
@@ -128,13 +130,16 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 				firstErr = u.Error
 			}
 		}
+		if via[i] == "daemon" {
+			daemonCount++
+		}
 		if slowest < 0 || took[i] > took[slowest] {
 			slowest = i
 		}
 	}
 	if slowest >= 0 {
-		log.Printf("[updates] %d images in %.1fs, %d failed, slowest: %s %.1fs",
-			len(refs), time.Since(started).Seconds(), failed, refs[slowest], took[slowest].Seconds())
+		log.Printf("[updates] %d images in %.1fs (direct %d, daemon %d), %d failed, slowest: %s %.1fs",
+			len(refs), time.Since(started).Seconds(), len(refs)-daemonCount, daemonCount, failed, refs[slowest], took[slowest].Seconds())
 	}
 	if err := s.store.SaveImageUpdates(results); err != nil {
 		send(map[string]string{"error": err.Error()})

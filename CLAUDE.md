@@ -302,6 +302,10 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - Compose 详情：Build / Update 提示条改为标题旁可点击的标签 `Changes not applied`（橙）/ `Update available`（蓝），表格位置不再变化。
   - 只用来看的文字（镜像、IP、挂载、路径）不再用等宽字体和底色：`base.css` 全局 `code { font-family: inherit }`；只有编辑器、日志、终端用等宽。
   - **端口改为 10443**（程序默认、Dockerfile、compose、vite 代理）。用户手动 SSH 改宿主机 compose 为 `10443:10443` 后再更新，这次不能用自更新。
+- 10.1 实测：大部分通过（Update 没环境测）。8 秒超时导致 Docker Hub 镜像全部 Check failed；宿主机 curl 拿 Docker Hub 令牌只要 0.66s，慢在 Docker 守护进程那一层 → 10.2。
+- **第 10.2 批**（🧪 代码已完成，等待实测）
+  - 更新检查改为**后端直接问仓库**（`internal/docker/registry.go`）：解析 ref（Docker Hub 补 `library/`）→ `HEAD /v2/<repo>/manifests/<tag>`（Accept 含 OCI index / manifest list，返回的 digest 与 RepoDigests 一致）；401 时按 `WWW-Authenticate` 匿名取令牌；共用连接，令牌按 host|repo 缓存，令牌地址按 host 缓存（之后省掉 401 往返）。直接请求失败（私有仓库等）退回守护进程 `/distribution`（`CheckDigest`，返回 via=direct|daemon）。单个超时恢复 20s（直接请求最多 10s）。日志 `(direct N, daemon M)`，失败的逐条记录。本机实测每个约 0.55s。
+  - 新建 Compose 编辑器：YAML 上方 `compose.yaml | .env` 切换（窗口大小不变）；`.env` 列出 YAML 用到的变量，填值即可（有默认值显示 `Default: x`，TZ / PUID / PGID 聚焦时给建议值，密码遮住）；标签上的数字 = 没有默认值又没填的个数。`/api/docker/compose/save` 新增 `env`：写完 compose 文件后、启动前写入 `.env`（`AddEnv`：已有 `.env` 时只追加还没有的变量）。删掉了旧的「Needs X…」提示。
 - 第 11 批计划：备份 / 还原。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。

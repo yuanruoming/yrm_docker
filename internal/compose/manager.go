@@ -433,3 +433,35 @@ func (m *Manager) SaveEnv(dir, content string) error {
 	}
 	return os.WriteFile(path, []byte(content), mode)
 }
+
+var envKeyRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)
+
+// AddEnv writes the variables entered while creating a project. An existing .env is
+// kept: only lines whose variable it does not define yet are appended.
+func (m *Manager) AddEnv(dir, content string) error {
+	existing, exists, err := m.ReadEnv(dir)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return m.SaveEnv(dir, content)
+	}
+	have := map[string]bool{}
+	for _, mm := range envKeyRE.FindAllStringSubmatch(existing, -1) {
+		have[mm[1]] = true
+	}
+	var add []string
+	for _, line := range strings.Split(content, "\n") {
+		mm := envKeyRE.FindStringSubmatch(line)
+		if mm != nil && !have[mm[1]] {
+			add = append(add, line)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	if existing != "" && !strings.HasSuffix(existing, "\n") {
+		existing += "\n"
+	}
+	return m.SaveEnv(dir, existing+strings.Join(add, "\n")+"\n")
+}

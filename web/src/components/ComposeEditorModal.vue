@@ -1,6 +1,7 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
-import { yamlVariables } from '../lib/envfile'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { yamlVariables, serializeEnv, newEntry, suggestedValue, isSecretKey } from '../lib/envfile'
+import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
@@ -16,8 +17,30 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'saved'])
 
-// Variables the YAML needs that have no default (a new project has no .env yet).
-const unsetVars = computed(() => [...yamlVariables(form.content)].filter(([, d]) => !d).map(([k]) => k))
+// New projects: the variables the YAML uses can be filled in on the ".env" pane and are
+// written next to the compose file on save, so the first start already has them.
+const pane = ref('yaml') // yaml | env
+const envVals = reactive({})
+const revealed = ref(new Set())
+const vars = computed(() => [...yamlVariables(form.content)]) // [name, default]
+const envNeeded = computed(() => vars.value.filter(([k, d]) => !d && !envVals[k]).length)
+
+function envContent() {
+  return serializeEnv(vars.value.filter(([k]) => envVals[k]).map(([k]) => newEntry(k, envVals[k])))
+}
+function onEnvFocus(e, k, def) {
+  if (envVals[k] || def) return
+  const v = suggestedValue(k)
+  if (!v) return
+  envVals[k] = v
+  nextTick(() => e.target.select())
+}
+function toggleReveal(k) {
+  const s = new Set(revealed.value)
+  if (s.has(k)) s.delete(k)
+  else s.add(k)
+  revealed.value = s
+}
 
 const form = reactive({
   name: '',
@@ -115,14 +138,16 @@ function submit(start) {
     filename: form.filename,
     content: form.content,
     mode,
+    env: props.isNew ? envContent() : '',
     addToHome: start && props.isNew && addToHome.value,
   })
 }
 
 async function closeWithEsc() {
-  if (form.content !== original.value && !(await confirmDialog({
+  const changed = form.content !== original.value || Object.values(envVals).some(Boolean)
+  if (changed && !(await confirmDialog({
     title: 'Discard changes?',
-    message: 'Your edits to the YAML have not been saved.',
+    message: 'Your edits have not been saved.',
     confirmText: 'Discard',
     danger: true,
   }))) return
@@ -134,6 +159,9 @@ watch(() => props.open, (val) => {
   if (!val) return
   errorMsg.value = ''
   dirManuallyEdited.value = false
+  pane.value = 'yaml'
+  for (const k of Object.keys(envVals)) delete envVals[k]
+  revealed.value = new Set()
   if (props.isNew) {
     form.name = ''
     form.dir = props.defaultRoot
@@ -171,7 +199,13 @@ watch(() => props.open, (val) => {
       </div>
       <p v-else class="ce-path">{{ form.dir }}/{{ form.filename }}</p>
 
+      <div v-if="isNew" class="ce-seg">
+        <button :class="{ on: pane === 'yaml' }" @click="pane = 'yaml'">compose.yaml</button>
+        <button :class="{ on: pane === 'env' }" @click="pane = 'env'">.env<span v-if="envNeeded" class="ce-count">{{ envNeeded }}</span></button>
+      </div>
+
       <textarea
+        v-show="pane === 'yaml'"
         v-model="form.content"
         class="yaml-editor"
         spellcheck="false"
@@ -180,9 +214,29 @@ watch(() => props.open, (val) => {
         @keydown.tab.prevent="handleTab"
       ></textarea>
 
-      <p v-if="isNew" class="ce-vars">
-        <template v-if="unsetVars.length">Needs <b>{{ unsetVars.join(', ') }}</b>. Set them in the project's .env tab after saving.</template>
-      </p>
+      <div v-if="isNew" v-show="pane === 'env'" class="ce-env">
+        <template v-if="vars.length">
+          <div class="ce-env-row ce-env-head"><span>Name</span><span>Value</span></div>
+          <div v-for="[k, def] in vars" :key="k" class="ce-env-row">
+            <span class="ce-env-key">{{ k }}</span>
+            <div class="ce-env-val" :class="{ secret: isSecretKey(k) }">
+              <input
+                v-model="envVals[k]"
+                class="text-in"
+                :class="{ masked: isSecretKey(k) && !revealed.has(k) }"
+                :placeholder="def ? `Default: ${def}` : 'Not set'"
+                spellcheck="false"
+                autocomplete="off"
+                @focus="onEnvFocus($event, k, def)"
+              />
+              <button v-if="isSecretKey(k)" type="button" class="ce-eye" tabindex="-1" @click="toggleReveal(k)">
+                <Icon :name="revealed.has(k) ? 'eye-off' : 'eye'" :size="14" />
+              </button>
+            </div>
+          </div>
+        </template>
+        <p v-else class="ce-env-empty">This compose file doesn't use any variables.</p>
+      </div>
       <p v-if="errorMsg" class="msg-err">{{ errorMsg }}</p>
 
       <div class="ce-actions">
@@ -238,8 +292,80 @@ watch(() => props.open, (val) => {
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field.grow { flex: 1; min-width: 220px; }
 .field.name-field { width: 200px; }
-.ce-vars { min-height: 18px; margin-top: -4px; font-size: 12px; color: var(--c-text-3); }
-.ce-vars b { color: var(--c-accent-text); font-weight: 500; }
+.ce-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.06); align-self: flex-start; margin-bottom: -4px; }
+.ce-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ce-seg button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.ce-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.ce-env {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+}
+.ce-env-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 1.8fr);
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+}
+.ce-env-head { font-size: 11px; color: var(--c-text-3); padding-bottom: 2px; }
+.ce-env-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ce-env-val { position: relative; display: flex; }
+.ce-env-val .text-in {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.ce-env-val.secret .text-in { padding-right: 32px; }
+.ce-env-val .masked { -webkit-text-security: disc; text-security: disc; }
+.ce-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-text-3);
+  cursor: pointer;
+}
+.ce-eye:hover { color: var(--c-text); background: rgba(148, 163, 184, 0.14); }
+.ce-env-empty { height: 100%; display: grid; place-items: center; margin: 0; font-size: 13px; color: var(--c-text-3); }
 .ce-path { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: -4px; }
 .field label { font-size: 12px; color: var(--c-text-2); }
 .row { display: flex; gap: 6px; }

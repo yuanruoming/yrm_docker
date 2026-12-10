@@ -245,13 +245,13 @@ export function openEditCompose(p) {
   Object.assign(editor, { open: true, isNew: false, dir: p.dir })
 }
 
-export async function handleComposeSaved({ dir, filename, content, mode, addToHome }) {
+export async function handleComposeSaved({ dir, filename, content, mode, env, addToHome }) {
   editor.open = false
   if (mode === 'save') {
     try {
       await apiFetch('/api/docker/compose/save', {
         method: 'POST',
-        body: JSON.stringify({ dir, filename, content, mode: 'save' }),
+        body: JSON.stringify({ dir, filename, content, mode: 'save', env }),
       })
       toast.success('Compose file saved')
       await loadData()
@@ -260,7 +260,7 @@ export async function handleComposeSaved({ dir, filename, content, mode, addToHo
     }
     return
   }
-  const ok = await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode })
+  const ok = await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode, env })
   if (ok && addToHome) {
     const p = composeProjects.value.find((x) => x.dir === dir)
     if (p) await addContainersToHome(containersOf(p), { silentWhenNone: true })

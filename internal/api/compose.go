@@ -218,6 +218,7 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 		Filename string `json:"filename"`
 		Content  string `json:"content"`
 		Mode     string `json:"mode"` // save | up | build
+		Env      string `json:"env"`  // new projects: .env lines entered in the editor
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -228,6 +229,12 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
+	}
+	if strings.TrimSpace(body.Env) != "" {
+		if err := s.compose.AddEnv(dir, body.Env); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Could not write .env: " + err.Error()})
+			return
+		}
 	}
 
 	if body.Mode == "" || body.Mode == "save" {
