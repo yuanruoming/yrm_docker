@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -287,29 +288,23 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	flusher, _ := w.(http.Flusher)
-	fw := &flushWriter{w: w, flusher: flusher}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-
 	action := "down"
 	if body.Volumes {
 		action = "down-volumes"
 	}
-	_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
-	if err := s.compose.RunCompose(ctx, dir, "", action, nil, fw); err != nil {
-		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
-		return
-	}
-	_, _ = fmt.Fprintf(fw, "$ rm -rf %s\n", dir)
-	if err := s.compose.RemoveProjectDir(dir); err != nil {
-		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
-		return
-	}
-	_, _ = fmt.Fprintln(fw, "\n[done]")
+	s.runTask(w, r, dir, 5*time.Minute, func(ctx context.Context, fw io.Writer) {
+		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
+		if err := s.compose.RunCompose(ctx, dir, "", action, nil, fw); err != nil {
+			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+			return
+		}
+		_, _ = fmt.Fprintf(fw, "$ rm -rf %s\n", dir)
+		if err := s.compose.RemoveProjectDir(dir); err != nil {
+			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+			return
+		}
+		_, _ = fmt.Fprintln(fw, "\n[done]")
+	})
 }
 
 // handleComposeHashes returns the current config hash of each service, so the
@@ -327,22 +322,16 @@ func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, dir, filename, action string, services ...string) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	flusher, _ := w.(http.Flusher)
-	fw := &flushWriter{w: w, flusher: flusher}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-
 	target := action
 	if len(services) > 0 {
 		target += " " + strings.Join(services, " ")
 	}
-	_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", target, dir)
-	if err := s.compose.RunCompose(ctx, dir, filename, action, services, fw); err != nil {
-		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
-		return
-	}
-	_, _ = fmt.Fprintln(fw, "\n[done]")
+	s.runTask(w, r, dir, 15*time.Minute, func(ctx context.Context, fw io.Writer) {
+		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", target, dir)
+		if err := s.compose.RunCompose(ctx, dir, filename, action, services, fw); err != nil {
+			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
+			return
+		}
+		_, _ = fmt.Fprintln(fw, "\n[done]")
+	})
 }

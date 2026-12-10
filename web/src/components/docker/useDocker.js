@@ -56,6 +56,7 @@ async function doLoad(silent) {
     dockerHostInput.value = cfg.dockerHost || 'unix:///var/run/docker.sock'
     stackRoots.value = cfg.roots || ['/docker']
 
+    resumeTasks()
     if (overview.value.available) {
       const [ct, imgs, nets] = await Promise.all([
         apiFetch('/api/docker/containers'),
@@ -372,8 +373,48 @@ async function getCsrfHeader() {
   return me.csrfToken || ''
 }
 
+// Compose tasks run on the server; a request only follows the output. Task IDs this
+// page is already following, so resumeTasks() does not attach twice.
+const followed = new Set()
+
 // quiet: no progress window, only a progress toast (window on failure via "View details").
-async function streamTask(kind, subtitle, url, body, quiet = false) {
+function streamTask(kind, subtitle, url, body, quiet = false) {
+  return followStream(kind, subtitle, quiet, async () => {
+    const csrf = await getCsrfHeader()
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+        // Echoed back by GET /api/docker/tasks so a reloaded page can show the task again.
+        'X-Task-Label': encodeURIComponent(JSON.stringify({ kind, subtitle })),
+      },
+      body: JSON.stringify(body),
+    })
+  })
+}
+
+// After a reload: follow the compose tasks that are still running on the server.
+let resumed = false
+async function resumeTasks() {
+  if (resumed) return
+  resumed = true
+  let list = []
+  try {
+    list = (await apiFetch('/api/docker/tasks')).tasks || []
+  } catch {
+    return
+  }
+  for (const it of list) {
+    if (!it.running || followed.has(it.id)) continue
+    followed.add(it.id)
+    let label = {}
+    try { label = JSON.parse(decodeURIComponent(it.label || '')) } catch { /* no label */ }
+    followStream(label.kind || 'task', label.subtitle || it.dir, true, () => fetch(`/api/docker/tasks/${it.id}/stream`))
+  }
+}
+
+async function followStream(kind, subtitle, quiet, open) {
   const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
   const matchers = def.steps.map((st) => st.match || null)
   const fields = {
@@ -399,12 +440,9 @@ async function streamTask(kind, subtitle, url, body, quiet = false) {
 
   let ok = false
   try {
-    const csrf = await getCsrfHeader()
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify(body),
-    })
+    const res = await open()
+    const id = res.headers.get('X-Task-Id')
+    if (id) followed.add(id)
     if (!res.ok) {
       let msg = `Request failed (${res.status})`
       try { msg = (await res.json()).error || msg } catch { /* not JSON */ }

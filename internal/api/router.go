@@ -25,6 +25,7 @@ type Server struct {
 	docker  *docker.Client
 	compose *compose.Manager
 	webFS   fs.FS
+	tasks   *taskManager
 }
 
 // NewRouter constructs the Chi router with API routes and embedded SPA fallback.
@@ -35,6 +36,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		docker:  dockerClient,
 		compose: composeMgr,
 		webFS:   webDist,
+		tasks:   newTaskManager(),
 	}
 	go s.cleanupAfterSelfUpdate()
 
@@ -112,6 +114,8 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/docker/compose/action", s.handleComposeAction)
 			protected.Post("/docker/compose/delete", s.handleComposeDelete)
 			protected.Post("/docker/compose/external-action", s.handleComposeExternalAction)
+			protected.Get("/docker/tasks", s.handleTaskList)
+			protected.Get("/docker/tasks/{id}/stream", s.handleTaskStream)
 			protected.Post("/docker/compose/self-update", s.handleSelfUpdate)
 			protected.Get("/docker/compose/self-update", s.handleSelfUpdateStatus)
 		})

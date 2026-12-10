@@ -1,0 +1,190 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Compose tasks run on the server, not inside the HTTP request that started them:
+// closing or reloading the page no longer interrupts a half-done `up -d`. The request
+// only follows the output; GET /docker/tasks lists running tasks and
+// GET /docker/tasks/{id}/stream follows one again from the start.
+
+const (
+	taskOutputLimit = 4 << 20          // keep at most 4 MB of output per task
+	taskKeepAfter   = 10 * time.Minute // finished tasks stay listed this long
+)
+
+type task struct {
+	ID      string
+	Dir     string
+	Label   string // opaque JSON from the UI (kind, title…), echoed back when listing
+	Started time.Time
+
+	mu       sync.Mutex
+	out      []byte
+	done     bool
+	finished time.Time
+	wake     chan struct{} // closed on every write / finish
+}
+
+func (t *task) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.out) < taskOutputLimit {
+		room := taskOutputLimit - len(t.out)
+		if len(p) > room {
+			t.out = append(t.out, p[:room]...)
+			t.out = append(t.out, "\n[output truncated]\n"...)
+		} else {
+			t.out = append(t.out, p...)
+		}
+	}
+	close(t.wake)
+	t.wake = make(chan struct{})
+	return len(p), nil
+}
+
+func (t *task) finish() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.done = true
+	t.finished = time.Now()
+	close(t.wake)
+	t.wake = make(chan struct{})
+}
+
+// read returns the output from offset on, whether the task is over, and a channel
+// that is closed when there is more.
+func (t *task) read(from int) ([]byte, bool, <-chan struct{}) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var chunk []byte
+	if from < len(t.out) {
+		chunk = append([]byte(nil), t.out[from:]...)
+	}
+	return chunk, t.done, t.wake
+}
+
+type taskManager struct {
+	mu    sync.Mutex
+	tasks map[string]*task
+}
+
+func newTaskManager() *taskManager {
+	return &taskManager{tasks: map[string]*task{}}
+}
+
+// start registers a task, refusing a second one for the same project folder.
+func (m *taskManager) start(dir, label string) (*task, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, t := range m.tasks {
+		t.mu.Lock()
+		done, finished := t.done, t.finished
+		t.mu.Unlock()
+		if done && time.Since(finished) > taskKeepAfter {
+			delete(m.tasks, id)
+			continue
+		}
+		if !done && dir != "" && t.Dir == dir {
+			return nil, false
+		}
+	}
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	if len(label) > 2048 {
+		label = ""
+	}
+	t := &task{ID: hex.EncodeToString(b), Dir: dir, Label: label, Started: time.Now(), wake: make(chan struct{})}
+	m.tasks[t.ID] = t
+	return t, true
+}
+
+func (m *taskManager) get(id string) *task {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tasks[id]
+}
+
+// runTask starts fn in the background (detached from the request, with its own
+// timeout) and streams its output to this request while the client stays.
+func (s *Server) runTask(w http.ResponseWriter, r *http.Request, dir string, timeout time.Duration, fn func(ctx context.Context, out io.Writer)) {
+	t, ok := s.tasks.start(dir, r.Header.Get("X-Task-Label"))
+	if !ok {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Another task is still running for this project."})
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		defer t.finish()
+		defer func() {
+			if v := recover(); v != nil {
+				_, _ = fmt.Fprintf(t, "\n[error] internal error: %v\n", v)
+			}
+		}()
+		fn(ctx, t)
+	}()
+	w.Header().Set("X-Task-Id", t.ID)
+	s.followTask(w, r, t)
+}
+
+func (s *Server) followTask(w http.ResponseWriter, r *http.Request, t *task) {
+	fw := startTextStream(w)
+	off := 0
+	for {
+		chunk, done, wake := t.read(off)
+		if len(chunk) > 0 {
+			off += len(chunk)
+			if _, err := fw.Write(chunk); err != nil {
+				return
+			}
+			continue
+		}
+		if done {
+			return
+		}
+		select {
+		case <-wake:
+		case <-r.Context().Done():
+			return // the task keeps running
+		}
+	}
+}
+
+func (s *Server) handleTaskList(w http.ResponseWriter, _ *http.Request) {
+	type item struct {
+		ID      string `json:"id"`
+		Dir     string `json:"dir"`
+		Label   string `json:"label"`
+		Running bool   `json:"running"`
+		Started int64  `json:"started"`
+	}
+	s.tasks.mu.Lock()
+	list := make([]item, 0, len(s.tasks.tasks))
+	for _, t := range s.tasks.tasks {
+		t.mu.Lock()
+		list = append(list, item{ID: t.ID, Dir: t.Dir, Label: t.Label, Running: !t.done, Started: t.Started.Unix()})
+		t.mu.Unlock()
+	}
+	s.tasks.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i].Started < list[j].Started })
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": list})
+}
+
+func (s *Server) handleTaskStream(w http.ResponseWriter, r *http.Request) {
+	t := s.tasks.get(pathParam(r, "id"))
+	if t == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+		return
+	}
+	s.followTask(w, r, t)
+}

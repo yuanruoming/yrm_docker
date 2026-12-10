@@ -312,7 +312,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 删除「Updated X ago」（同样依赖 LastTagTime，一直拿不到）和 `ImageTagTime`。
   - 新建 Compose 的 `.env` 数字：位置常驻（0 时透明），YAML 停止输入 0.5s 后才重新计算变量；切到 .env 或保存时立即计算。
 - 10.3 实测反馈（并入 10.3 修正）：`.env` 数字只有点开 .env 才出现——watch 写在 `form` 声明之前，Vue 收集依赖时 TDZ 报错被吞，watch 失效；已移到 `form` 之后。进度窗口里图层行有的带 `✔`、有的不带，左右错一格，而且带 `✔` 的行匹配不到图层、不会原地更新；`TaskProgressModal` 的 `LAYER_RE` 允许前面有状态符号，图层行统一成 4 空格缩进、不带符号。yrm_home 更新后仍显示 Update available：是升级前的旧检查记录没有 local_id（一次性），需要用 nginx 降级重打 tag 的方法验证。
-- 第 11 批计划：备份 / 还原。
+- 10.3.1 实测：通过（nginx 测试改用 yrm_home 镜像验证，进度窗口对齐等有更新时再测）。
+- **第 11A 批：Compose 任务不依赖网页连接**（🧪 代码已完成，等待实测）
+  - 原因：Compose 命令用的是请求的 context，刷新 / 关闭网页会中断正在执行的 `up -d`，可能留下「旧容器删了、新的没建」。
+  - `internal/api/tasks.go`：`runTask` 在后台 goroutine 执行（自己的超时：命令 15 分钟、删除 5 分钟），请求只跟随输出（断开不影响任务）；输出最多保留 4MB；结束 10 分钟后清除。**同一项目目录同时只允许一个任务**（409）。`GET /api/docker/tasks` 列出任务（带前端给的 `X-Task-Label`，URL 编码的 JSON：kind / subtitle），`GET /api/docker/tasks/{id}/stream` 从头重放并继续跟随。
+  - 已改：compose action（含单服务）、保存并启动、Update、Delete。External 操作（Engine API，很快）和自更新（本来就由辅助容器执行）不变。
+  - 前端：`streamTask` → `followStream`；响应头 `X-Task-Id` 记入 `followed`；Docker 第一次加载数据时 `resumeTasks()` 接回还在跑的任务（进度 Toast，点开看窗口，结束照常 Toast）。
+- 第 11B 批计划：备份 / 还原（zip：yrm_home 数据库 + 壁纸 / 图标 + 各项目 compose 文件和 .env；不含数据卷、不含会话；还原先列出内容再勾选，已存在的项目默认不覆盖；手动，不定时）。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 

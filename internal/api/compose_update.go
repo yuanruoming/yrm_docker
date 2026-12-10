@@ -59,19 +59,20 @@ func (s *Server) isSelfProject(ctx context.Context, project string) bool {
 
 // streamComposeUpdate runs `pull` then `up -d` and reports which services got a new image.
 func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir, filename, project string) {
-	fw := startTextStream(w)
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
-
 	project = strings.TrimSpace(project)
 	if project == "" {
 		project = filepath.Base(dir)
 	}
-	if s.isSelfProject(ctx, project) {
-		_, _ = fmt.Fprintln(fw, "[error] yrm_home cannot update itself in place; use self-update")
+	if s.isSelfProject(r.Context(), project) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home cannot update itself in place; use self-update"})
 		return
 	}
+	s.runTask(w, r, dir, 15*time.Minute, func(ctx context.Context, fw io.Writer) {
+		s.composeUpdate(ctx, fw, dir, filename, project)
+	})
+}
 
+func (s *Server) composeUpdate(ctx context.Context, fw io.Writer, dir, filename, project string) {
 	before := s.projectImages(ctx, project)
 
 	_, _ = fmt.Fprintf(fw, "$ docker compose pull (%s)\n", dir)
