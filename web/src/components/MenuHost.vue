@@ -10,6 +10,7 @@ const pos = ref({ top: 0, left: 0 })
 const query = ref('')
 const active = ref(-1) // keyboard / hover highlight, index into `visible`
 const lockedHeight = ref(0) // searchable menus keep their opening size while filtering
+const scrolls = ref(false) // list taller than the menu: reserve room for the scrollbar
 
 function place() {
   const el = menuRef.value
@@ -115,8 +116,12 @@ watch(() => [menuState.open, menuState.x, menuState.y, menuState.anchor, menuSta
   query.value = ''
   active.value = -1
   lockedHeight.value = 0
+  scrolls.value = false
   if (!menuState.open) return
   place()
+  await nextTick()
+  const list = listRef.value
+  scrolls.value = !!list && list.scrollHeight > list.clientHeight + 1
   await nextTick()
   place()
   // Size and side are decided once, here; typing in the search box never moves the menu.
@@ -151,7 +156,7 @@ onUnmounted(() => listen(false))
       <Icon name="search" :size="13" />
       <input ref="inputRef" v-model="query" type="text" :placeholder="menuState.placeholder" spellcheck="false" autocomplete="off" />
     </label>
-    <div ref="listRef" class="mh-list">
+    <div ref="listRef" class="mh-list" :class="{ scrolls }">
       <div v-if="noMatch" class="mh-empty">{{ menuState.empty }}</div>
       <template v-for="(item, i) in visible" :key="i">
         <div v-if="item.sep" class="mh-sep"></div>
@@ -200,6 +205,13 @@ onUnmounted(() => listen(false))
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+/* A long list gets its own scrollbar lane instead of the bar covering the right-side text. */
+.mh-list.scrolls {
+  scrollbar-gutter: stable;
+  padding-right: 3px;
   display: flex;
   flex-direction: column;
   gap: 1px;

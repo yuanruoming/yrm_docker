@@ -35,7 +35,7 @@ function goProject(c) {
             <div class="c-title">
               <span class="c-name">{{ c.name }}</span>
               <span class="pill" :class="containerStatus(c).cls"><i></i>{{ containerStatus(c).label }}</span>
-              <button v-if="c.composeProject" class="badge compose clickable" title="Open project" @click.stop="goProject(c)">{{ c.composeProject }}</button>
+              <button v-if="c.composeProject" class="badge compose clickable" @click.stop="goProject(c)">{{ c.composeProject }}</button>
             </div>
             <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
           </div>
@@ -46,8 +46,8 @@ function goProject(c) {
             </template>
           </div>
           <div class="item-actions" @click.stop>
-            <button v-if="c.state !== 'running'" class="prim-btn start" title="Start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
-            <button v-else class="prim-btn stop" title="Stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+            <button v-if="c.state !== 'running'" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
+            <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
             <ActionMenu :items="containerMenu(c)" />
           </div>
         </div>

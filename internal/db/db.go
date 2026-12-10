@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS sessions (
 	last_seen_at INTEGER NOT NULL,
 	remember INTEGER NOT NULL DEFAULT 1
 );
+
+-- Result of the last manual "Check for Updates" per image reference (e.g. nginx:latest).
+CREATE TABLE IF NOT EXISTS image_updates (
+	ref TEXT PRIMARY KEY,
+	remote_digest TEXT NOT NULL DEFAULT '',
+	checked_at INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT ''
+);
 `
 	if _, err := s.DB.Exec(schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)

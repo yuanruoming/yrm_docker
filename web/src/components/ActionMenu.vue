@@ -6,7 +6,7 @@ import Icon from './Icon.vue'
 // ••• button that opens the shared menu (see MenuHost). items: same format as lib/menu.js.
 const props = defineProps({
   items: { type: Array, default: () => [] },
-  title: { type: String, default: 'More actions' },
+  title: { type: String, default: '' },
   dot: Boolean, // small badge: something in the menu needs attention
 })
 

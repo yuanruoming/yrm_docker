@@ -147,7 +147,7 @@ watch(() => props.open, (val) => {
     <div class="ce-card">
       <header class="ce-head">
         <h3>{{ isNew ? 'New Compose' : `Edit · ${form.name}` }}</h3>
-        <button class="icon-btn" title="Close" @click="emit('close')">
+        <button class="icon-btn" @click="emit('close')">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </button>
       </header>

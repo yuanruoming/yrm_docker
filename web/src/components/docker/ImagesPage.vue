@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
-import { images, formatBytes, removeImage } from './useDocker'
+import { images, formatBytes, removeImage, imageCheck, pullImageUpdate, timeAgo } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
 
@@ -15,13 +15,27 @@ const filtered = computed(() => {
   )
 })
 
+const availableCount = computed(() => images.value.filter((img) => img.update === 'available').length)
+
 function imageMenu(img) {
-  return [{ label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) }]
+  return [
+    img.update === 'available' && { label: 'Pull Update', icon: 'pull', action: () => pullImageUpdate(img) },
+    img.update === 'available' && { sep: true },
+    { label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) },
+  ]
 }
 </script>
 
 <template>
   <div class="ct-page">
+    <div class="img-status">
+      <template v-if="imageCheck.checking">Checking for updates…</template>
+      <template v-else-if="imageCheck.lastChecked">
+        Last checked {{ timeAgo(imageCheck.lastChecked) }}
+        <template v-if="availableCount"> · <b>{{ availableCount }} update{{ availableCount === 1 ? '' : 's' }} available</b></template>
+      </template>
+      <template v-else>Not checked for updates yet</template>
+    </div>
     <div class="card-list">
       <div v-for="img in filtered" :key="img.id" class="item-card" @contextmenu="openContextMenu($event, imageMenu(img))">
         <div class="item-main static">
@@ -31,8 +45,12 @@ function imageMenu(img) {
               <span class="c-name">{{ img.repoTags[0] }}</span>
               <span v-if="img.containers > 0" class="pill running"><i></i>In use</span>
               <span v-else class="pill stopped">Unused</span>
+              <span v-if="img.update === 'available'" class="pill update">Update available</span>
+              <span v-else-if="img.update === 'failed'" class="pill stopped" :title="img.updateError">Check failed</span>
             </div>
-            <div class="c-sub">{{ img.shortId }} · {{ formatBytes(img.size) }}</div>
+            <div class="c-sub">
+              {{ img.shortId }} · {{ formatBytes(img.size) }}<template v-if="img.lastUpdated"> · Updated {{ timeAgo(img.lastUpdated) }}</template><template v-else-if="img.update === 'local'"> · Built locally</template>
+            </div>
           </div>
           <div class="item-actions">
             <ActionMenu :items="imageMenu(img)" />

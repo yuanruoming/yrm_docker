@@ -78,3 +78,10 @@
 
 /* Native dropdown lists follow the dark theme (Windows renders them separately). */
 select option { background-color: #1b2130; color: #f1f5f9; }
+
+/* Field left empty / malformed on submit (see lib/validate.js; no browser bubbles). */
+.is-invalid,
+.is-invalid:focus {
+  border-color: var(--c-danger) !important;
+  box-shadow: 0 0 0 3px var(--c-danger-soft) !important;
+}

@@ -528,7 +528,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
             <div class="app-title">{{ app.name }}</div>
             <div class="app-sub">{{ app.url }}</div>
           </div>
-          <button class="btn small pin-btn" :class="{ on: app.pinned }" :title="app.pinned ? 'Unpin from Dock' : 'Pin to Dock'" @click="togglePin(app)">
+          <button class="btn small pin-btn" :class="{ on: app.pinned }" @click="togglePin(app)">
             <Icon :name="app.pinned ? 'pin' : 'unpin'" :size="13" /><span>{{ app.pinned ? 'Pinned' : 'Pin' }}</span>
           </button>
           <button class="btn small" @click="openEditApp(app)"><Icon name="edit" :size="13" /><span>Edit</span></button>
@@ -590,7 +590,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
               title="Include in slideshow"
               @click.stop="togglePlaylistItem(wp)"
             ><Icon v-if="isInPlaylist(wp)" name="check" :size="12" /></button>
-            <button class="wp-del" title="Delete" @click.stop="removeWallpaper(wp)"><Icon name="x" :size="12" /></button>
+            <button class="wp-del" @click.stop="removeWallpaper(wp)"><Icon name="x" :size="12" /></button>
           </div>
         </div>
       </div>

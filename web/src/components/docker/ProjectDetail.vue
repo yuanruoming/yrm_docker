@@ -12,7 +12,7 @@ import { useLiveStats } from './liveStats'
 import {
   view, loadData, containersOf, projectStatus, containerStatus, portLinks, externalHint, SELF_HINT,
   composeMenu, runComposeAction, runServiceAction, openContainer, containerContextMenu, formatMem,
-  allRunning, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard, addToHomeItem,
+  allRunning, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard, addToHomeItem, updatesOf,
 } from './useDocker'
 import { openContextMenu } from '../../lib/menu'
 
@@ -34,6 +34,7 @@ const members = computed(() => containersOf(p.value))
 const logSources = computed(() => members.value.map((c) => ({ id: c.id, label: c.composeService || c.name })))
 const runningMembers = computed(() => members.value.filter((c) => c.state === 'running'))
 const changed = computed(() => pendingOf(p.value))
+const updates = computed(() => updatesOf(p.value))
 
 // ---- YAML editing (inline) ----
 const yaml = ref('')
@@ -201,10 +202,10 @@ function showTerminal(c) {
         <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_home') }}</div>
       </div>
       <div class="item-actions">
-        <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : running ? 'Start the stopped services' : 'Start'" @click="runComposeAction(p, 'up')">
+        <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'up')">
           <Icon name="play" :size="12" /><span>Start</span>
         </button>
-        <button v-else class="prim-btn stop" :disabled="p.self" :title="p.self ? SELF_HINT : 'Stop'" @click="runComposeAction(p, 'stop')">
+        <button v-else class="prim-btn stop" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'stop')">
           <Icon name="stop" :size="11" /><span>Stop</span>
         </button>
         <ActionMenu :items="composeMenu(p, true)" :dot="changed.length > 0" />
@@ -227,6 +228,11 @@ function showTerminal(c) {
           <span>The YAML has changed for <b>{{ changed.join(', ') }}</b>. Build to apply it.</span>
           <button class="btn small" @click="runComposeAction(p, 'build')"><Icon name="build" :size="13" /><span>Build</span></button>
         </div>
+        <div v-if="updates.length" class="pj-notice info">
+          <Icon name="update" :size="15" />
+          <span>New image available for <b>{{ updates.join(', ') }}</b>.<template v-if="!p.dir"> Update it from its own folder.</template><template v-else-if="!p.running"> Start the project to update it.</template></span>
+          <button v-if="p.dir && p.running" class="btn small" @click="runComposeAction(p, 'update')"><Icon name="update" :size="13" /><span>Update</span></button>
+        </div>
 
         <div class="card svc-table">
           <div class="svc-row svc-headrow">
@@ -234,9 +240,9 @@ function showTerminal(c) {
           </div>
           <div v-for="c in members" :key="c.id" class="svc-row" @contextmenu="serviceMenu($event, c)">
             <span class="dot" :class="containerStatus(c).cls"></span>
-            <button class="svc-name" title="Open container" @click="openContainer(c)">{{ c.composeService || c.name }}</button>
+            <button class="svc-name" @click="openContainer(c)">{{ c.composeService || c.name }}</button>
             <span class="svc-cell">{{ c.status }}</span>
-            <span class="svc-cell muted" :title="c.image">{{ c.image }}</span>
+            <span class="svc-cell muted svc-img" :title="c.image"><span>{{ c.image }}</span><span v-if="c.updateAvailable" class="pill update">Update</span></span>
             <span class="ports">
               <template v-for="pl in portLinks(c)" :key="pl.label">
                 <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>

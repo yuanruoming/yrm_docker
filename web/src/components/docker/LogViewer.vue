@@ -223,9 +223,9 @@ onUnmounted(disconnect)
       </select>
       <input v-model="search" class="text-in lv-search" placeholder="Filter lines…" />
       <span class="lv-status" :class="status" :title="status"></span>
-      <button class="btn small" :class="{ primary: follow }" title="Keep scrolling to new lines" @click="follow = !follow; scrollToEnd()">Follow</button>
-      <button class="btn small" title="Copy shown lines" @click="copyVisible">Copy</button>
-      <button class="btn small" title="Download shown lines as .txt" @click="downloadVisible">Download</button>
+      <button class="btn small" :class="{ primary: follow }" @click="follow = !follow; scrollToEnd()">Follow</button>
+      <button class="btn small" @click="copyVisible">Copy</button>
+      <button class="btn small" @click="downloadVisible">Download</button>
     </div>
     <div ref="boxRef" class="lv-box selectable" @scroll="onScroll">
       <div v-for="l in visible" :key="l.seq" class="lv-line">

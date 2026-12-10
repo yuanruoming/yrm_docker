@@ -98,7 +98,7 @@ const details = computed(() => ({
         <div class="c-title">
           <span class="dt-name">{{ c.name }}</span>
           <span class="pill" :class="containerStatus(c).cls"><i></i>{{ containerStatus(c).label }}</span>
-          <button v-if="c.composeProject" class="badge compose clickable" title="Open project" @click="goProject">{{ c.composeProject }}</button>
+          <button v-if="c.composeProject" class="badge compose clickable" @click="goProject">{{ c.composeProject }}</button>
         </div>
         <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
       </div>

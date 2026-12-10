@@ -138,6 +138,9 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 
 第 2.5 批实测：确认弹窗通过；Account 逻辑通过，要求改横排 → 并入 3A。
 
+### 管理中心原则（用户定）
+**让用户知道有什么变化，但不要擅自替用户决定什么时候改变系统。** 不做后台自动检查 / 自动更新；只标记，由用户手动触发。以后真有无人值守需求再考虑自动检查。
+
 ### 方向调整：Docker 管理改版（参考 Synology DSM / fnOS：不必很专业，日常功能齐全，结果用人话说，原始日志按需展开）
 - 侧边栏本来就有，保留；导航名保持 `Compose`（不改名 Projects）。
 - 拆分：**3A** 框架+卡片+••• 菜单+进度窗口（含原第 7 项） → **3B** Update（pull + up -d，比较前后镜像 ID；yrm_home 自更新用辅助容器执行）+ External 可控（原第 3 项）→ **3C** Overview（原第 6 项）+ Network（原第 8 项）。
@@ -278,6 +281,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 进度窗口完全固定：高度固定 500px，删掉结果框和底部按钮，只留 ×（运行中 = 隐藏，继续后台执行）。结果一律 Toast（窗口开着也弹；隐藏时失败 Toast 带 View details）；窗口里只有步骤 + 原始输出。
   - 共用菜单 `MenuHost`：item 新增 `heading`（分组标题）、`status`（状态点）、`meta`（右侧灰字）、`keywords`、`always`（搜索时保留）；`openMenuForAnchor(el, items, { search, placeholder, empty })`。有搜索框时打开瞬间锁定高度和弹出方向，打字不动；↑↓ / 回车 / Esc；菜单内滚动不再关闭菜单。
   - Add App 的 Container 选择：Suggested 放最前，按 Compose 项目分组（无项目归 Other），每行状态点 + 公开端口；超过 8 个容器才出现搜索框；最后一项 None (don't link)。
+- 8.4 实测：通过。反馈：悬停提示太多、浏览器「请填写此字段」气泡、菜单滚动条挡字 → 并入第 9 批。
+- **第 9 批：镜像更新检查（只手动）+ 小修**（🧪 代码已完成，等待实测）
+  - 小修：去掉一看就懂的按钮提示（×、最大化、刷新、•••、有文字的按钮）；只留置灰原因和纯图标小按钮的提示。`lib/validate.js`（main.js 安装）拦截 `invalid` 事件：不弹浏览器气泡，字段加 `.is-invalid` 红框并聚焦第一个，输入后消失。MenuHost 列表溢出时才留滚动条位置（`.scrolls`）。
+  - 后端：`internal/api/image_updates.go`、`internal/docker/updates.go`、`internal/db/image_updates.go`（表 `image_updates`，设置 `image_updates_checked_at`）。`POST /api/docker/image-updates/check`：对有 RepoDigests 的镜像的每个 tag 调 Docker `/distribution/{ref}/json`（不下载），4 并发、单个 20s。全部失败时不更新 Last Checked、返回 502；单个失败保留旧 digest 并记错误。
+  - `/api/docker/images` 每个镜像带 `update`（available / current / failed / local）、`updateError`、`lastUpdated`（Docker 的 `Metadata.LastTagTime`，按镜像 ID 缓存），以及顶层 `lastChecked`。本地拉取时间晚于检查时间 → 视为 current（避免检查后又更新造成误报）。
+  - `/api/docker/containers` 每个容器带 `updateAvailable`：检查结果显示有新版本，或容器的 Image 显示为 `sha256:`（新镜像已拉取、tag 已移走，只差重建）。
+  - 前端：Images 顶栏 `Check for Updates`；页面顶部一行 `Last checked … · N updates available`；镜像卡片 `Update available`（蓝色 pill）/ `Check failed`（悬停看原因）/ `Updated 3 days ago` / `Built locally`；••• 有 Pull Update。Compose 卡片 `Update available`；项目详情 Info 蓝色提示条 + Update 按钮（停止或 External 时只有文字）；服务表格镜像后面 `Update` 小标签。**没有橙点、没有通知、没有后台轮询。**
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

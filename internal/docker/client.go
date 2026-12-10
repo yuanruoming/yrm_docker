@@ -167,6 +167,8 @@ type ContainerSummary struct {
 	Networks []ContainerNet `json:"networks"`
 	// Mounts, so the detail page can draw its Storage rows without waiting for inspect.
 	Mounts []ContainerMount `json:"mounts"`
+	// A newer image exists for this container (from the last manual check, or already pulled).
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 }
 
 // ContainerMount is one bind mount or volume of a container.
@@ -478,6 +480,12 @@ type ImageSummary struct {
 	Size       int64    `json:"size"`
 	Created    int64    `json:"created"`
 	Containers int64    `json:"containers"`
+	// Registry digests (repo@sha256:…) the image was pulled as; empty for locally built images.
+	RepoDigests []string `json:"-"`
+	// Filled by the API layer from the last manual update check (see image_updates.go).
+	Update      string `json:"update,omitempty"` // available | current | failed | local
+	UpdateError string `json:"updateError,omitempty"`
+	LastUpdated int64  `json:"lastUpdated,omitempty"` // when this image was pulled / tagged locally
 }
 
 // NetworkSummary represents a Docker network. Containers is filled by the API
@@ -510,11 +518,12 @@ var SystemNetworks = map[string]bool{"bridge": true, "host": true, "none": true}
 // ListImages returns all local Docker images.
 func (c *Client) ListImages(ctx context.Context) ([]ImageSummary, error) {
 	var raw []struct {
-		ID         string   `json:"Id"`
-		RepoTags   []string `json:"RepoTags"`
-		Size       int64    `json:"Size"`
-		Created    int64    `json:"Created"`
-		Containers int64    `json:"Containers"`
+		ID          string   `json:"Id"`
+		RepoTags    []string `json:"RepoTags"`
+		RepoDigests []string `json:"RepoDigests"`
+		Size        int64    `json:"Size"`
+		Created     int64    `json:"Created"`
+		Containers  int64    `json:"Containers"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/images/json", nil, &raw); err != nil {
 		return nil, err
@@ -536,6 +545,8 @@ func (c *Client) ListImages(ctx context.Context) ([]ImageSummary, error) {
 			Size:       img.Size,
 			Created:    img.Created,
 			Containers: img.Containers,
+
+			RepoDigests: img.RepoDigests,
 		})
 	}
 	return out, nil

@@ -31,7 +31,7 @@ function runAction(t) {
         </span>
         <span class="tst-msg">{{ t.message }}</span>
         <button v-if="t.action" class="tst-act" @click.stop="runAction(t)">{{ t.action.label }}</button>
-        <button v-if="t.kind !== 'progress'" class="tst-x" title="Dismiss" @click.stop="dismiss(t.id)">
+        <button v-if="t.kind !== 'progress'" class="tst-x" @click.stop="dismiss(t.id)">
           <Icon name="x" :size="13" />
         </button>
       </div>

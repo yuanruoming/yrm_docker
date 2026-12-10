@@ -29,7 +29,7 @@ useEscape(() => props.open, () => emit('close'))
         >
           <header class="bm-head">
             <h3 class="bm-title">{{ title }}</h3>
-            <button type="button" class="icon-btn" title="Close" @click="emit('close')">
+            <button type="button" class="icon-btn" @click="emit('close')">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
             </button>
           </header>

@@ -54,6 +54,7 @@ func (s *Server) handleDockerContainers(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
+	s.annotateContainers(ctx, list)
 	writeJSON(w, http.StatusOK, map[string]any{"containers": list})
 }
 
@@ -213,7 +214,8 @@ func (s *Server) handleDockerImages(w http.ResponseWriter, r *http.Request) {
 			images[i].Containers = used[images[i].ID]
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"images": images})
+	s.annotateImages(ctx, images)
+	writeJSON(w, http.StatusOK, map[string]any{"images": images, "lastChecked": s.store.ImageUpdatesCheckedAt()})
 }
 
 func (s *Server) handleDockerPullImage(w http.ResponseWriter, r *http.Request) {

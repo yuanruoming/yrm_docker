@@ -63,6 +63,7 @@ async function doLoad(silent) {
       ])
       containers.value = ct.containers || []
       images.value = imgs.images || []
+      imageCheck.lastChecked = imgs.lastChecked || 0
       networks.value = nets.networks || []
       occupiedPorts.value = nets.ports || []
     } else {
@@ -108,6 +109,11 @@ export function formatMem(bytes) {
 
 export function projectKey(p) {
   return p.name + '|' + (p.dir || '')
+}
+
+// Services whose image has a newer version (last manual check, or already pulled).
+export function updatesOf(p) {
+  return containersOf(p).filter((c) => c.updateAvailable).map((c) => c.composeService || c.name)
 }
 
 export function containersOf(p) {
@@ -667,6 +673,63 @@ export async function pullImage() {
   } finally {
     pullDialog.busy = false
   }
+}
+
+// ---- Manual update check: asks the registries, downloads nothing, never runs on its own.
+export const imageCheck = reactive({ lastChecked: 0, checking: false })
+
+export async function checkImageUpdates() {
+  if (imageCheck.checking) return
+  imageCheck.checking = true
+  const pt = toast.progress('Checking for image updates…')
+  try {
+    const res = await apiFetch('/api/docker/image-updates/check', { method: 'POST' })
+    imageCheck.lastChecked = res.lastChecked || imageCheck.lastChecked
+    await loadData(true)
+    let msg = res.available
+      ? `${res.available} image update${res.available === 1 ? '' : 's'} available`
+      : 'All images are up to date'
+    if (res.failed) msg += ` · ${res.failed} could not be checked`
+    toast.success(msg)
+  } catch (e) {
+    toast.error(`Check failed: ${e.message}`)
+  } finally {
+    toast.dismiss(pt)
+    imageCheck.checking = false
+  }
+}
+
+// Pull the newer version of a tag. Containers keep the old image until their project is updated.
+export async function pullImageUpdate(img) {
+  const tag = img.repoTags[0]
+  const pt = toast.progress(`Pulling ${tag}…`)
+  try {
+    await apiFetch('/api/docker/images/pull', { method: 'POST', body: JSON.stringify({ image: tag }) })
+    toast.success(`${tag} pulled. Update its Compose project to use it.`)
+    await loadData(true)
+  } catch (e) {
+    toast.error(`Pull failed: ${e.message}`)
+  } finally {
+    toast.dismiss(pt)
+  }
+}
+
+// "3 hours ago"; `nowTick` moves every minute so these labels stay current.
+export const nowTick = ref(Date.now())
+setInterval(() => { nowTick.value = Date.now() }, 60000)
+
+export function timeAgo(ts) {
+  if (!ts) return ''
+  const sec = Math.max(0, Math.round(nowTick.value / 1000 - ts))
+  if (sec < 60) return 'just now'
+  const units = [[86400 * 30, 'month'], [86400, 'day'], [3600, 'hour'], [60, 'minute']]
+  for (const [n, name] of units) {
+    if (sec >= n) {
+      const v = Math.floor(sec / n)
+      return `${v} ${name}${v === 1 ? '' : 's'} ago`
+    }
+  }
+  return 'just now'
 }
 
 export async function removeImage(img) {

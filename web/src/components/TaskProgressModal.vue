@@ -132,7 +132,7 @@ useEscape(() => props.task.open, tryClose)
           <h3>{{ task.title }}</h3>
           <p v-if="task.subtitle" class="tp-sub">{{ task.subtitle }}</p>
         </div>
-        <button class="tp-x" :title="task.running ? 'Hide — keeps running in background' : 'Close'" @click="tryClose">
+        <button class="tp-x" @click="tryClose">
           <Icon name="x" :size="16" />
         </button>
       </header>

@@ -17,7 +17,7 @@ import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
 import {
   loading, loadData, composeProjects, containers, projectKey, startEvents, stopEvents,
-  view, closeDetail, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup,
+  view, closeDetail, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup, imageCheck, checkImageUpdates,
 } from './docker/useDocker'
 
 const props = defineProps({ open: Boolean })
@@ -121,13 +121,14 @@ async function refresh() {
 
     <template #actions>
       <input v-if="searchable && !inDetail" v-model="query" class="text-in head-search" placeholder="Search..." />
-      <button v-if="tab !== 'settings'" class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" title="Refresh" @click="refresh">
+      <button v-if="tab !== 'settings'" class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" @click="refresh">
         <Icon name="restart" :size="15" />
       </button>
       <template v-if="!inDetail">
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
         <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork"><Icon name="plus" :size="13" /><span>New Network</span></button>
         <template v-if="tab === 'images'">
+          <button class="btn small" :disabled="imageCheck.checking" @click="checkImageUpdates"><Icon name="update" :size="13" /><span>{{ imageCheck.checking ? 'Checking…' : 'Check for Updates' }}</span></button>
           <ActionMenu :items="imagesHeaderMenu" />
           <button class="btn primary small" @click="openPull"><Icon name="plus" :size="13" /><span>Add Image</span></button>
         </template>
