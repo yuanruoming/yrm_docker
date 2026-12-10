@@ -1,7 +1,8 @@
 // Each wallpaper keeps its own framing: { x, y } focus point in %, zoom and dim.
 // Stored in the wallpaper_frames setting as JSON, keyed by file name.
 
-export const DEFAULT_FRAME = { x: 50, y: 50, scale: 1, dim: 0.2 }
+// No dim unless a photo is given one: wallpapers show as uploaded.
+export const DEFAULT_FRAME = { x: 50, y: 50, scale: 1, dim: 0 }
 
 export function wallpaperName(url) {
   return (url || '').split('/').pop()
@@ -18,11 +19,11 @@ export function parseFrames(raw) {
 
 const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : fallback)
 
-// The frame of one wallpaper. Not adjusted yet: centred, with the old global dim.
+// The frame of one wallpaper. Not adjusted yet: centred, no dim.
 // The single wallpaper chosen before frames existed keeps its old position.
 export function frameOf(settings, url) {
   const saved = parseFrames(settings.wallpaper_frames)[wallpaperName(url)]
-  const dim = num(settings.wallpaper_dim, DEFAULT_FRAME.dim)
+  const dim = DEFAULT_FRAME.dim
   if (saved) {
     return {
       x: num(saved.x, 50),
