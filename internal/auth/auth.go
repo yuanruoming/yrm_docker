@@ -50,7 +50,7 @@ type failRecord struct {
 	lockedUntil time.Time
 }
 
-// Manager handles admin credential verification, rate limiting, and 30-day sliding sessions.
+// Manager handles admin credential verification, login rate limiting and sliding sessions.
 type Manager struct {
 	store      *db.Store
 	mu         sync.Mutex
@@ -169,9 +169,7 @@ func (m *Manager) readCredentials() (username, hash string) {
 	return username, hash
 }
 
-// IsSetupRequired returns true if no admin account (username + password) exists yet.
-// Databases from older versions that only hold an auto-generated password hash (no
-// username) are treated as uninitialized, so the owner can create a proper account.
+// IsSetupRequired returns true until an admin username and password both exist.
 func (m *Manager) IsSetupRequired() bool {
 	user, hash := m.readCredentials()
 	return user == "" || hash == ""

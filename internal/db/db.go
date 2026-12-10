@@ -105,15 +105,15 @@ CREATE TABLE IF NOT EXISTS image_updates (
 		}
 	}
 
-	// v3: sessions remember whether "Remember me" was ticked (existing ones count as remembered).
+	// sessions.remember: whether "Remember me" was ticked (sessions without it count as remembered).
 	if !s.hasColumn("sessions", "remember") {
 		if _, err := s.DB.Exec(`ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 1`); err != nil {
 			return fmt.Errorf("migrate sessions.remember: %w", err)
 		}
 	}
 
-	// v2: session tokens are stored as SHA-256 hashes. Drop sessions created by older
-	// versions (plaintext tokens) once, so they cannot be reused from a leaked DB file.
+	// Session tokens are stored as SHA-256 hashes. A database without this marker may
+	// hold plaintext tokens, so its sessions are dropped once (everyone signs in again).
 	var hashed string
 	_ = s.DB.QueryRow(`SELECT value FROM settings WHERE key = 'admin_sessions_hashed'`).Scan(&hashed)
 	if hashed != "1" {
@@ -162,15 +162,6 @@ func (s *Store) seedDefaults() error {
 			return fmt.Errorf("seed setting %s: %w", k, err)
 		}
 	}
-	// Display name is "YRM Home" (identifiers stay yrm_home); fix the interim default.
-	if _, err := s.DB.Exec(`UPDATE settings SET value = 'YRM Home' WHERE key = 'site_title' AND value = 'yrm_home'`); err != nil {
-		return fmt.Errorf("migrate site_title: %w", err)
-	}
-	// The avatar feature was removed; drop its leftover settings.
-	if _, err := s.DB.Exec(`DELETE FROM settings WHERE key IN ('avatar_url', 'avatar_pos_x', 'avatar_pos_y', 'avatar_scale')`); err != nil {
-		return fmt.Errorf("drop avatar settings: %w", err)
-	}
-
 	return nil
 }
 

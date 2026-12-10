@@ -82,7 +82,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 			protected.Put("/settings", s.handleUpdateSettings)
 
-			// Docker Center (Phase 3 & 4)
+			// Docker
 			protected.Get("/docker/overview", s.handleDockerOverview)
 			protected.Get("/docker/containers", s.handleDockerContainers)
 			protected.Get("/docker/containers/{id}", s.handleDockerInspect)

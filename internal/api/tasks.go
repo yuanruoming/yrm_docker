@@ -13,7 +13,7 @@ import (
 )
 
 // Compose tasks run on the server, not inside the HTTP request that started them:
-// closing or reloading the page no longer interrupts a half-done `up -d`. The request
+// closing or reloading the page never interrupts a half-done `up -d`. The request
 // only follows the output; GET /docker/tasks lists running tasks and
 // GET /docker/tasks/{id}/stream follows one again from the start.
 

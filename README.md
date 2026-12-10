@@ -8,8 +8,11 @@
 docker compose up -d
 ```
 
-首次打开面板点击 **Settings** 或 **Docker**，会弹出 **Initial Setup**，设置管理员用户名和密码（至少 8 位）。
-凭据以 bcrypt 哈希保存在 `data/home.db`，不会出现在 YAML 里。之后用 Username + Password 解锁。
+打开 `http://<主机 IP>:10443`。第一次打开是 **Initial Setup**，设置管理员用户名和密码（至少 8 位）；之后打开都是登录页。
+凭据以 bcrypt 哈希保存在 `data/home.db`，不会出现在 YAML 里。
+
+需要挂载的目录：`./data`（数据库、壁纸、图标）、`/var/run/docker.sock`、Compose 项目根目录（默认 `/docker`）。
+镜像带有健康检查，`docker ps` 里显示 `(healthy)` 表示服务和数据库都正常。
 
 > 部署后请立即完成初始化：在完成之前，第一个打开页面的人可以创建管理员。
 > 若面板可能被他人先访问，设置 `REQUIRE_SETUP_TOKEN=true`，初始化时需要输入 `docker logs yrm_home` 中打印的令牌。
@@ -35,6 +38,13 @@ docker compose up -d
 - 登录时勾选 Remember me 保持登录 90 天（使用即续期）；不勾选则关闭浏览器后失效。
 - 已内置：登录失败 5 次锁定 60 秒（按真实 IP）、写操作 CSRF 校验、WebSocket 同源校验、会话令牌哈希存储、修改密码后注销其他设备、CSP / X-Frame-Options 等安全响应头、上传/抓取的 SVG 在沙箱中提供。
 
+## 更新与备份
+
+- **更新 yrm_home**：Docker › Compose › yrm_home 的 ••• › Update。由一个临时辅助容器拉取新镜像并重建 yrm_home，页面会自动重新连接。需要 Compose 目录和 `data` 都是挂载卷。
+- **检查镜像更新**：Docker › Images › Check for Updates，只检查、不下载；有新版本的项目会标 `Update available`，由你决定何时更新。
+- **备份**：Settings › Backup › Download Backup，得到一个 zip，包含首页设置、应用、分类、壁纸、图标，以及每个 Compose 项目的 compose 文件和 `.env`。不含管理员账号、登录会话和容器数据卷。`.env` 可能含密码，请妥善保存。
+- **还原**：Settings › Backup › Choose Backup File…，先列出内容，勾选后还原。已存在的项目默认不覆盖；还原后不会自动启动任何项目。
+
 ## 长期维护
 
 - 面板本身可以长期不改动。但 Compose 操作使用镜像内自带的 `docker compose` 命令：**宿主机 Docker 升级大版本后，请重新构建一次镜像**（重跑 GitHub Actions 或推一个 commit），以带上新版 `docker-cli` / `compose`，避免出现客户端 API 版本过旧的错误。代码不需要修改。
@@ -44,4 +54,11 @@ docker compose up -d
 ```bash
 cd web && npm install && npm run dev     # 前端 :5173，代理 /api 到 :10443
 go run ./cmd/server                       # 后端 :10443（需先 npm run build 生成 web/dist）
+```
+
+测试（不需要 Docker）：
+
+```bash
+go test ./...                             # 后端
+cd web && npm test                        # 前端（.env 解析）
 ```

@@ -342,7 +342,7 @@ function finishTask(t) {
   t.running = false
   if (t.progressToast) toast.dismiss(t.progressToast)
   t.progressToast = 0
-  // The window has no result box: the outcome is always a toast. "View details" only when hidden.
+  // The outcome is always a toast; "View details" only when the window is hidden.
   const visible = t.open && task.value === t
   const first = (t.summary || '').split('\n')[0]
   if (t.ok) toast.success(`${taskLabel(t)}: ${first}`)

@@ -1,0 +1,108 @@
+package compose
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func newTestProject(t *testing.T) (*Manager, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return &Manager{Roots: []string{root}}, root, dir
+}
+
+func TestIsAllowedPath(t *testing.T) {
+	m, root, dir := newTestProject(t)
+	cases := map[string]bool{
+		root:                                   true,
+		dir:                                    true,
+		filepath.Join(dir, "not-yet", "there"): true,
+		filepath.Join(root, "..", "elsewhere"): false,
+		filepath.Dir(root):                     false,
+		root + "-sibling":                      false, // shares the prefix, but is not inside
+	}
+	for p, want := range cases {
+		if got := m.IsAllowedPath(p); got != want {
+			t.Errorf("IsAllowedPath(%s) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestRemoveProjectDir(t *testing.T) {
+	m, root, dir := newTestProject(t)
+
+	if err := m.RemoveProjectDir(root); err == nil {
+		t.Error("removing a stack root must be refused")
+	}
+	plain := filepath.Join(root, "no-compose")
+	_ = os.MkdirAll(plain, 0o755)
+	if err := m.RemoveProjectDir(plain); err == nil {
+		t.Error("a folder without a compose file must be refused")
+	}
+	outside := t.TempDir()
+	_ = os.WriteFile(filepath.Join(outside, "docker-compose.yml"), []byte("services: {}\n"), 0o644)
+	if err := m.RemoveProjectDir(outside); err == nil {
+		t.Error("a folder outside the stack roots must be refused")
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Error("the outside folder was touched")
+	}
+
+	if err := m.RemoveProjectDir(dir); err != nil {
+		t.Fatalf("removing a project: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Error("project folder still exists")
+	}
+}
+
+func TestAddEnv(t *testing.T) {
+	m, _, dir := newTestProject(t)
+	envPath := filepath.Join(dir, ".env")
+
+	// No .env yet: written as given.
+	if err := m.AddEnv(dir, "A=1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(envPath); string(b) != "A=1\n" {
+		t.Errorf("new .env = %q", b)
+	}
+
+	// Existing .env: its values win, only new variables are appended.
+	_ = os.WriteFile(envPath, []byte("# keep me\nA=1"), 0o600)
+	if err := m.AddEnv(dir, "A=2\nB=3\n"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(envPath)
+	if string(b) != "# keep me\nA=1\nB=3\n" {
+		t.Errorf("merged .env = %q", b)
+	}
+	if st, _ := os.Stat(envPath); st != nil && st.Mode().Perm() != 0o600 && os.PathSeparator == '/' {
+		t.Errorf("permissions changed to %v", st.Mode().Perm())
+	}
+
+	// Nothing new: file left alone.
+	if err := m.AddEnv(dir, "B=9\n"); err != nil {
+		t.Fatal(err)
+	}
+	if b2, _ := os.ReadFile(envPath); string(b2) != string(b) {
+		t.Errorf(".env changed although nothing was new: %q", b2)
+	}
+}
+
+func TestSaveEnvNeedsComposeFile(t *testing.T) {
+	m, root, _ := newTestProject(t)
+	empty := filepath.Join(root, "empty")
+	_ = os.MkdirAll(empty, 0o755)
+	if err := m.SaveEnv(empty, "A=1\n"); err == nil {
+		t.Error(".env must not be written where there is no compose file")
+	}
+}

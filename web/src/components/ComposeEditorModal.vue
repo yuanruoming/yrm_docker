@@ -62,7 +62,7 @@ const form = reactive({
 
 const loading = ref(false)
 
-// (Declared after `form`: a watcher set up before it could not track form.content.)
+// Must come after `form`: a watcher created earlier cannot track form.content.
 watch(() => form.content, (v) => {
   clearTimeout(varsTimer)
   varsTimer = setTimeout(() => { varsSource.value = v }, 500)

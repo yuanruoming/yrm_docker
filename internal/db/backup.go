@@ -121,7 +121,7 @@ func (s *Store) loadTable(tx *sql.Tx, table string, rows []map[string]any) error
 		var names []string
 		var args []any
 		for k, v := range row {
-			if cols[k] { // columns this version no longer has are skipped
+			if cols[k] { // a backup from another version may carry columns this table lacks
 				names = append(names, k)
 				args = append(args, jsonValue(v))
 			}

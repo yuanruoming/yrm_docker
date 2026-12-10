@@ -360,7 +360,7 @@ onUnmounted(() => {
 
     <footer v-if="authenticated" class="dock-shell" :class="{ 'over-window': showSettings || showDocker }">
       <div class="dock">
-        <!-- Native macOS Launchpad 3x3 grid icon -->
+        <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
           <div class="system-tile all-tile">
             <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
@@ -392,12 +392,12 @@ onUnmounted(() => {
 
         <div class="dock-sep"></div>
 
-        <!-- Docker Center Icon -->
+        <!-- Docker -->
         <button class="dock-btn" data-label="Docker" @click="openTarget('docker')">
           <SystemTile name="docker" />
         </button>
 
-        <!-- Settings Icon -->
+        <!-- Settings -->
         <button class="dock-btn" data-label="Settings" @click="openTarget('settings')">
           <SystemTile name="settings" />
         </button>

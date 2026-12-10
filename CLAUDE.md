@@ -330,8 +330,15 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - **第 12 批：Backup 排版 + 健康检查**（🧪 代码已完成，等待实测）
   - Backup 页改成 Account 式整宽列表：Back Up / Restore 两行，按钮在行右侧（上传后 Restore 行右侧变成 Cancel / Restore Selected）；内容清单是下方整宽卡片，占满剩余高度、内部滚动。
   - 健康检查：`/api/health` 检查数据库（Docker 不可用不算不健康），返回版本；`yrm_home healthcheck` 子命令（按 LISTEN_ADDR 的端口请求 127.0.0.1，退出码 0 / 1）；Dockerfile `HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3`。
-- 之后路线：13 手机检查（用户先提供手机截图）→ 14 自动化测试 + 注释清理 → Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。
-- **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
+- 12 实测：全部通过（docker ps 显示 healthy，healthcheck 返回 0）。健康状态显示在 Containers 页的副标题和容器详情 State，Compose 页不显示（有意：unhealthy 由 Overview 横幅提醒）。
+- **手机检查：不做**。用户平时只用电脑，从未用手机打开过。以后真的在手机上不好用时，按截图只修那一处。
+- **第 14 批：自动化测试 + 注释清理**（🧪 代码已完成，等待实测；不改功能）
+  - 新测试：`compose/manager_test.go`（IsAllowedPath、RemoveProjectDir 拒绝根目录 / 无 compose 文件 / 根目录外、AddEnv 不覆盖已有变量、SaveEnv 需要 compose 文件）、`docker/updates_test.go`（NormalizeRef、HasDigest）、`api/image_updates_test.go`（annotateImages 各种状态、checkableRefs）。前端 `web/src/lib/envfile.test.js`（Node 自带 `node:test`，`npm test`）。
+  - **以后改动后自检：`go test ./...` + `cd web && npm test` + `npm run build`。**
+  - 注释：删改版历史和过时说明（Phase 3 & 4、30-day、v2/v3 标签、Native macOS…）；删掉两段一次性迁移（site_title 临时默认值、头像设置清理，用户的库早已执行过）。
+  - README：部署（10443、登录页、需要挂载的目录、健康检查）、更新与备份、测试命令。
+- 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。
+- **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
