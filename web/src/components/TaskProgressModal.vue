@@ -30,7 +30,7 @@ const BAR_RE = /\s*\[[=>\s-]*\]\s*/
 // Layer lines all get the same indent and no mark, so they line up while they update.
 function tidy(line) {
   const layer = LAYER_RE.exec(line)
-  if (layer) line = `    ${layer[1]} ${layer[2]}`
+  if (layer) line = `  ${layer[1]} ${layer[2]}`
   if (!BAR_RE.test(line)) return line
   const m = /([\d.]+)\s*([kMG]?B)\s*\/\s*([\d.]+)\s*([kMG]?B)/.exec(line)
   const indent = /^\s*/.exec(line)[0]

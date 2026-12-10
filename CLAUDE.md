@@ -52,7 +52,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network / DockerSettings 各页
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue）
+  SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
@@ -318,7 +318,14 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - `internal/api/tasks.go`：`runTask` 在后台 goroutine 执行（自己的超时：命令 15 分钟、删除 5 分钟），请求只跟随输出（断开不影响任务）；输出最多保留 4MB；结束 10 分钟后清除。**同一项目目录同时只允许一个任务**（409）。`GET /api/docker/tasks` 列出任务（带前端给的 `X-Task-Label`，URL 编码的 JSON：kind / subtitle），`GET /api/docker/tasks/{id}/stream` 从头重放并继续跟随。
   - 已改：compose action（含单服务）、保存并启动、Update、Delete。External 操作（Engine API，很快）和自更新（本来就由辅助容器执行）不变。
   - 前端：`streamTask` → `followStream`；响应头 `X-Task-Id` 记入 `followed`；Docker 第一次加载数据时 `resumeTasks()` 接回还在跑的任务（进度 Toast，点开看窗口，结束照常 Toast）。
-- 第 11B 批计划：备份 / 还原（zip：yrm_home 数据库 + 壁纸 / 图标 + 各项目 compose 文件和 .env；不含数据卷、不含会话；还原先列出内容再勾选，已存在的项目默认不覆盖；手动，不定时）。
+- 11A 实测：直接关掉标签页后任务照样完成（第 3 条）通过；其余按通过记录。
+- **第 11B 批：备份 / 还原**（🧪 代码已完成，等待实测）
+  - Settings 新增 Backup 页（`BackupPage.vue`，图标 `archive`）。
+  - `GET /api/backup` 下载 zip：`manifest.json`（app / format / version / created / 数量 / projects[{name, dir, file, env, path}]）、`home.json`（settings + categories + apps，`db.ExportHome`）、`media/wallpapers|icons/*`、`projects/<n>/<compose 文件>` 和 `.env`。**不含**账号（`admin_*` 设置）、会话、`image_updates_checked_at`、容器数据卷。
+  - 还原两步：`POST /api/backup/inspect`（上传，存为 `DATA_DIR/restore-pending.zip`，返回内容和每个项目 exists / allowed）→ `POST /api/backup/restore {home, projects:[index]}`。Home = 先写媒体文件，再 `db.ImportHome`（事务：清空 apps / categories 后按当前表的列插入，settings 逐个覆盖；账号不动）。项目 = `SaveYAML` + `SaveEnv`，不启动。`DELETE /api/backup/pending` 丢弃上传。
+  - 前端：已存在的项目默认不勾；不在 stack roots 内的项目不能选；确认弹窗说明会替换 / 覆盖什么；还原 Home 后 `emit('refresh')` 重新载入首页数据。
+  - 进度窗口图层行缩进 4 → 2 格。
+  - 测试：`internal/db/backup_test.go`（导出导入、账号不受影响）、`internal/api/backup_test.go`（下载 zip → 删除 → 还原）。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 

@@ -11,6 +11,7 @@ import WindowShell from './WindowShell.vue'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
 import AboutPage from './AboutPage.vue'
+import BackupPage from './BackupPage.vue'
 
 const props = defineProps({
   open: Boolean,
@@ -25,6 +26,7 @@ const NAV = [
   { key: 'apps', label: 'Apps', icon: 'apps' },
   { key: 'personalize', label: 'Personalize', icon: 'palette' },
   { key: 'account', label: 'Account', icon: 'user' },
+  { key: 'backup', label: 'Backup', icon: 'archive' },
 ]
 const NAV_BOTTOM = [{ key: 'about', label: 'About', icon: 'info' }]
 const heading = computed(() => [...NAV, ...NAV_BOTTOM].find((n) => n.key === tab.value)?.label || '')
@@ -601,6 +603,9 @@ defineExpose({ openTab, openAddApp, openEditApp })
 
     <!-- ABOUT -->
     <AboutPage v-if="tab === 'about'" />
+
+    <!-- BACKUP -->
+    <BackupPage v-if="tab === 'backup'" @restored="emit('refresh')" />
 
     <!-- ACCOUNT -->
     <div v-if="tab === 'account'" class="page account">
