@@ -22,14 +22,19 @@ let parsedLen = 0 // how much of task.output has been parsed
 let partial = '' // text after the last newline
 let timer = null
 
-const LAYER_RE = /^\s*([0-9a-f]{12})\s+(.*)$/
+// A layer line, with or without compose's status mark in front ("✔ 057c… Pull complete").
+const LAYER_RE = /^\s*(?:[^\s0-9a-f]\s+)?([0-9a-f]{12})\s+(.*)$/
 const BAR_RE = /\s*\[[=>\s-]*\]\s*/
 
 // "163e… Extracting [=====>   ]  8.8MB/29.7MB" → "163e… Extracting 8.8MB / 29.7MB (30%)"
+// Layer lines all get the same indent and no mark, so they line up while they update.
 function tidy(line) {
+  const layer = LAYER_RE.exec(line)
+  if (layer) line = `    ${layer[1]} ${layer[2]}`
   if (!BAR_RE.test(line)) return line
   const m = /([\d.]+)\s*([kMG]?B)\s*\/\s*([\d.]+)\s*([kMG]?B)/.exec(line)
-  let out = line.replace(BAR_RE, ' ').replace(/\s+/g, ' ').trim()
+  const indent = /^\s*/.exec(line)[0]
+  let out = indent + line.replace(BAR_RE, ' ').replace(/\s+/g, ' ').trim()
   if (m) {
     const unit = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 }
     const pct = Math.min(100, Math.round(((+m[1] * (unit[m[2]] || 1)) / (+m[3] * (unit[m[4]] || 1))) * 100))

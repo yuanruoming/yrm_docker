@@ -26,10 +26,6 @@ const revealed = ref(new Set())
 // through half-typed names ($G, $GR, …).
 const varsSource = ref('')
 let varsTimer = 0
-watch(() => form.content, (v) => {
-  clearTimeout(varsTimer)
-  varsTimer = setTimeout(() => { varsSource.value = v }, 500)
-})
 function showPane(name) {
   if (name === 'env') {
     clearTimeout(varsTimer)
@@ -65,6 +61,12 @@ const form = reactive({
 })
 
 const loading = ref(false)
+
+// (Declared after `form`: a watcher set up before it could not track form.content.)
+watch(() => form.content, (v) => {
+  clearTimeout(varsTimer)
+  varsTimer = setTimeout(() => { varsSource.value = v }, 500)
+})
 // YAML as last loaded / created, to detect unsaved edits.
 const original = ref('')
 const errorMsg = ref('')

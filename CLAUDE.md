@@ -311,6 +311,7 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 修：不经过 Check、直接用 Compose Update / 自更新更新后，仍显示 Update available。原因：「检查后又拉过」依赖 Docker 的 `LastTagTime`，用户的 Docker（containerd 镜像存储）不填这个字段。改为 `image_updates.local_id`：检查时记下 tag 对应的本地镜像 ID，之后 ID 变了 = 检查后更新过 → 算 current（`staleResult`）。旧数据没有 local_id，再检查一次后生效。
   - 删除「Updated X ago」（同样依赖 LastTagTime，一直拿不到）和 `ImageTagTime`。
   - 新建 Compose 的 `.env` 数字：位置常驻（0 时透明），YAML 停止输入 0.5s 后才重新计算变量；切到 .env 或保存时立即计算。
+- 10.3 实测反馈（并入 10.3 修正）：`.env` 数字只有点开 .env 才出现——watch 写在 `form` 声明之前，Vue 收集依赖时 TDZ 报错被吞，watch 失效；已移到 `form` 之后。进度窗口里图层行有的带 `✔`、有的不带，左右错一格，而且带 `✔` 的行匹配不到图层、不会原地更新；`TaskProgressModal` 的 `LAYER_RE` 允许前面有状态符号，图层行统一成 4 空格缩进、不带符号。yrm_home 更新后仍显示 Update available：是升级前的旧检查记录没有 local_id（一次性），需要用 nginx 降级重打 tag 的方法验证。
 - 第 11 批计划：备份 / 还原。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
