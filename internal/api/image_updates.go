@@ -25,23 +25,24 @@ const (
 )
 
 // checkableRefs lists the tags worth asking a registry about: pulled images (locally
-// built ones have no repo digest) that some container uses, never <none>.
-func checkableRefs(images []docker.ImageSummary, inUse map[string]bool) []string {
-	seen := map[string]bool{}
+// built ones have no repo digest) that some container uses, never <none>. The map
+// gives the local image each tag points to now.
+func checkableRefs(images []docker.ImageSummary, inUse map[string]bool) ([]string, map[string]string) {
+	seen := map[string]string{}
 	var refs []string
 	for _, img := range images {
 		if len(img.RepoDigests) == 0 || !inUse[img.ID] {
 			continue
 		}
 		for _, t := range img.RepoTags {
-			if strings.HasPrefix(t, "<none>") || seen[t] {
+			if _, dup := seen[t]; dup || strings.HasPrefix(t, "<none>") {
 				continue
 			}
-			seen[t] = true
+			seen[t] = img.ID
 			refs = append(refs, t)
 		}
 	}
-	return refs
+	return refs, seen
 }
 
 // handleImageUpdateCheck streams one JSON object per line:
@@ -64,7 +65,7 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	for _, c := range containers {
 		inUse[c.ImageID] = true
 	}
-	refs := checkableRefs(images, inUse)
+	refs, localID := checkableRefs(images, inUse)
 	prev, _ := s.store.ListImageUpdates()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -110,9 +111,9 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 					msg = "The registry did not answer in time"
 				}
 				log.Printf("[updates] %s failed via %s after %.1fs: %v", ref, how, took[i].Seconds(), err)
-				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: old.RemoteDigest, CheckedAt: old.CheckedAt, Error: msg}
+				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: old.RemoteDigest, CheckedAt: old.CheckedAt, Error: msg, LocalID: old.LocalID}
 			} else {
-				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: digest, CheckedAt: now}
+				results[i] = db.ImageUpdate{Ref: ref, RemoteDigest: digest, CheckedAt: now, LocalID: localID[ref]}
 			}
 			send(map[string]int32{"done": doneCount.Add(1)})
 		}(i, ref)
@@ -167,7 +168,15 @@ func (s *Server) handleImageUpdateCheck(w http.ResponseWriter, r *http.Request) 
 	}})
 }
 
-// annotateImages fills Update / UpdateError / LastUpdated from the stored check results.
+// A check result is about the local image the tag pointed to at the time. If the tag
+// now points to another image, it was pulled since (Compose update, self-update, a
+// manual pull…) and the old answer says nothing about it: count it as current.
+// (Docker's LastTagTime cannot be used for this: the containerd image store leaves it empty.)
+func staleResult(u db.ImageUpdate, imageID string) bool {
+	return u.LocalID != "" && u.LocalID != imageID
+}
+
+// annotateImages fills Update / UpdateError from the stored check results.
 func (s *Server) annotateImages(ctx context.Context, images []docker.ImageSummary) {
 	results, _ := s.store.ListImageUpdates()
 	for i := range images {
@@ -178,7 +187,6 @@ func (s *Server) annotateImages(ctx context.Context, images []docker.ImageSummar
 			}
 			continue
 		}
-		img.LastUpdated = s.docker.ImageTagTime(ctx, img.ID)
 		var available, current, failed bool
 		for _, t := range img.RepoTags {
 			u, ok := results[t]
@@ -193,8 +201,7 @@ func (s *Server) annotateImages(ctx context.Context, images []docker.ImageSummar
 			if u.RemoteDigest == "" {
 				continue
 			}
-			// Pulled again after the check → whatever we learned then is stale.
-			if docker.HasDigest(img.RepoDigests, u.RemoteDigest) || img.LastUpdated > u.CheckedAt {
+			if docker.HasDigest(img.RepoDigests, u.RemoteDigest) || staleResult(u, img.ID) {
 				current = true
 			} else {
 				available = true
@@ -236,10 +243,7 @@ func (s *Server) annotateContainers(ctx context.Context, list []docker.Container
 			}
 		}
 		img, ok := byID[c.ImageID]
-		if !ok || len(img.RepoDigests) == 0 || docker.HasDigest(img.RepoDigests, u.RemoteDigest) {
-			continue
-		}
-		if s.docker.ImageTagTime(ctx, img.ID) > u.CheckedAt {
+		if !ok || len(img.RepoDigests) == 0 || docker.HasDigest(img.RepoDigests, u.RemoteDigest) || staleResult(u, img.ID) {
 			continue
 		}
 		c.UpdateAvailable = true

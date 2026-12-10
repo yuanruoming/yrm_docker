@@ -49,7 +49,7 @@ function imageMenu(img) {
               <span v-else-if="img.update === 'failed'" class="pill stopped" :title="img.updateError">Check failed</span>
             </div>
             <div class="c-sub">
-              {{ img.shortId }} · {{ formatBytes(img.size) }}<template v-if="img.lastUpdated"> · Updated {{ timeAgo(img.lastUpdated) }}</template><template v-else-if="img.update === 'local'"> · Built locally</template>
+              {{ img.shortId }} · {{ formatBytes(img.size) }}<template v-if="img.update === 'local'"> · Built locally</template>
             </div>
           </div>
           <div class="item-actions">

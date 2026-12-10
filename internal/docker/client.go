@@ -485,7 +485,6 @@ type ImageSummary struct {
 	// Filled by the API layer from the last manual update check (see image_updates.go).
 	Update      string `json:"update,omitempty"` // available | current | failed | local
 	UpdateError string `json:"updateError,omitempty"`
-	LastUpdated int64  `json:"lastUpdated,omitempty"` // when this image was pulled / tagged locally
 }
 
 // NetworkSummary represents a Docker network. Containers is filled by the API

@@ -12,13 +12,14 @@ type ImageUpdate struct {
 	RemoteDigest string
 	CheckedAt    int64 // unix seconds of the last successful check of this ref
 	Error        string
+	LocalID      string // image ID the tag pointed to on this host when it was checked
 }
 
 const imageUpdatesCheckedKey = "image_updates_checked_at"
 
 // ListImageUpdates returns all stored check results keyed by reference.
 func (s *Store) ListImageUpdates() (map[string]ImageUpdate, error) {
-	rows, err := s.DB.Query(`SELECT ref, remote_digest, checked_at, error FROM image_updates`)
+	rows, err := s.DB.Query(`SELECT ref, remote_digest, checked_at, error, local_id FROM image_updates`)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +27,7 @@ func (s *Store) ListImageUpdates() (map[string]ImageUpdate, error) {
 	out := map[string]ImageUpdate{}
 	for rows.Next() {
 		var u ImageUpdate
-		if err := rows.Scan(&u.Ref, &u.RemoteDigest, &u.CheckedAt, &u.Error); err != nil {
+		if err := rows.Scan(&u.Ref, &u.RemoteDigest, &u.CheckedAt, &u.Error, &u.LocalID); err != nil {
 			return nil, err
 		}
 		out[u.Ref] = u
@@ -45,8 +46,8 @@ func (s *Store) SaveImageUpdates(list []ImageUpdate) error {
 		return err
 	}
 	for _, u := range list {
-		if _, err := tx.Exec(`INSERT INTO image_updates(ref, remote_digest, checked_at, error) VALUES(?, ?, ?, ?)`,
-			u.Ref, u.RemoteDigest, u.CheckedAt, u.Error); err != nil {
+		if _, err := tx.Exec(`INSERT INTO image_updates(ref, remote_digest, checked_at, error, local_id) VALUES(?, ?, ?, ?, ?)`,
+			u.Ref, u.RemoteDigest, u.CheckedAt, u.Error, u.LocalID); err != nil {
 			return err
 		}
 	}

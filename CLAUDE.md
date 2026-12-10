@@ -306,6 +306,11 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - **第 10.2 批**（🧪 代码已完成，等待实测）
   - 更新检查改为**后端直接问仓库**（`internal/docker/registry.go`）：解析 ref（Docker Hub 补 `library/`）→ `HEAD /v2/<repo>/manifests/<tag>`（Accept 含 OCI index / manifest list，返回的 digest 与 RepoDigests 一致）；401 时按 `WWW-Authenticate` 匿名取令牌；共用连接，令牌按 host|repo 缓存，令牌地址按 host 缓存（之后省掉 401 往返）。直接请求失败（私有仓库等）退回守护进程 `/distribution`（`CheckDigest`，返回 via=direct|daemon）。单个超时恢复 20s（直接请求最多 10s）。日志 `(direct N, daemon M)`，失败的逐条记录。本机实测每个约 0.55s。
   - 新建 Compose 编辑器：YAML 上方 `compose.yaml | .env` 切换（窗口大小不变）；`.env` 列出 YAML 用到的变量，填值即可（有默认值显示 `Default: x`，TZ / PUID / PGID 聚焦时给建议值，密码遮住）；标签上的数字 = 没有默认值又没填的个数。`/api/docker/compose/save` 新增 `env`：写完 compose 文件后、启动前写入 `.env`（`AddEnv`：已有 `.env` 时只追加还没有的变量）。删掉了旧的「Needs X…」提示。
+- 10.2 实测：通过（7 个镜像 2.4s / 1.0s，全部 direct）。反馈 → 10.3。
+- **第 10.3 批**（🧪 代码已完成，等待实测）
+  - 修：不经过 Check、直接用 Compose Update / 自更新更新后，仍显示 Update available。原因：「检查后又拉过」依赖 Docker 的 `LastTagTime`，用户的 Docker（containerd 镜像存储）不填这个字段。改为 `image_updates.local_id`：检查时记下 tag 对应的本地镜像 ID，之后 ID 变了 = 检查后更新过 → 算 current（`staleResult`）。旧数据没有 local_id，再检查一次后生效。
+  - 删除「Updated X ago」（同样依赖 LastTagTime，一直拿不到）和 `ImageTagTime`。
+  - 新建 Compose 的 `.env` 数字：位置常驻（0 时透明），YAML 停止输入 0.5s 后才重新计算变量；切到 .env 或保存时立即计算。
 - 第 11 批计划：备份 / 还原。
 - **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。

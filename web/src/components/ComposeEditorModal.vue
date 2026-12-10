@@ -22,7 +22,22 @@ const emit = defineEmits(['close', 'saved'])
 const pane = ref('yaml') // yaml | env
 const envVals = reactive({})
 const revealed = ref(new Set())
-const vars = computed(() => [...yamlVariables(form.content)]) // [name, default]
+// Re-read the variables only once typing pauses, so the count does not flicker
+// through half-typed names ($G, $GR, …).
+const varsSource = ref('')
+let varsTimer = 0
+watch(() => form.content, (v) => {
+  clearTimeout(varsTimer)
+  varsTimer = setTimeout(() => { varsSource.value = v }, 500)
+})
+function showPane(name) {
+  if (name === 'env') {
+    clearTimeout(varsTimer)
+    varsSource.value = form.content
+  }
+  pane.value = name
+}
+const vars = computed(() => [...yamlVariables(varsSource.value)]) // [name, default]
 const envNeeded = computed(() => vars.value.filter(([k, d]) => !d && !envVals[k]).length)
 
 function envContent() {
@@ -132,6 +147,8 @@ function hasBuildSection(yamlText) {
 const addToHome = ref(true)
 
 function submit(start) {
+  clearTimeout(varsTimer)
+  varsSource.value = form.content
   const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
   emit('saved', {
     dir: form.dir.trim(),
@@ -160,6 +177,7 @@ watch(() => props.open, (val) => {
   errorMsg.value = ''
   dirManuallyEdited.value = false
   pane.value = 'yaml'
+  varsSource.value = ''
   for (const k of Object.keys(envVals)) delete envVals[k]
   revealed.value = new Set()
   if (props.isNew) {
@@ -200,8 +218,8 @@ watch(() => props.open, (val) => {
       <p v-else class="ce-path">{{ form.dir }}/{{ form.filename }}</p>
 
       <div v-if="isNew" class="ce-seg">
-        <button :class="{ on: pane === 'yaml' }" @click="pane = 'yaml'">compose.yaml</button>
-        <button :class="{ on: pane === 'env' }" @click="pane = 'env'">.env<span v-if="envNeeded" class="ce-count">{{ envNeeded }}</span></button>
+        <button :class="{ on: pane === 'yaml' }" @click="showPane('yaml')">compose.yaml</button>
+        <button :class="{ on: pane === 'env' }" @click="showPane('env')">.env<span class="ce-count" :class="{ none: !envNeeded }">{{ envNeeded || '' }}</span></button>
       </div>
 
       <textarea
@@ -307,7 +325,8 @@ watch(() => props.open, (val) => {
 }
 .ce-seg button.on { background: rgba(255, 255, 255, 0.14); color: #fff; }
 .ce-count {
-  min-width: 16px;
+  min-width: 18px;
+  height: 16px;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--c-accent-soft);
@@ -316,6 +335,8 @@ watch(() => props.open, (val) => {
   line-height: 16px;
   text-align: center;
 }
+/* The slot stays when nothing is missing, so the button never changes width. */
+.ce-count.none { background: transparent; }
 .ce-env {
   flex: 1;
   min-height: 0;

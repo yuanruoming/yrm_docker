@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS image_updates (
 		return fmt.Errorf("migrate schema: %w", err)
 	}
 
+	// image_updates remembers which local image a check was about.
+	if !s.hasColumn("image_updates", "local_id") {
+		if _, err := s.DB.Exec(`ALTER TABLE image_updates ADD COLUMN local_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("migrate image_updates.local_id: %w", err)
+		}
+	}
+
 	// v3: sessions remember whether "Remember me" was ticked (existing ones count as remembered).
 	if !s.hasColumn("sessions", "remember") {
 		if _, err := s.DB.Exec(`ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 1`); err != nil {
