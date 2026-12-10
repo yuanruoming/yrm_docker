@@ -401,3 +401,35 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 	_ = pr.Close()
 	return waitErr
 }
+
+// ReadEnv returns the project's .env (empty, exists=false when there is none yet).
+func (m *Manager) ReadEnv(dir string) (content string, exists bool, err error) {
+	if !m.IsAllowedPath(dir) {
+		return "", false, fmt.Errorf("path outside allowed stack roots")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".env"))
+	if os.IsNotExist(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return string(b), true, nil
+}
+
+// SaveEnv writes the project's .env next to its compose file. Compose reads it on the
+// next up / build; nothing is restarted here.
+func (m *Manager) SaveEnv(dir, content string) error {
+	if !m.IsAllowedPath(dir) {
+		return fmt.Errorf("path outside allowed stack roots")
+	}
+	if _, ok := FindComposeFile(dir); !ok {
+		return fmt.Errorf("no compose file found in %s", dir)
+	}
+	path := filepath.Join(dir, ".env")
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm() // keep whatever the user chose (e.g. 600)
+	}
+	return os.WriteFile(path, []byte(content), mode)
+}

@@ -1,5 +1,6 @@
 <script setup>
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { yamlVariables } from '../lib/envfile'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
@@ -14,6 +15,9 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'saved'])
+
+// Variables the YAML needs that have no default (a new project has no .env yet).
+const unsetVars = computed(() => [...yamlVariables(form.content)].filter(([, d]) => !d).map(([k]) => k))
 
 const form = reactive({
   name: '',
@@ -176,6 +180,9 @@ watch(() => props.open, (val) => {
         @keydown.tab.prevent="handleTab"
       ></textarea>
 
+      <p v-if="isNew" class="ce-vars">
+        <template v-if="unsetVars.length">Needs <b>{{ unsetVars.join(', ') }}</b>. Set them in the project's .env tab after saving.</template>
+      </p>
       <p v-if="errorMsg" class="msg-err">{{ errorMsg }}</p>
 
       <div class="ce-actions">
@@ -231,6 +238,8 @@ watch(() => props.open, (val) => {
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field.grow { flex: 1; min-width: 220px; }
 .field.name-field { width: 200px; }
+.ce-vars { min-height: 18px; margin-top: -4px; font-size: 12px; color: var(--c-text-3); }
+.ce-vars b { color: var(--c-accent-text); font-weight: 500; }
 .ce-path { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: -4px; }
 .field label { font-size: 12px; color: var(--c-text-2); }
 .row { display: flex; gap: 6px; }

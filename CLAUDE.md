@@ -52,7 +52,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network / DockerSettings 各页
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  SettingsModal.vue         设置（含 Account 页）
+  SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue）
   ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
@@ -288,6 +288,13 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - `/api/docker/images` 每个镜像带 `update`（available / current / failed / local）、`updateError`、`lastUpdated`（Docker 的 `Metadata.LastTagTime`，按镜像 ID 缓存），以及顶层 `lastChecked`。本地拉取时间晚于检查时间 → 视为 current（避免检查后又更新造成误报）。
   - `/api/docker/containers` 每个容器带 `updateAvailable`：检查结果显示有新版本，或容器的 Image 显示为 `sha256:`（新镜像已拉取、tag 已移走，只差重建）。
   - 前端：Images 顶栏 `Check for Updates`；页面顶部一行 `Last checked … · N updates available`；镜像卡片 `Update available`（蓝色 pill）/ `Check failed`（悬停看原因）/ `Updated 3 days ago` / `Built locally`；••• 有 Pull Update。Compose 卡片 `Update available`；项目详情 Info 蓝色提示条 + Update 按钮（停止或 External 时只有文字）；服务表格镜像后面 `Update` 小标签。**没有橙点、没有通知、没有后台轮询。**
+- 第 9 批实测：通过（第 12 条自更新标记未测）。
+- **第 10 批：.env 编辑 + About + 小修**（🧪 代码已完成，等待实测）
+  - 小修：Check for Updates 文字固定，检查中只把图标换成转圈。`lib/validate.js` 只拦截浏览器气泡并聚焦第一个空字段，**不加红框**（用户：输入框本身就是提示）。
+  - 版本：`internal/version`（Version / Commit / Date 由 `-ldflags -X` 注入，本地为 `dev`）；Dockerfile `ARG VERSION/COMMIT/BUILD_DATE`；workflow `fetch-depth: 0` + `git describe --tags --abbrev=0`。`GET /api/about`；自更新状态带 `version`。前端 `lib/about.js`：yrm_home 的 Compose 卡片副标题显示版本；自更新重载后 Toast `yrm_home updated: 旧 → 新`（sessionStorage 传递）。
+  - About：Settings 侧边栏底部（`navBottom`），`AboutPage.vue`：logo + 一句介绍 + Version / Build / Running + GitHub / Releases / Image 链接 + 致谢。首页、登录页仍不显示版本。
+  - `.env`：`GET/PUT /api/docker/compose/env`（`ReadEnv` / `SaveEnv`，保留原文件权限）。Compose 详情标签 Info · YAML · .env · Terminal · Logs。`EnvEditor.vue` + `lib/envfile.js`：Table / Text 两种模式；未修改的行原样写回（注释、引号保留）；YAML 里 `${VAR}` / `${VAR:-默认}` / `$VAR` 未设置的列在提示条（点一下添加，Add All）；名字输入有 datalist 补全（YAML 变量 + TZ / PUID / PGID，TZ 取浏览器时区，PUID/PGID 填 1000）；YAML 没用到的标 `unused`（有 `env_file: .env` 时不标）；名字含 PASS / SECRET / TOKEN / KEY 的值遮住（👁 切换，用 text-security 避免密码管理器）。保存后不重启，靠 Build 橙点提示应用。新建 Compose 编辑器下方提示需要设置的变量。
+- 第 11 批计划：备份 / 还原。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

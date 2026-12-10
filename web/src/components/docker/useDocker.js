@@ -6,6 +6,7 @@ import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
 import { addContainersToHome, webPort } from '../../lib/homeApps'
+import { rememberUpdateResult, versionChange } from '../../lib/about'
 
 // ---------------------------------------------------------------- data
 export const loading = ref(false)
@@ -526,12 +527,14 @@ async function selfUpdate(p) {
   }
 
   let startBoot = ''
+  let startVersion = ''
   try {
     const res = await apiFetch('/api/docker/compose/self-update', {
       method: 'POST',
       body: JSON.stringify({ dir: p.dir, filename: p.file }),
     })
     startBoot = res.bootId
+    startVersion = res.version || ''
   } catch (e) {
     fail(e.message || 'Failed to start the update.')
     return
@@ -549,6 +552,8 @@ async function selfUpdate(p) {
     }
     t.output = st.log || ''
     if (st.bootId !== startBoot) {
+      const change = versionChange(startVersion, st.version || '')
+      rememberUpdateResult(change ? `yrm_home updated: ${change}` : `yrm_home restarted · ${st.version || ''}`)
       succeed('yrm_home was updated and restarted. Reloading the page…')
       setTimeout(() => window.location.reload(), 2500)
       return

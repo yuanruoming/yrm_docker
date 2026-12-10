@@ -10,6 +10,7 @@ import FramingModal from './FramingModal.vue'
 import WindowShell from './WindowShell.vue'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
+import AboutPage from './AboutPage.vue'
 
 const props = defineProps({
   open: Boolean,
@@ -25,7 +26,8 @@ const NAV = [
   { key: 'personalize', label: 'Personalize', icon: 'palette' },
   { key: 'account', label: 'Account', icon: 'user' },
 ]
-const heading = computed(() => NAV.find((n) => n.key === tab.value)?.label || '')
+const NAV_BOTTOM = [{ key: 'about', label: 'About', icon: 'info' }]
+const heading = computed(() => [...NAV, ...NAV_BOTTOM].find((n) => n.key === tab.value)?.label || '')
 
 // App Add/Edit Modal
 const showAppModal = ref(false)
@@ -498,6 +500,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
     logo="settings"
     title="Settings"
     :nav="NAV"
+    :nav-bottom="NAV_BOTTOM"
     :active="tab"
     :heading="heading"
     @select="openTab"
@@ -595,6 +598,9 @@ defineExpose({ openTab, openAddApp, openEditApp })
         </div>
       </div>
     </div>
+
+    <!-- ABOUT -->
+    <AboutPage v-if="tab === 'about'" />
 
     <!-- ACCOUNT -->
     <div v-if="tab === 'account'" class="page account">

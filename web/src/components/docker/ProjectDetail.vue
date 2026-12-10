@@ -5,6 +5,7 @@ import ActionMenu from '../ActionMenu.vue'
 import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
+import EnvEditor from './EnvEditor.vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
@@ -24,6 +25,7 @@ const props = defineProps({
 const TABS = [
   { key: 'info', label: 'Info' },
   { key: 'yaml', label: 'YAML' },
+  { key: 'env', label: '.env' },
   { key: 'terminal', label: 'Terminal' },
   { key: 'logs', label: 'Logs' },
 ]
@@ -46,7 +48,10 @@ const saving = ref(false)
 const editorRef = ref(null)
 const dirty = computed(() => editing.value && draft.value !== yaml.value)
 
+const envRef = ref(null)
+
 async function confirmDiscard() {
+  if (envRef.value && !(await envRef.value.confirmLeave())) return false
   if (!dirty.value) return true
   const ok = await confirmDialog({
     title: 'Discard changes?',
@@ -119,6 +124,13 @@ async function saveYaml() {
   } finally {
     saving.value = false
   }
+}
+
+// .env saved: same follow-up as a YAML save (Build badge if it changes running services).
+async function onEnvSaved() {
+  await checkPending(p.value)
+  if (running.value && changed.value.length) toast.success('.env saved. Use Build in the ••• menu to apply it.')
+  else toast.success('.env saved.')
 }
 
 function onEditorKey(e) {
@@ -292,6 +304,17 @@ function showTerminal(c) {
       </template>
       <div v-else class="empty-ok dt-msg">{{ externalHint(p) }}</div>
     </div>
+
+    <!-- .ENV -->
+    <template v-else-if="tab === 'env'">
+      <EnvEditor v-if="p.dir" ref="envRef" :dir="p.dir" :active="active" @saved="onEnvSaved">
+        <template #left><DetailTabs v-model="tab" :tabs="TABS" /></template>
+      </EnvEditor>
+      <div v-else class="dt-body">
+        <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
+        <div class="empty-ok dt-msg">{{ externalHint(p) }}</div>
+      </div>
+    </template>
 
     <!-- TERMINAL -->
     <div v-else-if="tab === 'terminal'" class="dt-body">

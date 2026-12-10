@@ -16,6 +16,7 @@ import (
 
 	"yrm_home/internal/compose"
 	"yrm_home/internal/docker"
+	"yrm_home/internal/version"
 )
 
 // bootID changes on every process start; the UI uses it to tell whether
@@ -299,7 +300,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "failed to start update helper: " + err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bootId": bootID})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bootId": bootID, "version": version.Short()})
 }
 
 func dockerHelperSpec(dir, filename, project, logPath string) docker.HelperSpec {
@@ -319,6 +320,7 @@ func (s *Server) handleSelfUpdateStatus(w http.ResponseWriter, _ *http.Request) 
 	content, finished, ok, _, exists := readSelfUpdateLog(s.selfUpdateLogPath())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"bootId":   bootID,
+		"version":  version.Short(),
 		"exists":   exists,
 		"finished": finished,
 		"ok":       ok,

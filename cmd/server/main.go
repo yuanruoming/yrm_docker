@@ -14,6 +14,7 @@ import (
 	"yrm_home/internal/compose"
 	"yrm_home/internal/db"
 	"yrm_home/internal/docker"
+	"yrm_home/internal/version"
 	"yrm_home/web"
 )
 
@@ -54,7 +55,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("yrm_home listening on %s (data=%s)", addr, dataDir)
+		log.Printf("yrm_home %s listening on %s (data=%s)", version.Short(), addr, dataDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}

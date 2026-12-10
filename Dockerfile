@@ -14,7 +14,11 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
 COPY --from=web-builder /src/web/dist ./web/dist
-RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/yrm_home ./cmd/server
+# Build info for Settings › About (filled by the GitHub workflow; "dev" for local builds).
+ARG VERSION=dev
+ARG COMMIT=
+ARG BUILD_DATE=
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_home/internal/version.Version=${VERSION} -X yrm_home/internal/version.Commit=${COMMIT} -X yrm_home/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_home ./cmd/server
 
 # Stage 3: Minimal runtime with docker-cli & docker-compose plugin
 FROM alpine:3.21

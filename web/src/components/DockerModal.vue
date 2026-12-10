@@ -128,7 +128,9 @@ async function refresh() {
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
         <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork"><Icon name="plus" :size="13" /><span>New Network</span></button>
         <template v-if="tab === 'images'">
-          <button class="btn small" :disabled="imageCheck.checking" @click="checkImageUpdates"><Icon name="update" :size="13" /><span>{{ imageCheck.checking ? 'Checking…' : 'Check for Updates' }}</span></button>
+          <button class="btn small check-btn" :disabled="imageCheck.checking" @click="checkImageUpdates">
+            <span v-if="imageCheck.checking" class="btn-spin"></span><Icon v-else name="update" :size="13" /><span>Check for Updates</span>
+          </button>
           <ActionMenu :items="imagesHeaderMenu" />
           <button class="btn primary small" @click="openPull"><Icon name="plus" :size="13" /><span>Add Image</span></button>
         </template>
@@ -162,6 +164,17 @@ async function refresh() {
 <style scoped>
 .dk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .refresh-btn { width: 30px; height: 30px; }
+/* Same size whether idle or checking: only the icon turns into a spinner. */
+.check-btn:disabled { opacity: 1; cursor: default; }
+.btn-spin {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  animation: refresh-spin 0.8s linear infinite;
+}
 .refresh-btn:disabled { opacity: 0.55; cursor: default; }
 .refresh-btn.spinning :deep(svg) { animation: refresh-spin 0.7s linear; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }

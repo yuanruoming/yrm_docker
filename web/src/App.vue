@@ -11,6 +11,7 @@ import MenuHost from './components/MenuHost.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import SystemTile from './components/SystemTile.vue'
 import { toast } from './lib/toast'
+import { takeUpdateResult } from './lib/about'
 import { confirmDialog } from './lib/confirm'
 import { appsChanged } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
@@ -101,6 +102,11 @@ async function loadBootstrap() {
   apps.value = data.apps || []
   wallpapers.value = data.wallpapers || []
   resetSlideTimer()
+  // Back from a self-update reload: say what changed.
+  if (authenticated.value) {
+    const msg = takeUpdateResult()
+    if (msg) toast.success(msg)
+  }
 }
 
 // ---- Linked container status (dot on Dock / Launchpad icons) ----
