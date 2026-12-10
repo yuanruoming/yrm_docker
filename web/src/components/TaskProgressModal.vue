@@ -132,7 +132,7 @@ useEscape(() => props.task.open, tryClose)
           <h3>{{ task.title }}</h3>
           <p v-if="task.subtitle" class="tp-sub">{{ task.subtitle }}</p>
         </div>
-        <button class="tp-x" :title="task.running ? 'Hide (keeps running)' : 'Close'" @click="tryClose">
+        <button class="tp-x" :title="task.running ? 'Hide — keeps running in background' : 'Close'" @click="tryClose">
           <Icon name="x" :size="16" />
         </button>
       </header>
@@ -149,20 +149,9 @@ useEscape(() => props.task.open, tryClose)
         </li>
       </ol>
 
-      <div v-if="!task.running && task.ok !== null" class="tp-result" :class="task.ok ? 'ok' : 'fail'">
-        <Icon :name="task.ok ? 'check' : 'alert'" :size="16" />
-        <span>{{ task.summary }}</span>
-      </div>
-
       <div ref="preRef" class="tp-out">
         <div v-if="!lines.length" class="tp-line muted">Starting…</div>
         <div v-for="(l, i) in lines" :key="i" class="tp-line">{{ l }}</div>
-      </div>
-
-      <div class="tp-foot">
-        <button class="tp-btn" @click="tryClose">
-          {{ task.running ? 'Run in Background' : 'Close' }}
-        </button>
       </div>
     </div>
   </div>
@@ -182,7 +171,8 @@ useEscape(() => props.task.open, tryClose)
 }
 .tp-card {
   width: min(560px, 94vw);
-  max-height: 88vh;
+  /* fixed size: nothing inside changes the frame from start to finish */
+  height: min(500px, 88vh);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -236,36 +226,9 @@ useEscape(() => props.task.open, tryClose)
 }
 @keyframes tp-rot { to { transform: rotate(360deg); } }
 
-.tp-result {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  white-space: pre-line;
-  word-break: break-word;
-}
-.tp-result .ico { margin-top: 2px; }
-.tp-result.ok { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(74, 222, 128, 0.3); color: #bbf7d0; }
-.tp-result.fail { background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(248, 113, 113, 0.3); color: #fecaca; }
-
-.tp-foot { display: flex; align-items: center; justify-content: flex-end; }
-.tp-btn {
-  padding: 7px 16px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.tp-btn:disabled { opacity: 0.5; cursor: default; }
 .tp-out {
-  /* fixed height: the window never grows while output streams in */
-  height: 260px;
-  flex: none;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   margin: 0;
   padding: 12px 14px;

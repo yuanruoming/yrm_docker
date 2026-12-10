@@ -334,10 +334,11 @@ function finishTask(t) {
   t.running = false
   if (t.progressToast) toast.dismiss(t.progressToast)
   t.progressToast = 0
-  if (t.open && task.value === t) return
+  // The window has no result box: the outcome is always a toast. "View details" only when hidden.
+  const visible = t.open && task.value === t
   const first = (t.summary || '').split('\n')[0]
   if (t.ok) toast.success(`${taskLabel(t)}: ${first}`)
-  else toast.error(`${taskLabel(t)} failed. ${first}`, { action: { label: 'View details', fn: () => showTask(t) } })
+  else toast.error(`${taskLabel(t)} failed. ${first}`, visible ? {} : { action: { label: 'View details', fn: () => showTask(t) } })
 }
 
 function summarizeError(out) {

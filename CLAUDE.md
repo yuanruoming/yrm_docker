@@ -57,7 +57,7 @@ web/src/components/
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
-  MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor；item 支持 sep / disabled + hint / danger
+  MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor(el, items, opts)；item 支持 sep / heading / disabled + hint / danger / status / meta；opts.search 开启搜索
   ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
@@ -268,10 +268,16 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 前端：自动生成先建应用（🌐 占位、服务名），后台再补图标 / 名字；Add App 先用容器名填名字，图标位置转圈。
 - 8.2 实测：Add to Home、whoami+redis、下拉框颜色通过。日志显示 Docker 网络路线也没通（`via -`），图标靠图标库，约 3 秒，用户接受。
 - **第 8.3 批**（🧪 代码已完成，等待实测）
-  - 进度窗口：输出常驻展开（去掉 Show/Hide details），固定高度 260px；逐行显示（30ms 一次，积压多时加速；任务结束或事后打开则一次显示）；`` 覆盖当前行；同一镜像层（12 位 ID）的进度行原地更新；进度条 `[===>  ]` 改为 `8.8MB / 29.7MB (30%)`。
+  - 进度窗口：输出常驻展开（去掉 Show/Hide details），固定高度 260px；逐行显示（30ms 一次，积压多时加速；任务结束或事后打开则一次显示）；`
+` 覆盖当前行；同一镜像层（12 位 ID）的进度行原地更新；进度条 `[===>  ]` 改为 `8.8MB / 29.7MB (30%)`。
   - 容器 Info 闪动：原因是先画面板、inspect 回来后才加 Network / Storage 行。`ContainerSummary` 新增 `mounts`，Created / 网络 / 挂载都直接用列表数据，inspect 只补重启策略（模块级缓存）。
   - Add App 的 Container 点 Change 改为弹出共用菜单（✓ 标当前），不再把这一行换成下拉框；MenuHost 加最大高度 + 滚动。
   - 图标日志加 `tried …`，列出尝试过的地址。
+- 8.3 实测：全部通过（图标日志 `tried` 正常）。
+- **第 8.4 批**（🧪 代码已完成，等待实测）
+  - 进度窗口完全固定：高度固定 500px，删掉结果框和底部按钮，只留 ×（运行中 = 隐藏，继续后台执行）。结果一律 Toast（窗口开着也弹；隐藏时失败 Toast 带 View details）；窗口里只有步骤 + 原始输出。
+  - 共用菜单 `MenuHost`：item 新增 `heading`（分组标题）、`status`（状态点）、`meta`（右侧灰字）、`keywords`、`always`（搜索时保留）；`openMenuForAnchor(el, items, { search, placeholder, empty })`。有搜索框时打开瞬间锁定高度和弹出方向，打字不动；↑↓ / 回车 / Esc；菜单内滚动不再关闭菜单。
+  - Add App 的 Container 选择：Suggested 放最前，按 Compose 项目分组（无项目归 Other），每行状态点 + 公开端口；超过 8 个容器才出现搜索框；最后一项 None (don't link)。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

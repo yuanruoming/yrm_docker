@@ -46,7 +46,7 @@ const containerOptions = ref([])
 async function loadContainerOptions() {
   try {
     const data = await apiFetch('/api/docker/containers')
-    containerOptions.value = (data.containers || []).map((c) => ({ name: c.name, ports: c.ports || [], state: c.state, image: c.image, service: c.composeService }))
+    containerOptions.value = (data.containers || []).map((c) => ({ name: c.name, ports: c.ports || [], state: c.state, status: c.status, image: c.image, service: c.composeService, project: c.composeProject || '' }))
       .sort((a, b) => a.name.localeCompare(b.name))
   } catch {
     containerOptions.value = []
@@ -82,17 +82,47 @@ function pickContainer(name) {
   containerAuto.value = false
 }
 
+// Picker: suggested first, then grouped by Compose project; searchable once the list is long.
+function containerState(c) {
+  if (c.state === 'running') return /unhealthy/i.test(c.status || '') ? 'problem' : 'running'
+  return c.state === 'restarting' || c.state === 'dead' ? 'problem' : 'stopped'
+}
+
 function openContainerMenu(ev) {
   const cur = appForm.dockerContainer
-  openMenuForAnchor(ev.currentTarget, [
-    { label: 'None', icon: cur ? undefined : 'check', action: () => pickContainer('') },
-    { sep: true },
-    ...containerOptions.value.map((c) => ({
-      label: c.state === 'running' ? c.name : `${c.name}  · stopped`,
+  const suggested = suggestedContainer.value
+  const item = (c) => {
+    const pub = c.ports.map((p) => p.split('→')[0]).find((p) => /^\d+$/.test(p))
+    return {
+      label: c.name,
       icon: c.name === cur ? 'check' : undefined,
+      status: containerState(c),
+      meta: pub ? `:${pub}` : '',
+      keywords: `${c.image} ${c.project} ${c.ports.join(' ')}`,
       action: () => pickContainer(c.name),
-    })),
-  ])
+    }
+  }
+  const groups = new Map()
+  for (const c of containerOptions.value) {
+    if (c.name === suggested) continue
+    const g = c.project || ''
+    if (!groups.has(g)) groups.set(g, [])
+    groups.get(g).push(c)
+  }
+  const names = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b))
+  if (groups.has('')) names.push('')
+  const items = []
+  const sugg = containerOptions.value.find((c) => c.name === suggested)
+  if (sugg) items.push({ heading: 'Suggested' }, item(sugg))
+  for (const g of names) {
+    items.push({ heading: g || 'Other' }, ...groups.get(g).map(item))
+  }
+  items.push({ sep: true }, { label: "None (don't link)", icon: cur ? undefined : 'check', always: true, action: () => pickContainer('') })
+  openMenuForAnchor(ev.currentTarget, items, {
+    search: containerOptions.value.length > 8,
+    placeholder: 'Search containers…',
+    empty: 'No matching containers',
+  })
 }
 
 // Paste a URL → fill container, icon and name (only fields that are still empty).
