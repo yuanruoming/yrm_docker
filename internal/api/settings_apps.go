@@ -162,11 +162,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	allowed := map[string]bool{
 		"site_title":         true,
 		"wallpaper_url":      true,
-		"wallpaper_pos_x":    true,
-		"wallpaper_pos_y":    true,
-		"wallpaper_scale":    true,
-		"wallpaper_blur":     true,
-		"wallpaper_dim":      true,
 		"wallpaper_mode":     true,
 		"wallpaper_interval": true,
 		"wallpaper_playlist": true,

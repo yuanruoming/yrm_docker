@@ -27,7 +27,6 @@ import (
 
 const (
 	backupApp          = "yrm_docker"
-	legacyBackupApp    = "yrm_home" // backups made before the rename still restore
 	backupFormat       = 1
 	backupMaxUpload    = 512 << 20
 	backupMaxEntry     = 64 << 20
@@ -192,7 +191,7 @@ func openBackup(p string) (*zip.ReadCloser, map[string]*zip.File, backupManifest
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 	}
-	if err != nil || (m.App != backupApp && m.App != legacyBackupApp) {
+	if err != nil || m.App != backupApp {
 		zr.Close()
 		return nil, nil, m, errors.New("This zip is not a yrm_docker backup.")
 	}

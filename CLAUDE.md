@@ -375,7 +375,12 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 - **第 19 批：Logo A 精修**（🧪 已推送）：`favicon.svg` 字形加粗（stroke 17）、放大、上下居中，渐变 天蓝 → 蓝；底色改为上浅下深的竖向渐变，细白边。PNG 用无头 Chrome 渲染（`--headless=new --default-background-color=00000000 --screenshot`）：`apple-touch-icon.png` 180 满版、`icon-512.png` 圆角。
 - **第 20 批（v1.0 前清理）要删**：`renameLegacyDB`、site_title 改名、`legacyBackupApp`、`keepLegacyFrame` 与 `frameOf` 的旧全局位置分支、`wallpaper_pos_* / wallpaper_scale / wallpaper_blur / wallpaper_dim` 设置、更早的 sessions / remember 迁移（并入建表）。正式部署前用 VM 当前版本重新下载备份。
 - **部署文档**：`DEPLOY.md`（中文）：Debian + Docker 官方 apt 源（docker-ce、docker-ce-cli、containerd.io、buildx、compose 插件，不用 docker.io）；`/docker/yrm_docker` + compose（`name: yrm_docker`）+ up + 检查 healthy；从 VM 搬迁（备份 + rsync 数据卷）；更新 / 日志 / 回滚。README 改为英文介绍页，暂不放截图（用户不想截）。
-- 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
+- 19 实测：通过。
+- **第 20 批：v1.0 准备**（🧪 已推送，等待实测；通过后 Claude 打 tag `v1.0.0` 并推送，用户在 GitHub 建 Release）
+  - 删掉全部一次性迁移：`renameLegacyDB`（直接用 `yrm_docker.db`）、site_title 改名、`legacyBackupApp`、`hasColumn` 和 local_id / remember 的 ALTER（并入建表）、`admin_sessions_hashed` 清旧会话、壁纸旧全局位置（`keepLegacyFrame`、`frameOf` 旧分支、`wallpaper_pos_* / scale / blur / dim` 设置）。VM 上残留的旧设置键无害。
+  - About 加回 Releases 链接。`docker-compose.yml` 改为拉镜像（`build: .` 注释保留）。
+  - README 改为英文介绍页（功能、Quick start、配置、安全、开发）；新增 `DEPLOY.md`（中文：Debian + Docker 官方源、`/docker/yrm_docker`、启动、首次设置、从 VM 搬迁（rsync /docker + 命名卷 tar + 备份还原 Home）、更新 / 日志 / 回退 / 安全）。
+- 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。

@@ -210,7 +210,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 // lockScreenSettings picks the title and a single static wallpaper for the login page.
 func lockScreenSettings(all map[string]string, wallpapers []string) map[string]string {
 	out := map[string]string{}
-	for _, k := range []string{"site_title", "wallpaper_pos_x", "wallpaper_pos_y", "wallpaper_scale", "wallpaper_dim", "wallpaper_frames"} {
+	for _, k := range []string{"site_title", "wallpaper_frames"} {
 		out[k] = all[k]
 	}
 	url := all["wallpaper_url"]

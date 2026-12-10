@@ -7,6 +7,7 @@ import { about, loadAbout } from '../lib/about'
 const REPO = 'https://github.com/yuanruoming/yrm_docker'
 const LINKS = [
   { label: 'GitHub', href: REPO },
+  { label: 'Releases', href: `${REPO}/releases` },
   { label: 'Image', href: `${REPO}/pkgs/container/yrm_docker` },
 ]
 const CREDITS = [

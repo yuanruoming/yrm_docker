@@ -2,7 +2,8 @@ name: yrm_docker
 
 services:
   yrm_docker:
-    build: .
+    image: ghcr.io/yuanruoming/yrm_docker:latest
+    # build: .   # build from source instead of pulling the image
     container_name: yrm_docker
     restart: unless-stopped
     ports:
@@ -18,4 +19,5 @@ services:
     volumes:
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
+      # Same path inside and outside: compose files refer to host paths.
       - /docker:/docker

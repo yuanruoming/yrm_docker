@@ -19,28 +19,16 @@ export function parseFrames(raw) {
 
 const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : fallback)
 
-// The frame of one wallpaper. Not adjusted yet: centred, no dim.
-// The single wallpaper chosen before frames existed keeps its old position.
+// The frame of one wallpaper; one never adjusted is centred, without dim.
 export function frameOf(settings, url) {
   const saved = parseFrames(settings.wallpaper_frames)[wallpaperName(url)]
-  const dim = DEFAULT_FRAME.dim
-  if (saved) {
-    return {
-      x: num(saved.x, 50),
-      y: num(saved.y, 50),
-      scale: num(saved.scale, 1),
-      dim: num(saved.dim, dim),
-    }
+  if (!saved) return { ...DEFAULT_FRAME }
+  return {
+    x: num(saved.x, DEFAULT_FRAME.x),
+    y: num(saved.y, DEFAULT_FRAME.y),
+    scale: num(saved.scale, DEFAULT_FRAME.scale),
+    dim: num(saved.dim, DEFAULT_FRAME.dim),
   }
-  if (url && url === settings.wallpaper_url) {
-    return {
-      x: num(settings.wallpaper_pos_x, 50),
-      y: num(settings.wallpaper_pos_y, 50),
-      scale: num(settings.wallpaper_scale, 1),
-      dim,
-    }
-  }
-  return { ...DEFAULT_FRAME, dim }
 }
 
 // CSS for an <img class="cover"> showing a wallpaper with its frame.

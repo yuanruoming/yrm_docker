@@ -25,7 +25,7 @@ func TestAnnotateImages(t *testing.T) {
 		{Ref: "app:1", RemoteDigest: "sha256:newer", CheckedAt: 100, LocalID: "img-app-old"},
 		// The registry could not be asked.
 		{Ref: "busybox:latest", Error: "timeout", LocalID: "img-busybox"},
-		// Stored by an older version (no local ID): only the digest decides.
+		// No local ID recorded: only the digest decides.
 		{Ref: "old:1", RemoteDigest: "sha256:x", CheckedAt: 100},
 	})
 	if err != nil {

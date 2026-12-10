@@ -163,11 +163,6 @@ function onUrlPaste() {
 const wallpapers = ref([])
 const localSettings = reactive({
   wallpaper_url: '',
-  wallpaper_pos_x: '50',
-  wallpaper_pos_y: '50',
-  wallpaper_scale: '1',
-  wallpaper_blur: '0',
-  wallpaper_dim: '0.2',
   wallpaper_mode: 'static',
   wallpaper_interval: '10',
   wallpaper_playlist: '[]',
@@ -244,11 +239,6 @@ watch(() => props.open, (val) => {
   if (val) {
     Object.assign(localSettings, {
       wallpaper_url: props.settings.wallpaper_url || '',
-      wallpaper_pos_x: props.settings.wallpaper_pos_x || '50',
-      wallpaper_pos_y: props.settings.wallpaper_pos_y || '50',
-      wallpaper_scale: props.settings.wallpaper_scale || '1',
-      wallpaper_blur: props.settings.wallpaper_blur || '0',
-      wallpaper_dim: props.settings.wallpaper_dim || '0.2',
       wallpaper_mode: props.settings.wallpaper_mode || 'static',
       wallpaper_interval: props.settings.wallpaper_interval || '10',
       wallpaper_playlist: props.settings.wallpaper_playlist || '[]',
@@ -409,7 +399,6 @@ async function uploadWallpaper(ev) {
   fd.append('file', file)
   try {
     const data = await apiFetch('/api/wallpapers', { method: 'POST', body: fd })
-    keepLegacyFrame()
     localSettings.wallpaper_url = data.url
     await saveSettings()
     await loadWallpapers()
@@ -421,23 +410,8 @@ async function uploadWallpaper(ev) {
   }
 }
 
-// The position set before each wallpaper had its own belongs to the wallpaper that was
-// selected then: give it that frame before another one is selected.
-function keepLegacyFrame() {
-  const url = localSettings.wallpaper_url
-  const frames = parseFrames(localSettings.wallpaper_frames)
-  if (url && !frames[wallpaperName(url)]) {
-    frames[wallpaperName(url)] = frameOf(localSettings, url)
-    localSettings.wallpaper_frames = JSON.stringify(frames)
-  }
-  localSettings.wallpaper_pos_x = '50'
-  localSettings.wallpaper_pos_y = '50'
-  localSettings.wallpaper_scale = '1'
-}
-
 async function selectWallpaper(url) {
   if (url === localSettings.wallpaper_url) return
-  keepLegacyFrame()
   localSettings.wallpaper_url = url
   await saveSettings()
 }
@@ -465,7 +439,6 @@ function thumbStyle(url) {
 }
 
 async function saveFrames(changed) {
-  keepLegacyFrame()
   const frames = { ...parseFrames(localSettings.wallpaper_frames), ...changed }
   localSettings.wallpaper_frames = JSON.stringify(frames)
   editing.value = ''
