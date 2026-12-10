@@ -6,16 +6,14 @@ services:
     container_name: yrm_home
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "10443:10443"
     environment:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
       STACK_ROOTS: /docker
-      # 首次访问会弹出 Initial Setup 创建管理员（不再使用 ADMIN_PASSWORD）。
-      # 可选：要求初始化时输入一次性令牌（令牌打印在 `docker logs yrm_home` 里）
+      # Optional: require the one-time token printed in `docker logs yrm_home` for initial setup.
       # REQUIRE_SETUP_TOKEN: "true"
-      # 可选：信任哪些反向代理的 X-Forwarded-* 头。默认已信任内网/本机地址（NPM 无需配置）；
-      # 填 none 表示一个都不信任
+      # Optional: proxies whose X-Forwarded-* headers are trusted (default: private networks; "none" = none).
       # TRUSTED_PROXIES: 172.16.0.0/12
     volumes:
       - ./data:/app/data

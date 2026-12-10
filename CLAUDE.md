@@ -74,7 +74,7 @@ web/src/styles/base.css     全局 .btn(.primary/.danger/.danger-solid/.ghost/.s
 ```bash
 docker compose up -d --build              # 三阶段 Dockerfile：node 构建前端 → go 编译 → alpine + docker-cli
 # 本地开发
-cd web && npm install && npm run dev      # :5173，代理 /api 到 :8080
+cd web && npm install && npm run dev      # :5173，代理 /api 到 :10443
 go run ./cmd/server                       # 需先 npm run build 生成 web/dist
 ```
 
@@ -84,7 +84,7 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `LISTEN_ADDR` | `:8080` | 监听地址 |
+| `LISTEN_ADDR` | `:10443` | 监听地址 |
 | `DATA_DIR` | `/app/data` | SQLite、壁纸、图标目录 |
 | `STACK_ROOTS` | `/docker` | Compose 根目录（逗号分隔） |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
@@ -294,7 +294,16 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
   - 版本：`internal/version`（Version / Commit / Date 由 `-ldflags -X` 注入，本地为 `dev`）；Dockerfile `ARG VERSION/COMMIT/BUILD_DATE`；workflow `fetch-depth: 0` + `git describe --tags --abbrev=0`。`GET /api/about`；自更新状态带 `version`。前端 `lib/about.js`：yrm_home 的 Compose 卡片副标题显示版本；自更新重载后 Toast `yrm_home updated: 旧 → 新`（sessionStorage 传递）。
   - About：Settings 侧边栏底部（`navBottom`），`AboutPage.vue`：logo + 一句介绍 + Version / Build / Running + GitHub / Releases / Image 链接 + 致谢。首页、登录页仍不显示版本。
   - `.env`：`GET/PUT /api/docker/compose/env`（`ReadEnv` / `SaveEnv`，保留原文件权限）。Compose 详情标签 Info · YAML · .env · Terminal · Logs。`EnvEditor.vue` + `lib/envfile.js`：Table / Text 两种模式；未修改的行原样写回（注释、引号保留）；YAML 里 `${VAR}` / `${VAR:-默认}` / `$VAR` 未设置的列在提示条（点一下添加，Add All）；名字输入有 datalist 补全（YAML 变量 + TZ / PUID / PGID，TZ 取浏览器时区，PUID/PGID 填 1000）；YAML 没用到的标 `unused`（有 `env_file: .env` 时不标）；名字含 PASS / SECRET / TOKEN / KEY 的值遮住（👁 切换，用 text-security 避免密码管理器）。保存后不重启，靠 Build 橙点提示应用。新建 Compose 编辑器下方提示需要设置的变量。
+- 第 10 批实测：通过（.env 用 alpine 测试项目测过）。反馈 → 10.1。GitHub 上还没有 Release 和 tag（本地有 `v1.0.0-beta.1` 未推送），所以构建出的版本显示 `dev`。
+- **第 10.1 批**（🧪 代码已完成，等待实测）
+  - 更新检查提速：只查**有容器在用**的镜像；8 并发、单个 8s；响应改为逐行 JSON（`{total}` → 每个 `{done}` → `{result}` / `{error}`），进度 Toast 显示 `x / n`（`toast.update`）；日志 `[updates] N images in Xs, M failed, slowest: ref Ys`。未在用的镜像不显示更新状态。
+  - About 去掉 Releases 链接（到 v1.0 建 Release 再加）。
+  - `.env`：去掉提示条和 Add All；YAML 用到但没设置的变量作为表格里的虚线灰色行（值为空时不写入文件，有默认值时 placeholder 显示 `Default: x`，TZ / PUID / PGID 聚焦时才填建议值）；去掉 datalist 和预设 TZ / PUID / PGID；空状态居中；密码的眼睛按钮在输入框内。
+  - Compose 详情：Build / Update 提示条改为标题旁可点击的标签 `Changes not applied`（橙）/ `Update available`（蓝），表格位置不再变化。
+  - 只用来看的文字（镜像、IP、挂载、路径）不再用等宽字体和底色：`base.css` 全局 `code { font-family: inherit }`；只有编辑器、日志、终端用等宽。
+  - **端口改为 10443**（程序默认、Dockerfile、compose、vite 代理）。用户手动 SSH 改宿主机 compose 为 `10443:10443` 后再更新，这次不能用自更新。
 - 第 11 批计划：备份 / 还原。
+- **v1.0 前必须做：全盘清理注释**（Go / Vue / CSS / compose / Dockerfile / README）。删除改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只留下说明「为什么」的注释和配置项的简短英文说明。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

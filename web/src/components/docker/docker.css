@@ -7,7 +7,6 @@
 .dk .cfg-card { display: flex; flex-direction: column; gap: 8px; }
 .dk .cfg-card h3 { font-size: 14px; }
 .dk .cfg-desc { font-size: 12px; color: var(--c-text-3); }
-.dk .cfg-desc code { background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 5px; }
 
 /* Overview */
 .dk .ov-page { overflow-y: auto; }
@@ -156,7 +155,6 @@
 .dk .eng-list > div:last-child { border-bottom: none; padding-bottom: 0; }
 .dk .eng-list dt { color: var(--c-text-3); white-space: nowrap; }
 .dk .eng-list dd { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dk .eng-list code { font-size: 11.5px; background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 5px; }
 
 .dk .dot.bad { background: var(--c-danger); }
 .dk .dot.stopped { background: #94a3b8; }
@@ -182,7 +180,7 @@
 /* Network */
 .dk .net-count { font-size: 11.5px; color: var(--c-text-2); white-space: nowrap; }
 .dk .net-count.zero { color: var(--c-text-3); }
-.dk .net-ip { font-size: 11.5px; color: var(--c-text-2); background: rgba(255, 255, 255, 0.06); padding: 1px 7px; border-radius: 6px; }
+.dk .net-ip { color: var(--c-text-3); }
 .dk .port-row { gap: 14px; }
 .dk .port-big {
   min-width: 74px;
@@ -207,7 +205,6 @@
 .dk .row { display: flex; align-items: center; gap: 8px; }
 .dk .c-meta { flex: 1; min-width: 0; }
 .dk .c-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
-.dk .c-title code { font-size: 12px; }
 .dk .badge {
   font-size: 11px;
   padding: 2px 7px;
@@ -351,25 +348,10 @@
 .dk .dt-tabs { flex-shrink: 0; }
 .dk .pj-line { font-size: var(--fs-sm); color: var(--c-text-3); }
 .dk .pj-line b { color: var(--c-text); font-weight: 600; font-variant-numeric: tabular-nums; }
-.dk .pj-notice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--r-md);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  background: rgba(245, 158, 11, 0.1);
-  color: var(--c-warn-text, #fcd34d);
-  font-size: var(--fs-sm);
-}
-.dk .pj-notice.info {
-  border-color: rgba(96, 165, 250, 0.35);
-  background: rgba(59, 130, 246, 0.1);
-  color: var(--c-accent-text);
-}
-.dk .pj-notice + .pj-notice { margin-top: 8px; }
-.dk .pj-notice span { flex: 1; }
-.dk .pj-notice b { color: #fff; }
+/* Header pills that are also the action (Build / Update): they sit in the title line so nothing below moves. */
+.dk .pill-btn { border: 0; font-family: inherit; cursor: pointer; }
+.dk .pill-btn:hover:not(:disabled) { filter: brightness(1.25); }
+.dk .pill-btn:disabled { cursor: default; }
 .dk .svc-table { padding: 4px 0; }
 .dk .svc-row {
   display: grid;
@@ -417,13 +399,11 @@
 .dk .ip-row > span { width: 90px; flex: none; color: var(--c-text-3); }
 .dk .ip-row > em { flex: 1; min-width: 0; font-style: normal; word-break: break-all; }
 .dk .ip-row > em.ports { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; max-width: none; }
-.dk .ip-row code { font-size: 12px; background: rgba(255, 255, 255, 0.06); padding: 1px 6px; border-radius: 5px; }
 .dk .ip-metric { max-width: 360px; }
 .dk .dt-yaml-edit { resize: none; outline: none; white-space: pre; tab-size: 2; }
 .dk .dt-yaml-edit:focus { border-color: var(--c-accent, #3b82f6); }
 .dk .dt-bar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .dk .dt-spacer { flex: 1; }
-.dk .dt-path { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .dk .dt-hint { font-size: 12px; }
 .dk .dt-msg { max-width: 520px; text-align: center; line-height: 1.6; }
 .dk .dt-select { width: auto; padding: 5px 8px; font-size: 12px; background: #161d2d; }

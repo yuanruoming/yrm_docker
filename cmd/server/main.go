@@ -26,7 +26,7 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
-	addr := envOr("LISTEN_ADDR", ":8080")
+	addr := envOr("LISTEN_ADDR", ":10443")
 	dataDir := envOr("DATA_DIR", "./data")
 
 	store, err := db.Open(dataDir)

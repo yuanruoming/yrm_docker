@@ -37,6 +37,12 @@ const logSources = computed(() => members.value.map((c) => ({ id: c.id, label: c
 const runningMembers = computed(() => members.value.filter((c) => c.state === 'running'))
 const changed = computed(() => pendingOf(p.value))
 const updates = computed(() => updatesOf(p.value))
+const updateHint = computed(() => {
+  const list = updates.value.join(', ')
+  if (!p.value.dir) return `New image for ${list}. Update it from its own folder.`
+  if (!p.value.running) return `New image for ${list}. Start the project to update it.`
+  return `New image for ${list}. Click to update.`
+})
 
 // ---- YAML editing (inline) ----
 const yaml = ref('')
@@ -210,6 +216,19 @@ function showTerminal(c) {
           <span class="pill" :class="projectStatus(p).cls"><i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template></span>
           <span v-if="p.self" class="badge compose">This app</span>
           <span v-if="!p.dir" class="badge" :title="externalHint(p)">External</span>
+          <button
+            v-if="changed.length"
+            class="pill partial pill-btn"
+            :title="`YAML changed for ${changed.join(', ')}. Click to build.`"
+            @click="runComposeAction(p, 'build')"
+          ><Icon name="build" :size="11" />Changes not applied</button>
+          <button
+            v-if="updates.length"
+            class="pill update pill-btn"
+            :disabled="!p.dir || !p.running"
+            :title="updateHint"
+            @click="runComposeAction(p, 'update')"
+          ><Icon name="update" :size="11" />Update available</button>
         </div>
         <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_home') }}</div>
       </div>
@@ -235,17 +254,6 @@ function showTerminal(c) {
         </span>
       </div>
       <div class="dt-scroll">
-        <div v-if="changed.length" class="pj-notice">
-          <Icon name="alert" :size="15" />
-          <span>The YAML has changed for <b>{{ changed.join(', ') }}</b>. Build to apply it.</span>
-          <button class="btn small" @click="runComposeAction(p, 'build')"><Icon name="build" :size="13" /><span>Build</span></button>
-        </div>
-        <div v-if="updates.length" class="pj-notice info">
-          <Icon name="update" :size="15" />
-          <span>New image available for <b>{{ updates.join(', ') }}</b>.<template v-if="!p.dir"> Update it from its own folder.</template><template v-else-if="!p.running"> Start the project to update it.</template></span>
-          <button v-if="p.dir && p.running" class="btn small" @click="runComposeAction(p, 'update')"><Icon name="update" :size="13" /><span>Update</span></button>
-        </div>
-
         <div class="card svc-table">
           <div class="svc-row svc-headrow">
             <span></span><span>Service</span><span>Status</span><span>Image</span><span>Ports</span><span class="num">CPU</span><span class="num">Memory</span><span></span>

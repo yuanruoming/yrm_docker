@@ -1,5 +1,9 @@
 /* Shared controls. Components may still add scoped tweaks on top. */
 
+/* Paths, image names and IPs are read, not edited: same font as the text around them.
+   Only editors, logs and the terminal use a monospace font. */
+code { font-family: inherit; font-size: inherit; }
+
 .btn {
   display: inline-flex;
   align-items: center;

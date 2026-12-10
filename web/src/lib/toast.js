@@ -49,6 +49,12 @@ export function dismiss(id) {
   if (i >= 0) toastState.items.splice(i, 1)
 }
 
+// Change the text of a toast that is still showing (e.g. progress counts).
+export function updateToast(id, message) {
+  const item = toastState.items.find((t) => t.id === id)
+  if (item) item.message = message
+}
+
 export const toast = {
   success: (msg, opts) => push('success', msg, opts),
   info: (msg, opts) => push('info', msg, opts),
@@ -56,5 +62,6 @@ export const toast = {
   error: (msg, opts) => push('error', msg, opts),
   // A sticky "working…" toast; call dismiss(id) when done.
   progress: (msg, opts) => push('progress', msg, opts),
+  update: updateToast,
   dismiss,
 }

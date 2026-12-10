@@ -6,11 +6,13 @@ import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import {
   parseEnv, serializeEnv, newEntry, yamlVariables, yamlUsesEnvFile, suggestedValue,
-  COMMON_KEYS, KEY_RE, isSecretKey,
+  KEY_RE, isSecretKey,
 } from '../../lib/envfile'
 
 // The project's .env: a table (or the raw text) with hints taken from the compose file.
-// Saving only writes the file; applying it is left to Build (the pending-change badge shows up).
+// Variables the compose file uses but .env lacks appear as dimmed rows in the same table;
+// typing a value turns one into a real entry. Saving only writes the file; applying it is
+// left to Build (the pending-change badge shows up).
 const props = defineProps({
   dir: { type: String, required: true },
   active: Boolean,
@@ -27,9 +29,16 @@ const items = ref([]) // table model (see lib/envfile.js)
 const text = ref('') // text model
 const yaml = ref('')
 const revealed = ref(new Set())
+const ghostVals = ref({}) // values typed into the dimmed "not set" rows, by name
 const tableRef = ref(null)
 
-const content = computed(() => (mode.value === 'text' ? text.value : serializeEnv(items.value)))
+const tableEntries = () => {
+  const extra = missing.value
+    .filter((k) => (ghostVals.value[k] || '') !== '')
+    .map((k) => newEntry(k, ghostVals.value[k]))
+  return [...items.value, ...extra]
+}
+const content = computed(() => (mode.value === 'text' ? text.value : serializeEnv(tableEntries())))
 const dirty = computed(() => !loading.value && !loadError.value && content.value !== original.value)
 
 async function load() {
@@ -55,14 +64,17 @@ function reset() {
   items.value = parseEnv(original.value)
   text.value = original.value
   revealed.value = new Set()
+  ghostVals.value = {}
 }
-
-watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load() }, { immediate: true })
 
 function setMode(m) {
   if (m === mode.value) return
-  if (m === 'text') text.value = serializeEnv(items.value)
-  else items.value = parseEnv(text.value)
+  if (m === 'text') {
+    text.value = serializeEnv(tableEntries())
+    ghostVals.value = {}
+  } else {
+    items.value = parseEnv(text.value)
+  }
   mode.value = m
 }
 
@@ -72,11 +84,6 @@ const usesEnvFile = computed(() => yamlUsesEnvFile(yaml.value))
 const entries = computed(() => items.value.filter((it) => it.kind === 'kv'))
 const keys = computed(() => new Set(entries.value.map((it) => it.key.trim())))
 const missing = computed(() => [...yamlVars.value.keys()].filter((k) => !keys.value.has(k)))
-const suggestions = computed(() => {
-  const out = [...missing.value]
-  for (const k of COMMON_KEYS) if (!keys.value.has(k) && !out.includes(k)) out.push(k)
-  return out
-})
 
 function problem(it) {
   const k = it.key.trim()
@@ -100,8 +107,21 @@ async function addRow(key = '', focusValue = false) {
   row?.querySelector(focusValue ? '.env-val' : '.env-key')?.focus()
 }
 
-function addMissing() {
-  for (const k of missing.value) items.value.push(newEntry(k, suggestedValue(k, yamlVars.value.get(k))))
+// A "not set" row: the compose default (if any) is only a placeholder, since compose
+// already uses it; values like TZ / PUID / PGID are offered when the field is focused.
+function ghostPlaceholder(k) {
+  const def = yamlVars.value.get(k)
+  return def ? `Default: ${def}` : 'Not set'
+}
+function onGhostFocus(e, k) {
+  if (ghostVals.value[k] || yamlVars.value.get(k)) return
+  const v = suggestedValue(k)
+  if (!v) return
+  ghostVals.value = { ...ghostVals.value, [k]: v }
+  nextTick(() => e.target.select())
+}
+function setGhost(k, v) {
+  ghostVals.value = { ...ghostVals.value, [k]: v }
 }
 
 function removeRow(it) {
@@ -114,10 +134,10 @@ function onKeyChange(it) {
   if (!it.value && it.key) it.value = suggestedValue(it.key, yamlVars.value.get(it.key))
 }
 
-function toggleReveal(it) {
+function toggleReveal(id) {
   const s = new Set(revealed.value)
-  if (s.has(it.id)) s.delete(it.id)
-  else s.add(it.id)
+  if (s.has(id)) s.delete(id)
+  else s.add(id)
   revealed.value = s
 }
 
@@ -134,6 +154,7 @@ async function save() {
     original.value = body
     exists.value = true
     if (mode.value === 'table') items.value = parseEnv(body)
+    ghostVals.value = {}
     emit('saved')
   } catch (e) {
     toast.error(`Could not save .env: ${e.message}`)
@@ -163,6 +184,10 @@ async function confirmLeave() {
   return ok
 }
 defineExpose({ confirmLeave })
+
+// Last, so every computed it touches already exists.
+watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load() }, { immediate: true })
+
 </script>
 
 <template>
@@ -181,15 +206,6 @@ defineExpose({ confirmLeave })
 
     <div v-if="loadError" class="empty-ok dt-msg">{{ loadError }}</div>
     <template v-else>
-      <div v-if="missing.length" class="pj-notice info env-missing">
-        <Icon name="info" :size="15" />
-        <span>
-          Used in the compose file but not set:
-          <button v-for="k in missing" :key="k" class="env-chip" @click="addRow(k, true)">{{ k }}</button>
-        </span>
-        <button class="btn small" @click="addMissing"><Icon name="plus" :size="13" /><span>Add All</span></button>
-      </div>
-
       <textarea
         v-if="mode === 'text'"
         v-model="text"
@@ -200,66 +216,73 @@ defineExpose({ confirmLeave })
       ></textarea>
 
       <div v-else ref="tableRef" class="card env-table">
-        <div class="env-row env-head"><span>Name</span><span>Value</span><span></span></div>
-        <div v-for="it in entries" :key="it.id" class="env-row" :data-row="it.id">
-          <div class="env-keycell">
-            <input
-              v-model="it.key"
-              class="text-in env-key"
-              :class="{ bad: problem(it) }"
-              list="env-suggest"
-              placeholder="NAME"
-              spellcheck="false"
-              autocomplete="off"
-              @change="onKeyChange(it)"
-            />
-            <span v-if="problem(it)" class="env-tag bad">{{ problem(it) }}</span>
-            <span v-else-if="unused(it)" class="env-tag">unused</span>
+        <template v-if="entries.length || missing.length">
+          <div class="env-row env-head"><span>Name</span><span>Value</span><span></span></div>
+          <div v-for="it in entries" :key="it.id" class="env-row" :data-row="it.id">
+            <div class="env-keycell">
+              <input
+                v-model="it.key"
+                class="text-in env-key"
+                :class="{ bad: problem(it) }"
+                placeholder="NAME"
+                spellcheck="false"
+                autocomplete="off"
+                @change="onKeyChange(it)"
+              />
+              <span v-if="problem(it)" class="env-tag bad">{{ problem(it) }}</span>
+              <span v-else-if="unused(it)" class="env-tag">unused</span>
+            </div>
+            <div class="env-valcell" :class="{ secret: isSecretKey(it.key) }">
+              <input
+                v-model="it.value"
+                class="text-in env-val"
+                :class="{ masked: isSecretKey(it.key) && !revealed.has(it.id) }"
+                placeholder="value"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <button v-if="isSecretKey(it.key)" class="env-eye" tabindex="-1" @click="toggleReveal(it.id)">
+                <Icon :name="revealed.has(it.id) ? 'eye-off' : 'eye'" :size="14" />
+              </button>
+            </div>
+            <button class="mini-btn" @click="removeRow(it)"><Icon name="x" :size="13" /></button>
           </div>
-          <div class="env-valcell">
-            <input
-              v-model="it.value"
-              class="text-in env-val"
-              :class="{ masked: isSecretKey(it.key) && !revealed.has(it.id) }"
-              placeholder="value"
-              spellcheck="false"
-              autocomplete="off"
-            />
-            <button v-if="isSecretKey(it.key)" class="mini-btn" @click="toggleReveal(it)">
-              <Icon :name="revealed.has(it.id) ? 'eye-off' : 'eye'" :size="14" />
-            </button>
+          <div v-for="k in missing" :key="'g:' + k" class="env-row ghost">
+            <div class="env-keycell">
+              <input :value="k" class="text-in env-key" readonly tabindex="-1" />
+            </div>
+            <div class="env-valcell" :class="{ secret: isSecretKey(k) }">
+              <input
+                :value="ghostVals[k] || ''"
+                class="text-in env-val"
+                :class="{ masked: isSecretKey(k) && !revealed.has('g:' + k) }"
+                :placeholder="ghostPlaceholder(k)"
+                spellcheck="false"
+                autocomplete="off"
+                @focus="onGhostFocus($event, k)"
+                @input="setGhost(k, $event.target.value)"
+              />
+              <button v-if="isSecretKey(k)" class="env-eye" tabindex="-1" @click="toggleReveal('g:' + k)">
+                <Icon :name="revealed.has('g:' + k) ? 'eye-off' : 'eye'" :size="14" />
+              </button>
+            </div>
+            <span></span>
           </div>
-          <button class="mini-btn" @click="removeRow(it)"><Icon name="x" :size="13" /></button>
-        </div>
-        <div v-if="!entries.length && !loading" class="sub-empty">
-          {{ exists ? 'No variables in .env yet.' : 'No .env file yet. Add a variable to create one.' }}
-        </div>
-        <div class="env-add">
+          <div class="env-add">
+            <button class="btn small" @click="addRow()"><Icon name="plus" :size="13" /><span>Add Variable</span></button>
+          </div>
+        </template>
+        <div v-else-if="!loading" class="env-empty">
+          <p class="muted">{{ exists ? 'No variables in .env yet.' : 'No .env file yet.' }}</p>
           <button class="btn small" @click="addRow()"><Icon name="plus" :size="13" /><span>Add Variable</span></button>
         </div>
       </div>
-      <datalist id="env-suggest">
-        <option v-for="k in suggestions" :key="k" :value="k" />
-      </datalist>
     </template>
   </div>
 </template>
 
 <style scoped>
 .env-state { min-width: 96px; text-align: right; }
-.env-missing span { line-height: 1.9; }
-.env-chip {
-  margin: 0 0 0 6px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(96, 165, 250, 0.4);
-  background: rgba(59, 130, 246, 0.15);
-  color: #fff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.env-chip:hover { background: rgba(59, 130, 246, 0.3); }
 .env-table { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
 .env-row {
   display: grid;
@@ -270,6 +293,7 @@ defineExpose({ confirmLeave })
 }
 .env-head { font-size: 11px; color: var(--c-text-3); padding-top: 6px; padding-bottom: 2px; }
 .env-keycell, .env-valcell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.env-valcell { position: relative; }
 .env-row .text-in {
   flex: 1;
   min-width: 0;
@@ -277,9 +301,38 @@ defineExpose({ confirmLeave })
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+.env-valcell.secret .text-in { padding-right: 32px; }
+.env-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-text-3);
+  cursor: pointer;
+}
+.env-eye:hover { color: var(--c-text); background: rgba(148, 163, 184, 0.14); }
 .env-key.bad { color: var(--c-warn-text); }
 .env-val.masked { -webkit-text-security: disc; text-security: disc; }
+.ghost .env-key { color: var(--c-text-3); background: transparent; border-style: dashed; cursor: default; }
+.ghost .env-key:focus { outline: none; }
 .env-tag { flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
 .env-tag.bad { background: rgba(245, 158, 11, 0.16); color: var(--c-warn-text); }
 .env-add { padding: 8px 14px 6px; }
+.env-empty {
+  height: 100%;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.env-empty p { margin: 0; font-size: 13px; }
 </style>

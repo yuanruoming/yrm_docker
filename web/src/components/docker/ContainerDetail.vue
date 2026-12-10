@@ -149,7 +149,7 @@ const details = computed(() => ({
             </em>
           </div>
           <template v-if="details">
-            <div v-for="n in details.nets" :key="n.name" class="ip-row"><span>Network</span><em>{{ n.name }} <code v-if="n.ip">{{ n.ip }}</code></em></div>
+            <div v-for="n in details.nets" :key="n.name" class="ip-row"><span>Network</span><em>{{ n.name }} <code v-if="n.ip" class="muted">{{ n.ip }}</code></em></div>
           </template>
 
           <template v-if="details && details.mounts.length">

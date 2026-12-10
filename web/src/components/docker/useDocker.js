@@ -688,13 +688,42 @@ export async function checkImageUpdates() {
   imageCheck.checking = true
   const pt = toast.progress('Checking for image updates…')
   try {
-    const res = await apiFetch('/api/docker/image-updates/check', { method: 'POST' })
-    imageCheck.lastChecked = res.lastChecked || imageCheck.lastChecked
+    const csrf = await getCsrfHeader()
+    const res = await fetch('/api/docker/image-updates/check', { method: 'POST', headers: { 'X-CSRF-Token': csrf } })
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`
+      try { msg = (await res.json()).error || msg } catch { /* not JSON */ }
+      throw new Error(msg)
+    }
+    // One JSON object per line: {total}, {done} per image, then {result} or {error}.
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    let total = 0
+    let result = null
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      let nl
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (!line) continue
+        const msg = JSON.parse(line)
+        if (msg.error) throw new Error(msg.error)
+        if (msg.total != null) total = msg.total
+        if (msg.done != null && total) toast.update(pt, `Checking for image updates… ${msg.done} / ${total}`)
+        if (msg.result) result = msg.result
+      }
+    }
+    if (!result) throw new Error('The check was interrupted')
+    imageCheck.lastChecked = result.lastChecked || imageCheck.lastChecked
     await loadData(true)
-    let msg = res.available
-      ? `${res.available} image update${res.available === 1 ? '' : 's'} available`
+    let msg = result.available
+      ? `${result.available} image update${result.available === 1 ? '' : 's'} available`
       : 'All images are up to date'
-    if (res.failed) msg += ` · ${res.failed} could not be checked`
+    if (result.failed) msg += ` · ${result.failed} could not be checked`
     toast.success(msg)
   } catch (e) {
     toast.error(`Check failed: ${e.message}`)

@@ -18,7 +18,7 @@ docker compose up -d
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `LISTEN_ADDR` | `:8080` | 监听地址 |
+| `LISTEN_ADDR` | `:10443` | 监听地址 |
 | `DATA_DIR` | `/app/data` | SQLite、壁纸、图标目录 |
 | `STACK_ROOTS` | `/docker` | Compose 项目根目录（逗号分隔，需挂载进容器） |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
@@ -42,6 +42,6 @@ docker compose up -d
 ## 本地开发
 
 ```bash
-cd web && npm install && npm run dev     # 前端 :5173，代理 /api 到 :8080
-go run ./cmd/server                       # 后端 :8080（需先 npm run build 生成 web/dist）
+cd web && npm install && npm run dev     # 前端 :5173，代理 /api 到 :10443
+go run ./cmd/server                       # 后端 :10443（需先 npm run build 生成 web/dist）
 ```

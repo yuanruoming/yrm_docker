@@ -26,9 +26,9 @@ RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 WORKDIR /app
 COPY --from=go-builder /out/yrm_home /app/yrm_home
 
-ENV LISTEN_ADDR=":8080" \
+ENV LISTEN_ADDR=":10443" \
     DATA_DIR="/app/data" \
     STACK_ROOTS="/docker"
 
-EXPOSE 8080
+EXPOSE 10443
 ENTRYPOINT ["/app/yrm_home"]

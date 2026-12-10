@@ -79,8 +79,6 @@ export function suggestedValue(key, yamlDefault = '') {
   return ''
 }
 
-export const COMMON_KEYS = ['TZ', 'PUID', 'PGID']
-
 export function isSecretKey(key) {
   return /PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL/i.test(key || '')
 }
