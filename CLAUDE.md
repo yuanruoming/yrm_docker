@@ -53,7 +53,7 @@ web/src/components/
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
-  ComposeEditorModal / FolderPickerModal / FramingModal / LaunchpadOverlay / AppIcon / LiveChart
+  ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
@@ -366,6 +366,12 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - 显示名 `YRM Docker`（标签页、登录页、About、site_title 默认值；库里恰为 `YRM Home` 的自动改）。标识 `yrm_docker`：Go 模块、程序 `/app/yrm_docker`、辅助容器名和标签、compose 的 name / service / container_name、package.json、界面提示。
   - 数据库文件 `home.db` → `yrm_docker.db`：启动时 `renameLegacyDB` 一次性改名（连同 -wal / -shm，主文件最后改）。旧备份（manifest app = `yrm_home`）仍可还原。
   - 服务器：目录 `/docker/yrm-home` → `/docker/yrm-docker`（项目名随目录变为 `yrm-docker`），容器名 `yrm_docker`；这次用 SSH，不能自更新。
+- 17 实测：大致通过。
+- **第 18 批**（🧪 已推送，等待实测）
+  - Telegram：token / Chat 平时只读（token 只露后 4 位，Chat 显示名字 · ID），右上 Send Test · Change（未设置时 Set Up）· 开关；修改只在 BaseModal 里（Detect、Send Test、Save）。
+  - 壁纸：每张各自的位置 / 缩放 / Dim，存 `wallpaper_frames`（JSON，按文件名；`lib/wallpaper.js` 的 `frameOf` / `frameStyle`，有测试）。卡片悬停：右上 × 删除（先确认，同时删 frame 和 playlist 项）、右下 ✎ 打开 `WallpaperEditor.vue`（拖动、Zoom、Dim、‹ › 切换、Reset，改动暂存，一次 Save）。缩略图按 frame 显示。去掉 Blur 和 Blur/Dim 卡片、顶栏 Edit Position、`FramingModal.vue`。旧的全局位置：首页对当时选中的壁纸继续生效，换壁纸 / 保存时写入那张的 frame（`keepLegacyFrame`）。
+- **第 20 批（v1.0 前清理）要删**：`renameLegacyDB`、site_title 改名、`legacyBackupApp`、`keepLegacyFrame` 与 `frameOf` 的旧全局位置分支、`wallpaper_pos_* / wallpaper_scale / wallpaper_blur / wallpaper_dim` 设置、更早的 sessions / remember 迁移（并入建表）。正式部署前用 VM 当前版本重新下载备份。
+- **部署文档**：`DEPLOY.md`（中文）：Debian + Docker 官方 apt 源（docker-ce、docker-ce-cli、containerd.io、buildx、compose 插件，不用 docker.io）；`/docker/yrm_docker` + compose（`name: yrm_docker`）+ up + 检查 healthy；从 VM 搬迁（备份 + rsync 数据卷）；更新 / 日志 / 回滚。README 改为英文介绍页，暂不放截图（用户不想截）。
 - 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

@@ -16,6 +16,7 @@ import { confirmDialog } from './lib/confirm'
 import { appsChanged } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
 import { useEscape } from './lib/escape'
+import { frameOf, frameStyle } from './lib/wallpaper'
 
 const authenticated = ref(false)
 const settings = ref({})
@@ -37,20 +38,10 @@ const setupTokenRequired = ref(false)
 
 const pinnedApps = computed(() => apps.value.filter((a) => a.pinned))
 
-const wallpaperStyle = computed(() => {
-  const blur = Number(settings.value.wallpaper_blur || 0)
-  const posX = Number(settings.value.wallpaper_pos_x ?? 50)
-  const posY = Number(settings.value.wallpaper_pos_y ?? 50)
-  const scale = Number(settings.value.wallpaper_scale ?? 1)
-  const effectiveScale = blur > 0 ? Math.max(scale, 1.04) : scale
-  return {
-    objectPosition: `${posX}% ${posY}%`,
-    filter: blur > 0 ? `blur(${blur}px)` : 'none',
-    transform: effectiveScale !== 1 ? `scale(${effectiveScale})` : 'none',
-  }
-})
-
-const dimOpacity = computed(() => Number(settings.value.wallpaper_dim ?? 0.2))
+// Each wallpaper has its own position, zoom and dim (Settings › Personalize › ✎).
+const activeFrame = computed(() => frameOf(settings.value, activeWallpaper.value))
+const wallpaperStyle = computed(() => frameStyle(activeFrame.value))
+const dimOpacity = computed(() => activeFrame.value.dim)
 
 const activeWallpaper = computed(() => {
   if (settings.value.wallpaper_mode === 'slideshow') {
@@ -495,6 +486,7 @@ input, textarea, select, [contenteditable="true"], pre, code {
   background: #000;
   z-index: 1;
   pointer-events: none;
+  transition: opacity 1.2s ease;
 }
 .dock-shell {
   position: relative;

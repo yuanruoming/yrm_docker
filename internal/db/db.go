@@ -157,6 +157,7 @@ func (s *Store) seedDefaults() error {
 		"wallpaper_mode":       "static",
 		"wallpaper_interval":   "10",
 		"wallpaper_playlist":   "[]",
+		"wallpaper_frames":     "{}",
 		"docker_host":          "unix:///var/run/docker.sock",
 		"default_compose_root": "/docker",
 	}

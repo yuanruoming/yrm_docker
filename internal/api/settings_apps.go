@@ -170,6 +170,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		"wallpaper_mode":     true,
 		"wallpaper_interval": true,
 		"wallpaper_playlist": true,
+		"wallpaper_frames":   true,
 	}
 	for k, v := range body {
 		if !allowed[k] {

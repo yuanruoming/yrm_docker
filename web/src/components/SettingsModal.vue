@@ -6,7 +6,8 @@ import { toast } from '../lib/toast'
 import { openMenuForAnchor } from '../lib/menu'
 import { lookupIcon, prettyName } from '../lib/homeApps'
 import AppIcon from './AppIcon.vue'
-import FramingModal from './FramingModal.vue'
+import WallpaperEditor from './WallpaperEditor.vue'
+import { frameOf, frameStyle, parseFrames, wallpaperName } from '../lib/wallpaper'
 import WindowShell from './WindowShell.vue'
 import BaseModal from './BaseModal.vue'
 import Icon from './Icon.vue'
@@ -170,10 +171,11 @@ const localSettings = reactive({
   wallpaper_mode: 'static',
   wallpaper_interval: '10',
   wallpaper_playlist: '[]',
+  wallpaper_frames: '{}',
 })
 
 const playlist = ref([])
-const showFraming = ref(false)
+const editing = ref('') // wallpaper the editor opens on ('' = closed)
 
 // Account
 const accountUser = ref('')
@@ -250,6 +252,7 @@ watch(() => props.open, (val) => {
       wallpaper_mode: props.settings.wallpaper_mode || 'static',
       wallpaper_interval: props.settings.wallpaper_interval || '10',
       wallpaper_playlist: props.settings.wallpaper_playlist || '[]',
+      wallpaper_frames: props.settings.wallpaper_frames || '{}',
     })
     try {
       const parsed = JSON.parse(localSettings.wallpaper_playlist)
@@ -406,10 +409,8 @@ async function uploadWallpaper(ev) {
   fd.append('file', file)
   try {
     const data = await apiFetch('/api/wallpapers', { method: 'POST', body: fd })
+    keepLegacyFrame()
     localSettings.wallpaper_url = data.url
-    localSettings.wallpaper_pos_x = '50'
-    localSettings.wallpaper_pos_y = '50'
-    localSettings.wallpaper_scale = '1'
     await saveSettings()
     await loadWallpapers()
     notify('Wallpaper applied')
@@ -420,30 +421,54 @@ async function uploadWallpaper(ev) {
   }
 }
 
+// The position set before each wallpaper had its own belongs to the wallpaper that was
+// selected then: give it that frame before another one is selected.
+function keepLegacyFrame() {
+  const url = localSettings.wallpaper_url
+  const frames = parseFrames(localSettings.wallpaper_frames)
+  if (url && !frames[wallpaperName(url)]) {
+    frames[wallpaperName(url)] = frameOf(localSettings, url)
+    localSettings.wallpaper_frames = JSON.stringify(frames)
+  }
+  localSettings.wallpaper_pos_x = '50'
+  localSettings.wallpaper_pos_y = '50'
+  localSettings.wallpaper_scale = '1'
+}
+
 async function selectWallpaper(url) {
+  if (url === localSettings.wallpaper_url) return
+  keepLegacyFrame()
   localSettings.wallpaper_url = url
   await saveSettings()
 }
 
 async function removeWallpaper(url) {
-  const name = url.split('/').pop()
+  if (!(await confirmDialog({ title: 'Delete wallpaper?', message: 'The image file is removed.', confirmText: 'Delete', danger: true }))) return
+  const name = wallpaperName(url)
   try {
     await apiFetch(`/api/wallpapers/${encodeURIComponent(name)}`, { method: 'DELETE' })
-    if (localSettings.wallpaper_url === url) {
-      localSettings.wallpaper_url = ''
-      await saveSettings()
-    }
+    const frames = parseFrames(localSettings.wallpaper_frames)
+    delete frames[name]
+    localSettings.wallpaper_frames = JSON.stringify(frames)
+    if (localSettings.wallpaper_url === url) localSettings.wallpaper_url = ''
+    playlist.value = playlist.value.filter((u) => u !== url)
+    localSettings.wallpaper_playlist = JSON.stringify(playlist.value)
+    await saveSettings()
     await loadWallpapers()
   } catch (e) {
     fail(e)
   }
 }
 
-async function saveFraming({ posX, posY, scale }) {
-  localSettings.wallpaper_pos_x = posX
-  localSettings.wallpaper_pos_y = posY
-  localSettings.wallpaper_scale = scale
-  showFraming.value = false
+function thumbStyle(url) {
+  return frameStyle(frameOf(localSettings, url))
+}
+
+async function saveFrames(changed) {
+  keepLegacyFrame()
+  const frames = { ...parseFrames(localSettings.wallpaper_frames), ...changed }
+  localSettings.wallpaper_frames = JSON.stringify(frames)
+  editing.value = ''
   await saveSettings()
   notify('Saved')
 }
@@ -517,7 +542,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
       <template v-if="tab === 'personalize'">
         <template v-if="localSettings.wallpaper_url && localSettings.wallpaper_mode !== 'slideshow'">
           <button class="btn small" @click="selectWallpaper('')">Use Default</button>
-          <button class="btn small" @click="showFraming = true">Edit Position</button>
         </template>
         <label class="btn primary small">
           <Icon name="plus" :size="13" /><span>Upload Wallpaper</span>
@@ -547,17 +571,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
 
     <!-- PERSONALIZE -->
     <div v-if="tab === 'personalize'" class="page">
-      <section class="card effects">
-        <label class="slider">
-          <span>Blur <em>{{ localSettings.wallpaper_blur }}px</em></span>
-          <input type="range" min="0" max="24" step="1" v-model="localSettings.wallpaper_blur" @change="saveSettings" />
-        </label>
-        <label class="slider">
-          <span>Dim <em>{{ Math.round(localSettings.wallpaper_dim * 100) }}%</em></span>
-          <input type="range" min="0" max="0.7" step="0.05" v-model="localSettings.wallpaper_dim" @change="saveSettings" />
-        </label>
-      </section>
-
       <div class="wp-bar">
         <span class="section-label">Wallpapers</span>
         <div class="wp-bar-right">
@@ -589,7 +602,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
             :class="{ selected: localSettings.wallpaper_mode !== 'slideshow' && localSettings.wallpaper_url === wp }"
             @click="selectWallpaper(wp)"
           >
-            <img :src="wp" alt="" />
+            <img :src="wp" :style="thumbStyle(wp)" alt="" />
             <button
               v-if="localSettings.wallpaper_mode === 'slideshow'"
               class="wp-pick"
@@ -598,6 +611,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
               @click.stop="togglePlaylistItem(wp)"
             ><Icon v-if="isInPlaylist(wp)" name="check" :size="12" /></button>
             <button class="wp-del" @click.stop="removeWallpaper(wp)"><Icon name="x" :size="12" /></button>
+            <button class="wp-edit" @click.stop="editing = wp"><Icon name="edit" :size="12" /></button>
           </div>
         </div>
       </div>
@@ -718,15 +732,13 @@ defineExpose({ openTab, openAddApp, openEditApp })
     </template>
   </BaseModal>
 
-  <!-- Drag-to-Frame Wallpaper Modal -->
-  <FramingModal
-    :open="showFraming"
-    :imageUrl="localSettings.wallpaper_url"
-    :posX="localSettings.wallpaper_pos_x"
-    :posY="localSettings.wallpaper_pos_y"
-    :scale="localSettings.wallpaper_scale"
-    @close="showFraming = false"
-    @save="saveFraming"
+  <WallpaperEditor
+    :open="!!editing"
+    :wallpapers="wallpapers"
+    :start="editing"
+    :settings="localSettings"
+    @close="editing = ''"
+    @save="saveFrames"
   />
 </template>
 
@@ -786,10 +798,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .empty { margin: auto; padding: 40px 16px; font-size: var(--fs-md); color: var(--c-text-3); text-align: center; }
 
 /* Personalize */
-.effects { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 14px 18px; flex-shrink: 0; }
-.slider { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); color: var(--c-text-2); }
-.slider em { font-style: normal; color: var(--c-text-3); margin-left: 4px; }
-.slider input { width: 100%; accent-color: var(--c-accent); }
 .wp-bar { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; min-height: 30px; }
 .wp-bar-right { display: flex; align-items: center; gap: 12px; }
 .interval-sel:disabled { opacity: 0.4; cursor: default; }
@@ -807,7 +815,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 }
 .wp-card.selected { border-color: var(--c-accent-border); }
 .wp-card img { width: 100%; height: 100%; object-fit: cover; }
-.wp-del, .wp-pick {
+.wp-del, .wp-pick, .wp-edit {
   position: absolute;
   top: 6px;
   width: 22px;
@@ -821,7 +829,9 @@ defineExpose({ openTab, openAddApp, openEditApp })
   cursor: pointer;
 }
 .wp-del { right: 6px; border-radius: 50%; opacity: 0; transition: opacity 0.12s ease; }
-.wp-card:hover .wp-del { opacity: 1; }
+.wp-edit { top: auto; bottom: 6px; right: 6px; border-radius: 50%; opacity: 0; transition: opacity 0.12s ease; }
+.wp-card:hover .wp-del, .wp-card:hover .wp-edit { opacity: 1; }
+.wp-del:hover, .wp-edit:hover { background: rgba(0, 0, 0, 0.8); }
 .wp-pick { left: 6px; border-radius: 6px; border: 1.5px solid rgba(255, 255, 255, 0.7); }
 .wp-pick.on { background: var(--c-accent); border-color: var(--c-accent-border); }
 
