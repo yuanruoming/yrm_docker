@@ -1,19 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1e293b"/>
-      <stop offset="1" stop-color="#090d16"/>
+    <linearGradient id="bg" x1="64" y1="0" x2="64" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c2638"/>
+      <stop offset="1" stop-color="#0a0f1a"/>
     </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#60a5fa" stop-opacity="0.5"/>
-      <stop offset="1" stop-color="#334155" stop-opacity="0.3"/>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
     </linearGradient>
-    <linearGradient id="y" x1="30" y1="28" x2="98" y2="104" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#bfdbfe"/>
-      <stop offset="0.5" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#06b6d4"/>
+    <linearGradient id="y" x1="40" y1="26" x2="72" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="0.55" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#2563eb"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="url(#rim)" stroke-width="2.5"/>
-  <path d="M36 32 L64 65 L92 32 M64 65 V97" fill="none" stroke="url(#y)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)"/>
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="29.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+    <path d="M36 33 L64 61 L92 33 M64 61 V95" fill="none" stroke="url(#y)" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
