@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"yrm_home/internal/compose"
+	"yrm_docker/internal/compose"
 )
 
 type flushWriter struct {
@@ -284,7 +284,7 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := filepath.Clean(strings.TrimSpace(body.Dir))
 	if body.Project != "" && s.isSelfProject(r.Context(), body.Project) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home cannot delete itself"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker cannot delete itself"})
 		return
 	}
 

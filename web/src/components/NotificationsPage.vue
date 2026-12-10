@@ -13,7 +13,7 @@ const EVENTS = [
   { key: 'restart', label: 'A container keeps crashing', hint: 'Three crashes within 10 minutes, usually a restart loop.' },
   { key: 'unhealthy', label: 'A container turns unhealthy', hint: 'Its health check fails.' },
   { key: 'recovered', label: 'A problem is over', hint: 'The container runs (or is healthy) again after one of the messages above.' },
-  { key: 'disk', label: 'The disk is almost full', hint: 'Over 90% used on the disk holding your projects or yrm_home data.' },
+  { key: 'disk', label: 'The disk is almost full', hint: 'Over 90% used on the disk holding your projects or yrm_docker data.' },
   { key: 'updates', label: 'Image updates are available', hint: 'Checks once a day. Nothing is downloaded or updated for you.' },
 ]
 

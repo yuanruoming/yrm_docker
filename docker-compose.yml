@@ -1,9 +1,9 @@
-name: yrm_home
+name: yrm_docker
 
 services:
-  yrm_home:
+  yrm_docker:
     build: .
-    container_name: yrm_home
+    container_name: yrm_docker
     restart: unless-stopped
     ports:
       - "10443:10443"
@@ -11,7 +11,7 @@ services:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
       STACK_ROOTS: /docker
-      # Optional: require the one-time token printed in `docker logs yrm_home` for initial setup.
+      # Optional: require the one-time token printed in `docker logs yrm_docker` for initial setup.
       # REQUIRE_SETUP_TOKEN: "true"
       # Optional: proxies whose X-Forwarded-* headers are trusted (default: private networks; "none" = none).
       # TRUSTED_PROXIES: 172.16.0.0/12

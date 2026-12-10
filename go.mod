@@ -1,4 +1,4 @@
-module yrm_home
+module yrm_docker
 
 go 1.24
 

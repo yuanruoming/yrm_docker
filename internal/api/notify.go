@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"yrm_home/internal/db"
-	"yrm_home/internal/docker"
-	"yrm_home/internal/notify"
+	"yrm_docker/internal/db"
+	"yrm_docker/internal/docker"
+	"yrm_docker/internal/notify"
 )
 
 // Problem notifications (Settings › Notifications). A watcher follows Docker events
@@ -285,7 +285,7 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 		ChatID string `json:"chatId"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	text := "✅ yrm_home can reach you\nProblems with your containers will show up here."
+	text := "✅ yrm_docker can reach you\nProblems with your containers will show up here."
 	if err := notify.Send(r.Context(), body.Token, body.ChatID, text); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

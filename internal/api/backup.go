@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"yrm_home/internal/compose"
-	"yrm_home/internal/db"
-	"yrm_home/internal/version"
+	"yrm_docker/internal/compose"
+	"yrm_docker/internal/db"
+	"yrm_docker/internal/version"
 )
 
 // Backup: one .zip with the home page (settings, categories, apps, wallpapers, icons)
@@ -26,7 +26,8 @@ import (
 // is inside), then restore the parts the user ticked. Nothing is started afterwards.
 
 const (
-	backupApp          = "yrm_home"
+	backupApp          = "yrm_docker"
+	legacyBackupApp    = "yrm_home" // backups made before the rename still restore
 	backupFormat       = 1
 	backupMaxUpload    = 512 << 20
 	backupMaxEntry     = 64 << 20
@@ -98,7 +99,7 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, _ *http.Request) {
 		files = append(files, projectFiles{compose: b, env: env})
 	}
 
-	name := "yrm_home-backup-" + time.Now().Format("2006-01-02-1504") + ".zip"
+	name := "yrm_docker-backup-" + time.Now().Format("2006-01-02-1504") + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
@@ -185,19 +186,19 @@ func openBackup(p string) (*zip.ReadCloser, map[string]*zip.File, backupManifest
 	mf, ok := files[backupManifestName]
 	if !ok {
 		zr.Close()
-		return nil, nil, m, errors.New("This zip is not a yrm_home backup.")
+		return nil, nil, m, errors.New("This zip is not a yrm_docker backup.")
 	}
 	b, err := readZipFile(mf)
 	if err == nil {
 		err = json.Unmarshal(b, &m)
 	}
-	if err != nil || m.App != backupApp {
+	if err != nil || (m.App != backupApp && m.App != legacyBackupApp) {
 		zr.Close()
-		return nil, nil, m, errors.New("This zip is not a yrm_home backup.")
+		return nil, nil, m, errors.New("This zip is not a yrm_docker backup.")
 	}
 	if m.Format > backupFormat {
 		zr.Close()
-		return nil, nil, m, errors.New("This backup was made by a newer yrm_home. Update first.")
+		return nil, nil, m, errors.New("This backup was made by a newer yrm_docker. Update first.")
 	}
 	return zr, files, m, nil
 }
@@ -245,7 +246,7 @@ func (s *Server) handleBackupInspect(w http.ResponseWriter, r *http.Request) {
 		Dir     string `json:"dir"`
 		Env     bool   `json:"env"`
 		Exists  bool   `json:"exists"`
-		Allowed bool   `json:"allowed"` // inside this yrm_home's stack roots
+		Allowed bool   `json:"allowed"` // inside this yrm_docker's stack roots
 	}
 	list := make([]projectInfo, 0, len(m.Projects))
 	for i, p := range m.Projects {
@@ -344,7 +345,7 @@ func (s *Server) restoreHome(files map[string]*zip.File) error {
 
 func (s *Server) restoreProject(files map[string]*zip.File, p backupProject) error {
 	if !s.compose.IsAllowedPath(p.Dir) {
-		return errors.New("folder is outside this yrm_home's stack roots")
+		return errors.New("folder is outside this yrm_docker's stack roots")
 	}
 	f, ok := files[p.Path+"/"+p.File]
 	if !ok {

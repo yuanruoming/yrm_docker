@@ -18,13 +18,13 @@ COPY --from=web-builder /src/web/dist ./web/dist
 ARG VERSION=dev
 ARG COMMIT=
 ARG BUILD_DATE=
-RUN go mod tidy && CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_home/internal/version.Version=${VERSION} -X yrm_home/internal/version.Commit=${COMMIT} -X yrm_home/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_home ./cmd/server
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_docker/internal/version.Version=${VERSION} -X yrm_docker/internal/version.Commit=${COMMIT} -X yrm_docker/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_docker ./cmd/server
 
 # Stage 3: Minimal runtime with docker-cli & docker-compose plugin
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 WORKDIR /app
-COPY --from=go-builder /out/yrm_home /app/yrm_home
+COPY --from=go-builder /out/yrm_docker /app/yrm_docker
 
 ENV LISTEN_ADDR=":10443" \
     DATA_DIR="/app/data" \
@@ -32,5 +32,5 @@ ENV LISTEN_ADDR=":10443" \
 
 EXPOSE 10443
 # Healthy = the server answers and its database works.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/app/yrm_home", "healthcheck"]
-ENTRYPOINT ["/app/yrm_home"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/app/yrm_docker", "healthcheck"]
+ENTRYPOINT ["/app/yrm_docker"]

@@ -3,11 +3,11 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import { about, loadAbout } from '../lib/about'
 
-// Settings › About: who yrm_home is, which build is running, what it is made of.
-const REPO = 'https://github.com/yuanruoming/yrm_home'
+// Settings › About: who yrm_docker is, which build is running, what it is made of.
+const REPO = 'https://github.com/yuanruoming/yrm_docker'
 const LINKS = [
   { label: 'GitHub', href: REPO },
-  { label: 'Image', href: `${REPO}/pkgs/container/yrm_home` },
+  { label: 'Image', href: `${REPO}/pkgs/container/yrm_docker` },
 ]
 const CREDITS = [
   { label: 'Vue', href: 'https://vuejs.org' },
@@ -56,7 +56,7 @@ const uptime = computed(() => {
   <div class="page about">
     <div class="ab-hero">
       <img class="ab-logo" src="/favicon.svg" alt="" />
-      <h3>YRM Home</h3>
+      <h3>YRM Docker</h3>
       <p>Your home page and Docker panel,<br />in one small container.</p>
     </div>
 

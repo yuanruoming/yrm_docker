@@ -12,13 +12,13 @@ import (
 	"syscall"
 	"time"
 
-	"yrm_home/internal/api"
-	"yrm_home/internal/auth"
-	"yrm_home/internal/compose"
-	"yrm_home/internal/db"
-	"yrm_home/internal/docker"
-	"yrm_home/internal/version"
-	"yrm_home/web"
+	"yrm_docker/internal/api"
+	"yrm_docker/internal/auth"
+	"yrm_docker/internal/compose"
+	"yrm_docker/internal/db"
+	"yrm_docker/internal/docker"
+	"yrm_docker/internal/version"
+	"yrm_docker/web"
 )
 
 func envOr(key, fallback string) string {
@@ -28,7 +28,7 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// healthcheck is run by Docker's HEALTHCHECK inside the container (`yrm_home healthcheck`):
+// healthcheck is run by Docker's HEALTHCHECK inside the container (`yrm_docker healthcheck`):
 // it asks the running server's /api/health and exits 0 (healthy) or 1.
 func healthcheck(addr string) int {
 	_, port, err := net.SplitHostPort(addr)
@@ -82,7 +82,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("yrm_home %s listening on %s (data=%s)", version.Short(), addr, dataDir)
+		log.Printf("yrm_docker %s listening on %s (data=%s)", version.Short(), addr, dataDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/docker"
 )
 
 var wsUpgrader = websocket.Upgrader{

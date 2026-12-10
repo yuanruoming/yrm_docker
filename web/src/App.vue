@@ -408,7 +408,7 @@ onUnmounted(() => {
       v-if="ready && !authenticated"
       :setup-required="setupRequired"
       :setup-token-required="setupTokenRequired"
-      :title="settings.site_title || 'YRM Home'"
+      :title="settings.site_title || 'YRM Docker'"
       @authenticated="loadBootstrap"
     />
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"yrm_home/internal/compose"
-	"yrm_home/internal/db"
+	"yrm_docker/internal/compose"
+	"yrm_docker/internal/db"
 )
 
 func TestBackupRoundTrip(t *testing.T) {

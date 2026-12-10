@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"yrm_home/internal/db"
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/db"
+	"yrm_docker/internal/docker"
 )
 
 // Image update check. Nothing is pulled: "Check for Updates" (or the daily check, only

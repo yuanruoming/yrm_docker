@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
-	"yrm_home/internal/db"
+	"yrm_docker/internal/db"
 )
 
 const (
@@ -35,7 +35,7 @@ var ErrAlreadyInitialized = errors.New("already initialized")
 
 // dummyHash is compared against when the username does not match, so a wrong
 // username takes the same time as a wrong password.
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("yrm_home-timing-equalizer"), bcrypt.DefaultCost)
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("yrm_docker-timing-equalizer"), bcrypt.DefaultCost)
 
 // Session represents an authenticated admin session.
 type Session struct {

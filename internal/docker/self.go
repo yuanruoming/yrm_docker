@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// SelfInfo describes the container yrm_home itself runs in.
+// SelfInfo describes the container yrm_docker itself runs in.
 type SelfInfo struct {
 	ID             string
 	Name           string
@@ -50,7 +50,7 @@ func candidateSelfIDs() []string {
 	return out
 }
 
-// Self inspects and caches the container yrm_home runs in. Returns an error when
+// Self inspects and caches the container yrm_docker runs in. Returns an error when
 // not running in a container (e.g. local development).
 func (c *Client) Self(ctx context.Context) (*SelfInfo, error) {
 	selfMu.Lock()
@@ -109,7 +109,7 @@ func (c *Client) Self(ctx context.Context) (*SelfInfo, error) {
 }
 
 // HelperSpec describes a short-lived container that runs a shell script with the
-// same image, environment and mounts as yrm_home itself.
+// same image, environment and mounts as yrm_docker itself.
 type HelperSpec struct {
 	Name       string
 	Script     string
@@ -118,7 +118,7 @@ type HelperSpec struct {
 }
 
 // RunHelper creates and starts an auto-removed helper container cloned from self.
-// It is not part of any compose project, so recreating yrm_home does not touch it.
+// It is not part of any compose project, so recreating yrm_docker does not touch it.
 func (c *Client) RunHelper(ctx context.Context, self *SelfInfo, spec HelperSpec) (string, error) {
 	env := append([]string{}, self.Env...)
 	env = append(env, spec.ExtraEnv...)
@@ -128,7 +128,7 @@ func (c *Client) RunHelper(ctx context.Context, self *SelfInfo, spec HelperSpec)
 		"Cmd":        []string{spec.Script},
 		"Env":        env,
 		"WorkingDir": spec.WorkingDir,
-		"Labels":     map[string]string{"yrm_home.role": "helper"},
+		"Labels":     map[string]string{"yrm_docker.role": "helper"},
 		"HostConfig": map[string]any{
 			"AutoRemove": true,
 			"Mounts":     self.Mounts,
@@ -136,7 +136,7 @@ func (c *Client) RunHelper(ctx context.Context, self *SelfInfo, spec HelperSpec)
 	}
 	name := spec.Name
 	if name == "" {
-		name = fmt.Sprintf("yrm_home-helper-%d", time.Now().Unix())
+		name = fmt.Sprintf("yrm_docker-helper-%d", time.Now().Unix())
 	}
 	var created struct {
 		ID string `json:"Id"`

@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { apiFetch } from './api'
 
-// Build info of the running yrm_home (Settings › About, the "This app" card).
+// Build info of the running yrm_docker (Settings › About, the "This app" card).
 export const about = ref(null)
 let loading = null
 

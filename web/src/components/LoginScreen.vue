@@ -6,7 +6,7 @@ import { apiFetch } from '../lib/api'
 const props = defineProps({
   setupRequired: Boolean,
   setupTokenRequired: Boolean,
-  title: { type: String, default: 'YRM Home' },
+  title: { type: String, default: 'YRM Docker' },
 })
 const emit = defineEmits(['authenticated'])
 

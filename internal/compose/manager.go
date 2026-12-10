@@ -24,7 +24,7 @@ type Project struct {
 	Status  string `json:"status"` // running | partial | stopped
 	Running int    `json:"running"`
 	Total   int    `json:"total"`
-	// Self marks the project that contains the yrm_home container itself.
+	// Self marks the project that contains the yrm_docker container itself.
 	Self bool `json:"self,omitempty"`
 	// ConfigFiles is the host-side compose file path (from container labels);
 	// shown for external projects whose directory is not mounted.

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"yrm_home/internal/db"
+	"yrm_docker/internal/db"
 )
 
 func parseIDParam(r *http.Request, name string) (int64, bool) {

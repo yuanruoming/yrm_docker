@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/docker"
 )
 
 // Prefs says which kinds of notification are on.

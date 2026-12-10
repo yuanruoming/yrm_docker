@@ -1,5 +1,5 @@
 // Package version describes the running build. Values are set at build time with
-// -ldflags "-X yrm_home/internal/version.Version=… -X …Commit=… -X …Date=…".
+// -ldflags "-X yrm_docker/internal/version.Version=… -X …Commit=… -X …Date=…".
 package version
 
 import (

@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"yrm_home/internal/compose"
-	"yrm_home/internal/docker"
-	"yrm_home/internal/version"
+	"yrm_docker/internal/compose"
+	"yrm_docker/internal/docker"
+	"yrm_docker/internal/version"
 )
 
 // bootID changes on every process start; the UI uses it to tell whether
-// yrm_home was actually recreated by a self-update.
+// yrm_docker was actually recreated by a self-update.
 var bootID = strconv.FormatInt(time.Now().UnixNano(), 36)
 
 const selfUpdateLogName = "self-update.log"
@@ -64,7 +64,7 @@ func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir
 		project = filepath.Base(dir)
 	}
 	if s.isSelfProject(r.Context(), project) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home cannot update itself in place; use self-update"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker cannot update itself in place; use self-update"})
 		return
 	}
 	s.runTask(w, r, dir, 15*time.Minute, func(ctx context.Context, fw io.Writer) {
@@ -155,7 +155,7 @@ func (s *Server) handleComposeExternalAction(w http.ResponseWriter, r *http.Requ
 		}
 		count++
 		if c.ID == selfID {
-			_, _ = fmt.Fprintf(fw, "%s %s ... skipped (this is yrm_home itself)\n", verb, c.Name)
+			_, _ = fmt.Fprintf(fw, "%s %s ... skipped (this is yrm_docker itself)\n", verb, c.Name)
 			continue
 		}
 		if err := s.docker.ContainerAction(ctx, c.ID, body.Action); err != nil {
@@ -199,7 +199,7 @@ func readSelfUpdateLog(path string) (content string, finished, ok bool, modTime 
 	return content, finished, ok, modTime, true
 }
 
-// mountedDir reports whether path lives inside one of yrm_home's own mounts,
+// mountedDir reports whether path lives inside one of yrm_docker's own mounts,
 // i.e. a helper container cloned from self would see the same files there.
 func mountedDir(path string, targets []string) bool {
 	path = filepath.ToSlash(filepath.Clean(path))
@@ -219,7 +219,7 @@ const selfUpdateScript = `sleep 1
   if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" pull --ignore-buildable; then
     echo "$ docker compose up -d"
     if docker compose -p "$YRM_UPD_PROJECT" -f "$YRM_UPD_FILE" up -d; then
-      # This helper still runs on the old image, so the new yrm_home removes these on start.
+      # This helper still runs on the old image, so the new yrm_docker removes these on start.
       echo "$OLD_IDS" > "$YRM_UPD_LOG.old-images"
       echo "[done]"
     else
@@ -231,7 +231,7 @@ const selfUpdateScript = `sleep 1
 } >> "$YRM_UPD_LOG" 2>&1
 `
 
-// handleSelfUpdate updates the project that contains yrm_home itself. Running
+// handleSelfUpdate updates the project that contains yrm_docker itself. Running
 // compose from inside our own container would kill the command when the old
 // container stops, so a detached helper container does the pull + up instead.
 func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
@@ -248,11 +248,11 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 
 	self, err := s.docker.Self(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home is not running inside a Docker container"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker is not running inside a Docker container"})
 		return
 	}
 	if self.ComposeProject == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_home was not started with docker compose"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker was not started with docker compose"})
 		return
 	}
 
@@ -306,7 +306,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 
 func dockerHelperSpec(dir, filename, project, logPath string) docker.HelperSpec {
 	return docker.HelperSpec{
-		Name:       fmt.Sprintf("yrm_home-updater-%d", time.Now().Unix()),
+		Name:       fmt.Sprintf("yrm_docker-updater-%d", time.Now().Unix()),
 		Script:     selfUpdateScript,
 		WorkingDir: dir,
 		ExtraEnv: []string{
@@ -337,7 +337,7 @@ func shortImageID(id string) string {
 	return id
 }
 
-// cleanupAfterSelfUpdate removes the images yrm_home's project used before a self-update.
+// cleanupAfterSelfUpdate removes the images yrm_docker's project used before a self-update.
 // The helper container that ran the update was still on the old image, so it could not.
 func (s *Server) cleanupAfterSelfUpdate() {
 	// Wait first: the helper writes the list only after `up -d` (which started this

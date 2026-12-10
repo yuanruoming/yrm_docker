@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"yrm_home/internal/auth"
+	"yrm_docker/internal/auth"
 )
 
 // trustedProxies holds the networks from TRUSTED_PROXIES (comma-separated IPs or CIDRs).

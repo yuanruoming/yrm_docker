@@ -1,9 +1,9 @@
-# CLAUDE.md — yrm_home
+# CLAUDE.md — yrm_docker
 
 ## 工作规则（必须遵守）
 
-- **Claude 只负责写代码**。不执行 `git commit` / `git push`，不运行部署，不重启服务。
-- **调试、运行、部署、Git 提交全部由用户手动完成**。
+- **Claude 写代码，并在每批自检通过后直接 `git commit` + `git push` 到 `main`**（用户已同意；commit message 英文、Conventional Commits、**不带 Co-Authored-By**）。GitHub Actions 构建镜像 `ghcr.io/yuanruoming/yrm_docker`。
+- **不运行部署、不碰服务器、不重启服务**：用户在面板里点 Update（或按给出的 SSH 指令）后实测。
 - 项目处于 **Beta** 阶段。每次只做一小批（一到两个页面或功能），做完交给用户测试，拿到反馈再继续下一批。
 - 用户把每次更新 commit 到虚拟机上直接实测，然后回来反馈。
 - **语言**：给用户的回复（改动摘要、测试清单、说明）用中文；**产品界面文字、代码、commit message 一律英文**（项目长期保持英文界面）。
@@ -17,14 +17,14 @@
 3. **怎么回复**：
    - 对每条测试回复「通过」或「不通过」
    - 不通过时附截图
-   - 后端问题附 `docker logs yrm_home --tail 50` 的输出
-4. **可直接使用的 git commit message**：Conventional Commits 风格，英文标题，正文列出要点。
+   - 后端问题附 `docker logs yrm_docker --tail 50` 的输出
+4. **已推送的 commit**：写出 commit 标题和哈希，提醒用户等 Actions 构建完再 Update。
 
 ---
 
 ## 项目概览
 
-yrm_home 是一个自托管的「主页导航 + Docker / Compose 管理面板」，打包为单个镜像 `ghcr.io/yuanruoming/yrm_home`。
+yrm_docker 是一个自托管的「Docker / Compose 管理面板 + 主页导航」，打包为单个镜像 `ghcr.io/yuanruoming/yrm_docker`。
 
 - **后端**：Go 1.24 + chi 路由；SQLite（modernc，纯 Go，无 CGO）保存设置、分类、应用、会话。通过挂载的 `docker.sock` 直接调用 Docker Engine HTTP API（自写轻量客户端 `internal/docker/client.go`）。日志和终端走 WebSocket。Compose 操作调用镜像内的 `docker compose` CLI，项目从 `STACK_ROOTS`（默认 `/docker`）中扫描。
 - **前端**：Vue 3 + Vite，xterm.js 实现终端。构建产物通过 `go:embed` 打进二进制（`web/embed.go`）。
@@ -78,7 +78,7 @@ cd web && npm install && npm run dev      # :5173，代理 /api 到 :10443
 go run ./cmd/server                       # 需先 npm run build 生成 web/dist
 ```
 
-Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编译，但不做部署和提交。
+Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自检，通过后 commit + push；不做部署。
 
 ### 环境变量
 
@@ -361,6 +361,11 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - 16 实测：通过（「running again」未测，等自然发生）。Detect 失败是因为 /start 发给了 @BotFather → 错误提示写出机器人名字。眼睛按钮统一为 base.css 的 `.eye-btn` + `.text-in.masked`（.env 和 token 共用）。
 - **第 16.1 批**（🧪 代码已完成，等待实测）：`notify_config.enabled` 手动开关（base.css 新增通用 `.switch`）；第一次 Save 补全 token + chat 时自动打开，之后只认手动；token / chat 为空时强制关闭；关掉时 watcher 断开 Docker events。旧配置没有 enabled 字段视为开。`chatName` 一并保存，状态行显示「On · sends to 名字 / Paused / Not set up」。去掉页面上的教学文字（自用）。
 - 用户已把 GitHub 仓库改名为 `yrm_docker`，本地 remote 已改为 `https://github.com/yuanruoming/yrm_docker.git`。**第 17 批：改名 YRM Docker**（显示名、界面文字、程序 / 镜像 / 辅助容器名、Go 模块名、站点标题迁移；结束时给用户可复制的 SSH 指令，这次不能自更新）。
+- 16.1 实测：通过。仓库改名后 Actions 把镜像推到 `yrm_docker`，服务器还拉 `yrm_home` → 自更新「已是最新」；用户已 SSH 把 compose 的 image 改为 `ghcr.io/yuanruoming/yrm_docker`。从第 17 批起由 Claude commit + push。
+- **第 17 批：改名 YRM Docker**（🧪 已推送，等待实测）
+  - 显示名 `YRM Docker`（标签页、登录页、About、site_title 默认值；库里恰为 `YRM Home` 的自动改）。标识 `yrm_docker`：Go 模块、程序 `/app/yrm_docker`、辅助容器名和标签、compose 的 name / service / container_name、package.json、界面提示。
+  - 数据库文件 `home.db` → `yrm_docker.db`：启动时 `renameLegacyDB` 一次性改名（连同 -wal / -shm，主文件最后改）。旧备份（manifest app = `yrm_home`）仍可还原。
+  - 服务器：目录 `/docker/yrm-home` → `/docker/yrm-docker`（项目名随目录变为 `yrm-docker`），容器名 `yrm_docker`；这次用 SSH，不能自更新。
 - 之后路线：Logo A 精修 → 推 tag、建 Release、About 加回 Releases → v1.0。其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

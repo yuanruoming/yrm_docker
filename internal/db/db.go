@@ -23,7 +23,10 @@ func Open(dataDir string) (*Store, error) {
 		}
 	}
 
-	dbPath := filepath.Join(dataDir, "home.db")
+	dbPath := filepath.Join(dataDir, dbFile)
+	if err := renameLegacyDB(dataDir); err != nil {
+		return nil, err
+	}
 	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)", dbPath)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -144,7 +147,7 @@ func (s *Store) hasColumn(table, column string) bool {
 
 func (s *Store) seedDefaults() error {
 	defaults := map[string]string{
-		"site_title":           "YRM Home",
+		"site_title":           "YRM Docker",
 		"wallpaper_url":        "",
 		"wallpaper_pos_x":      "50",
 		"wallpaper_pos_y":      "50",
@@ -160,6 +163,38 @@ func (s *Store) seedDefaults() error {
 	for k, v := range defaults {
 		if _, err := s.DB.Exec(`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`, k, v); err != nil {
 			return fmt.Errorf("seed setting %s: %w", k, err)
+		}
+	}
+	// The app was called YRM Home before; a title nobody changed follows the new name.
+	if _, err := s.DB.Exec(`UPDATE settings SET value = 'YRM Docker' WHERE key = 'site_title' AND value = 'YRM Home'`); err != nil {
+		return fmt.Errorf("rename site_title: %w", err)
+	}
+	return nil
+}
+
+const (
+	dbFile       = "yrm_docker.db"
+	legacyDBFile = "home.db" // name used while the app was called yrm_home
+)
+
+// renameLegacyDB moves home.db (and its WAL / shared-memory files) to the current
+// name, once, so an existing install keeps its data. The main file goes last: if
+// anything fails midway, the next start simply tries again.
+func renameLegacyDB(dataDir string) error {
+	newPath := filepath.Join(dataDir, dbFile)
+	oldPath := filepath.Join(dataDir, legacyDBFile)
+	if _, err := os.Stat(newPath); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		return nil
+	}
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		if _, err := os.Stat(oldPath + suffix); err != nil {
+			continue
+		}
+		if err := os.Rename(oldPath+suffix, newPath+suffix); err != nil {
+			return fmt.Errorf("rename %s: %w", legacyDBFile+suffix, err)
 		}
 	}
 	return nil

@@ -8,7 +8,7 @@ func TestNormalizeRef(t *testing.T) {
 		"nginx:alpine":                      "nginx:alpine",
 		"docker.io/library/nginx:1":         "nginx:1",
 		"louislam/uptime-kuma":              "louislam/uptime-kuma:latest",
-		"ghcr.io/yuanruoming/yrm_home":      "ghcr.io/yuanruoming/yrm_home:latest",
+		"ghcr.io/yuanruoming/yrm_docker":    "ghcr.io/yuanruoming/yrm_docker:latest",
 		"localhost:5000/app":                "localhost:5000/app:latest",
 		"nginx@sha256:abc":                  "nginx@sha256:abc",
 		"registry.example.com:5000/a/b:1.2": "registry.example.com:5000/a/b:1.2",

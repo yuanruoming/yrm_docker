@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/docker"
 )
 
 // handleDockerEvents tells an open Docker window that something changed

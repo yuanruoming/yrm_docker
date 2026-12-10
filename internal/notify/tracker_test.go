@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/docker"
 )
 
 func ev(action, id, name string, attrs ...string) docker.Event {

@@ -230,7 +230,7 @@ function showTerminal(c) {
             @click="runComposeAction(p, 'update')"
           ><Icon name="update" :size="11" />Update available</button>
         </div>
-        <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_home') }}</div>
+        <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}</div>
       </div>
       <div class="item-actions">
         <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'up')">

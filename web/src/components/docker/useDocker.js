@@ -531,22 +531,22 @@ export async function runServiceAction(p, c, action) {
   if (action === 'up') checkPending(p)
 }
 
-// Self-update: a helper container pulls + recreates yrm_home, we poll until it is back.
+// Self-update: a helper container pulls + recreates yrm_docker, we poll until it is back.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function selfUpdate(p) {
   if (!(await confirmDialog({
-    title: 'Update yrm_home?',
-    message: 'yrm_home will download the latest image and restart itself. This page reconnects automatically.',
+    title: 'Update yrm_docker?',
+    message: 'yrm_docker will download the latest image and restart itself. This page reconnects automatically.',
     confirmText: 'Update',
   }))) return
 
   const t = newTask({
-    title: 'Update yrm_home',
+    title: 'Update yrm_docker',
     subtitle: p.name,
     steps: [
       { label: 'Pulling new image', state: 'active' },
-      { label: 'Restarting yrm_home', state: 'pending' },
+      { label: 'Restarting yrm_docker', state: 'pending' },
       { label: 'Reconnecting', state: 'pending' },
     ],
   })
@@ -591,8 +591,8 @@ async function selfUpdate(p) {
     t.output = st.log || ''
     if (st.bootId !== startBoot) {
       const change = versionChange(startVersion, st.version || '')
-      rememberUpdateResult(change ? `yrm_home updated: ${change}` : `yrm_home restarted · ${st.version || ''}`)
-      succeed('yrm_home was updated and restarted. Reloading the page…')
+      rememberUpdateResult(change ? `yrm_docker updated: ${change}` : `yrm_docker restarted · ${st.version || ''}`)
+      succeed('yrm_docker was updated and restarted. Reloading the page…')
       setTimeout(() => window.location.reload(), 2500)
       return
     }
@@ -603,16 +603,16 @@ async function selfUpdate(p) {
     }
     if (/\$ docker compose up/.test(t.output)) setStep(1)
   }
-  fail('Timed out waiting for yrm_home to come back. Check `docker logs` on the host.')
+  fail('Timed out waiting for yrm_docker to come back. Check `docker logs` on the host.')
 }
 
 // ---------------------------------------------------------------- menus
-export const SELF_HINT = 'This is yrm_home itself. Use Update instead.'
+export const SELF_HINT = 'This is yrm_docker itself. Use Update instead.'
 
 export function externalHint(p) {
   return p.configFiles
-    ? `Compose file is on the host at ${p.configFiles}. Mount that folder into yrm_home to manage it here.`
-    : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_home to manage it here.'
+    ? `Compose file is on the host at ${p.configFiles}. Mount that folder into yrm_docker to manage it here.`
+    : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_docker to manage it here.'
 }
 
 // inDetail: the detail view already has Logs / Terminal tabs, so leave those out.

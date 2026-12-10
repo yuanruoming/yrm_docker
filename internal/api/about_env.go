@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"yrm_home/internal/version"
+	"yrm_docker/internal/version"
 )
 
-// handleAbout: version and build of the running yrm_home (Settings › About).
+// handleAbout: version and build of the running yrm_docker (Settings › About).
 func (s *Server) handleAbout(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, version.Get())
 }

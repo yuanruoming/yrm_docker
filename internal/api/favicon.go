@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"yrm_home/internal/docker"
+	"yrm_docker/internal/docker"
 )
 
 var (
@@ -54,7 +54,7 @@ func newIconHTTPClient() *http.Client {
 //
 // Everything runs in parallel under one deadline, so a slow or unreachable
 // address costs a few seconds at most. When the app is linked to a container
-// and its LAN address is not reachable from inside yrm_home (common: the host
+// and its LAN address is not reachable from inside yrm_docker (common: the host
 // firewall blocks containers from the host's own IP), the page is fetched
 // through the Docker network instead (gateway:hostPort or containerIP:port).
 func (s *Server) handleFetchIcon(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +129,7 @@ func (s *Server) handleFetchIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := "This site has no icon we can use. Upload one instead."
 	if pageErr != nil {
-		msg = "Could not reach " + parsed.Host + " from yrm_home. Check the address, or upload an icon."
+		msg = "Could not reach " + parsed.Host + " from yrm_docker. Check the address, or upload an icon."
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": msg, "title": page.title})
 }
@@ -149,7 +149,7 @@ func orDash(s string) string {
 }
 
 // containerAddresses returns other ways to reach a linked container's web port from
-// inside yrm_home: the Docker gateway with the published port, and the container's
+// inside yrm_docker: the Docker gateway with the published port, and the container's
 // own IP with the container port. Also returns the container's image.
 func (s *Server) containerAddresses(ctx context.Context, name string, orig *url.URL) ([]*url.URL, string) {
 	list, err := s.docker.ListContainers(ctx)
@@ -286,7 +286,7 @@ func fetchPage(ctx context.Context, client *http.Client, u *url.URL) (pageInfo, 
 	if err != nil {
 		return info, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 yrm_home")
+	req.Header.Set("User-Agent", "Mozilla/5.0 yrm_docker")
 	resp, err := client.Do(req)
 	if err != nil {
 		return info, err
@@ -470,7 +470,7 @@ func downloadImage(ctx context.Context, client *http.Client, iconURL string) []b
 	if err != nil {
 		return nil
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 yrm_home")
+	req.Header.Set("User-Agent", "Mozilla/5.0 yrm_docker")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil

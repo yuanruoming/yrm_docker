@@ -1,6 +1,6 @@
-# yrm_home
+# yrm_docker
 
-自托管的主页导航 + Docker / Compose 管理面板（Go + Vue 3，单二进制，镜像 `ghcr.io/yuanruoming/yrm_home`）。
+自托管的主页导航 + Docker / Compose 管理面板（Go + Vue 3，单二进制，镜像 `ghcr.io/yuanruoming/yrm_docker`）。
 
 ## 部署
 
@@ -9,13 +9,13 @@ docker compose up -d
 ```
 
 打开 `http://<主机 IP>:10443`。第一次打开是 **Initial Setup**，设置管理员用户名和密码（至少 8 位）；之后打开都是登录页。
-凭据以 bcrypt 哈希保存在 `data/home.db`，不会出现在 YAML 里。
+凭据以 bcrypt 哈希保存在 `data/yrm_docker.db`，不会出现在 YAML 里。
 
 需要挂载的目录：`./data`（数据库、壁纸、图标）、`/var/run/docker.sock`、Compose 项目根目录（默认 `/docker`）。
 镜像带有健康检查，`docker ps` 里显示 `(healthy)` 表示服务和数据库都正常。
 
 > 部署后请立即完成初始化：在完成之前，第一个打开页面的人可以创建管理员。
-> 若面板可能被他人先访问，设置 `REQUIRE_SETUP_TOKEN=true`，初始化时需要输入 `docker logs yrm_home` 中打印的令牌。
+> 若面板可能被他人先访问，设置 `REQUIRE_SETUP_TOKEN=true`，初始化时需要输入 `docker logs yrm_docker` 中打印的令牌。
 
 ## 环境变量
 
@@ -40,7 +40,7 @@ docker compose up -d
 
 ## 更新与备份
 
-- **更新 yrm_home**：Docker › Compose › yrm_home 的 ••• › Update。由一个临时辅助容器拉取新镜像并重建 yrm_home，页面会自动重新连接。需要 Compose 目录和 `data` 都是挂载卷。
+- **更新 yrm_docker**：Docker › Compose › yrm_docker 的 ••• › Update。由一个临时辅助容器拉取新镜像并重建 yrm_docker，页面会自动重新连接。需要 Compose 目录和 `data` 都是挂载卷。
 - **检查镜像更新**：Docker › Images › Check for Updates，只检查、不下载；有新版本的项目会标 `Update available`，由你决定何时更新。
 - **备份**：Settings › Backup › Download Backup，得到一个 zip，包含首页设置、应用、分类、壁纸、图标，以及每个 Compose 项目的 compose 文件和 `.env`。不含管理员账号、登录会话和容器数据卷。`.env` 可能含密码，请妥善保存。
 - **还原**：Settings › Backup › Choose Backup File…，先列出内容，勾选后还原。已存在的项目默认不覆盖；还原后不会自动启动任何项目。

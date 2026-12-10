@@ -1,5 +1,5 @@
 {
-  "name": "yrm_home_web",
+  "name": "yrm_docker_web",
   "version": "1.0.0-beta.1",
   "private": true,
   "type": "module",
