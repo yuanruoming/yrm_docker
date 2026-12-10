@@ -380,6 +380,14 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - 删掉全部一次性迁移：`renameLegacyDB`（直接用 `yrm_docker.db`）、site_title 改名、`legacyBackupApp`、`hasColumn` 和 local_id / remember 的 ALTER（并入建表）、`admin_sessions_hashed` 清旧会话、壁纸旧全局位置（`keepLegacyFrame`、`frameOf` 旧分支、`wallpaper_pos_* / scale / blur / dim` 设置）。VM 上残留的旧设置键无害。
   - About 加回 Releases 链接。`docker-compose.yml` 改为拉镜像（`build: .` 注释保留）。
   - README 改为英文介绍页（功能、Quick start、配置、安全、开发）；新增 `DEPLOY.md`（中文：Debian + Docker 官方源、`/docker/yrm_docker`、启动、首次设置、从 VM 搬迁（rsync /docker + 命名卷 tar + 备份还原 Home）、更新 / 日志 / 回退 / 安全）。
+- 20 反馈：正式服务器是全新安装，不搬迁 → DEPLOY 去掉搬迁一节。
+- **第 20.1 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+  - 登出加回：`POST /api/auth/logout`（`auth.DestroySession`，只删本浏览器会话 + 清 cookie，有测试）；Account 页 Session 行 Sign Out；桌面右键菜单最下面 Sign Out。不弹确认。
+  - Docker › Settings：两行只读 + Change。Docker Source 在弹窗里改，后端 `docker.CheckHost` 先连 `/version`（6 秒），连不上就不保存并返回原因；Default Compose Directory 的 Change 打开文件夹选择窗口。`saveDockerSettings({ root, host })` 返回是否成功。
+  - 镜像标签：`latest` = 每次 push main（VM 测试用）；`1` = 只在 tag v1.x.y 时更新（正式服务器用，`type=semver,pattern={{major}}`）；另有 `v1.0.0`、`sha-xxx`。DEPLOY 和仓库 compose 都用 `:1`。
+  - 漏洞扫描（Actions，只报告不阻止发布）：`dependencies` job（govulncheck，Go = stable；`npm audit --omit=dev --audit-level=high`）、`image` job（Trivy 扫推送的镜像，HIGH/CRITICAL，ignore-unfixed）。
+  - 依赖升级：chi v5.5.0、gorilla/websocket 修复版（main 分支伪版本，v1.5.3 有 GO-2026-6278）、x/crypto、modernc sqlite（go.mod 变为 go 1.26.0）。Dockerfile：`golang:1-alpine`、`alpine:3`（每次构建带上安全修复）、`npm ci` + `go.sum` + `go mod download`（不再 `go mod tidy`）；新增 `.dockerignore`。
+  - **流程**：Claude push → 用户在 VM（`:latest`）测试 → 通过后 Claude 打 tag → 正式服务器（`:1`）Update。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

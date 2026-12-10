@@ -958,20 +958,23 @@ export async function removeNetwork(n) {
 // ---------------------------------------------------------------- docker settings
 export const showRootPicker = ref(false)
 
-export async function saveDockerSettings(newRoot) {
+// Returns true when saved. A new Docker address is tried by the server first.
+export async function saveDockerSettings({ root, host } = {}) {
   try {
     const data = await apiFetch('/api/docker/compose/settings', {
       method: 'PUT',
       body: JSON.stringify({
-        defaultRoot: newRoot ?? defaultComposeRoot.value,
-        dockerHost: dockerHostInput.value,
+        defaultRoot: root ?? defaultComposeRoot.value,
+        dockerHost: host ?? dockerHostInput.value,
       }),
     })
     defaultComposeRoot.value = data.defaultRoot
     dockerHostInput.value = data.dockerHost
     toast.success('Settings saved')
-    await loadData()
+    loadData()
+    return true
   } catch (e) {
     toast.error(e.message)
+    return false
   }
 }

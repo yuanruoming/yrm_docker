@@ -1,15 +1,17 @@
 # Stage 1: Build Vue 3 SPA
 FROM node:22-alpine AS web-builder
 WORKDIR /src/web
-COPY web/package.json ./
-RUN npm install
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
 COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build Go binary with embedded frontend
-FROM golang:1.24-alpine AS go-builder
+# Latest Go 1.x: standard library security fixes come with every rebuild.
+FROM golang:1-alpine AS go-builder
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
@@ -18,10 +20,11 @@ COPY --from=web-builder /src/web/dist ./web/dist
 ARG VERSION=dev
 ARG COMMIT=
 ARG BUILD_DATE=
-RUN go mod tidy && CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_docker/internal/version.Version=${VERSION} -X yrm_docker/internal/version.Commit=${COMMIT} -X yrm_docker/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_docker ./cmd/server
+RUN CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_docker/internal/version.Version=${VERSION} -X yrm_docker/internal/version.Commit=${COMMIT} -X yrm_docker/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_docker ./cmd/server
 
 # Stage 3: Minimal runtime with docker-cli & docker-compose plugin
-FROM alpine:3.21
+# Latest Alpine 3.x: package security fixes come with every rebuild.
+FROM alpine:3
 RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 WORKDIR /app
 COPY --from=go-builder /out/yrm_docker /app/yrm_docker

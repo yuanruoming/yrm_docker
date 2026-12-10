@@ -22,7 +22,7 @@ function closeRootPicker() {
 
 function onRootPicked(path) {
   showRootPicker.value = false
-  saveDockerSettings(path)
+  saveDockerSettings({ root: path })
 }
 </script>
 

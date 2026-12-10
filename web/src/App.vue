@@ -278,7 +278,17 @@ function desktopContextMenu(ev) {
     { label: 'Settings', icon: 'settings', action: () => openTarget('settings') },
     { sep: true },
     { label: 'Refresh', icon: 'restart', action: () => window.location.reload() },
+    { sep: true },
+    { label: 'Sign Out', icon: 'logout', action: signOut },
   ])
+}
+
+// Signs out this browser only; other devices stay signed in.
+async function signOut() {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' })
+  } catch { /* the session may already be gone */ }
+  handleLoggedOut()
 }
 
 // Replace the browser menu everywhere except where copy/paste matters.

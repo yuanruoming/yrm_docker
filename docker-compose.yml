@@ -2,7 +2,7 @@ name: yrm_docker
 
 services:
   yrm_docker:
-    image: ghcr.io/yuanruoming/yrm_docker:latest
+    image: ghcr.io/yuanruoming/yrm_docker:1   # released versions only; :latest follows main
     # build: .   # build from source instead of pulling the image
     container_name: yrm_docker
     restart: unless-stopped

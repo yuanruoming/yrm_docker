@@ -190,6 +190,14 @@ async function loadAccount() {
   }
 }
 
+// Signs out this browser only; other devices stay signed in.
+async function signOut() {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' })
+  } catch { /* the session may already be gone */ }
+  emit('logged-out')
+}
+
 function openAccountTab() {
   tab.value = 'account'
   loadAccount()
@@ -615,6 +623,11 @@ defineExpose({ openTab, openAddApp, openEditApp })
           <span class="acc-val dots">••••••••</span>
           <button class="btn small" @click="openAccountDialog('password')">Change</button>
         </div>
+        <div class="acc-row">
+          <span class="acc-key">Session</span>
+          <span class="acc-val muted">Signed in on this browser</span>
+          <button class="btn small" @click="signOut">Sign Out</button>
+        </div>
       </div>
     </div>
   </WindowShell>
@@ -830,6 +843,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
 .acc-row + .acc-row { border-top: 1px solid var(--c-border); }
 .acc-key { width: 96px; flex: none; font-size: var(--fs-md); color: var(--c-text-2); }
+.acc-val.muted { color: var(--c-text-3); }
 .acc-val { flex: 1; min-width: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-val.dots { letter-spacing: 2px; color: var(--c-text-2); }
 </style>

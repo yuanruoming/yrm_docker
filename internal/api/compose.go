@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"yrm_docker/internal/compose"
+	"yrm_docker/internal/docker"
 )
 
 type flushWriter struct {
@@ -66,6 +67,16 @@ func (s *Server) handleUpdateComposeSettings(w http.ResponseWriter, r *http.Requ
 	}
 	if strings.TrimSpace(body.DockerHost) != "" {
 		host := strings.TrimSpace(body.DockerHost)
+		if host != s.docker.GetHost() {
+			// A wrong address would cut the whole Docker window off: try it first.
+			ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+			err := docker.CheckHost(ctx, host)
+			cancel()
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Cannot reach Docker at " + host + ": " + err.Error()})
+				return
+			}
+		}
 		if err := s.store.SetSetting("docker_host", host); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save docker host"})
 			return

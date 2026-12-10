@@ -360,6 +360,18 @@ func (m *Manager) DestroyOtherSessions(r *http.Request) error {
 	return err
 }
 
+// DestroySession signs this browser out: its session row and cookie are removed.
+// Other devices stay signed in.
+func (m *Manager) DestroySession(w http.ResponseWriter, r *http.Request) error {
+	clearSessionCookie(w, r)
+	c, err := r.Cookie(SessionCookieName)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	_, err = m.store.DB.Exec(`DELETE FROM sessions WHERE token = ?`, HashToken(c.Value))
+	return err
+}
+
 // RequireAdmin enforces a valid session and CSRF token on state-changing HTTP methods.
 func (m *Manager) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
