@@ -1,3 +1,8 @@
+<script>
+// container id → restart policy; module-wide so it survives leaving the page
+const restartCache = new Map()
+</script>
+
 <script setup>
 import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
@@ -38,13 +43,18 @@ function goProject() {
 }
 
 // ---- Info: the basics only (the full config is in the compose YAML) ----
-const info = ref(null)
+// Every row is drawn from the container list right away; inspect only adds the
+// restart policy, so the panel never changes height while it loads.
+const restartPolicy = ref(restartCache.get(props.container.id) || '')
 const infoError = ref('')
 
 async function loadInfo() {
   infoError.value = ''
   try {
-    info.value = await apiFetch(`/api/docker/containers/${encodeURIComponent(c.value.id)}`)
+    const i = await apiFetch(`/api/docker/containers/${encodeURIComponent(c.value.id)}`)
+    const name = i.HostConfig?.RestartPolicy?.Name || 'no'
+    restartPolicy.value = RESTART_LABELS[name] || name
+    restartCache.set(c.value.id, restartPolicy.value)
   } catch (e) {
     infoError.value = e.message
   }
@@ -61,10 +71,8 @@ const cpuBar = computed(() => Math.min(100, (st.value?.cpuPercent || 0) / (overv
 const memLimit = computed(() => st.value?.memLimit || overview.value.memTotalBytes || 0)
 const memBar = computed(() => (memLimit.value && st.value ? Math.min(100, (st.value.memUsage / memLimit.value) * 100) : 0))
 
-function fmtDate(s) {
-  if (!s || s.startsWith('0001')) return '—'
-  const d = new Date(s)
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleString()
+function fmtDate(unix) {
+  return unix ? new Date(unix * 1000).toLocaleString() : '—'
 }
 
 const RESTART_LABELS = {
@@ -74,22 +82,12 @@ const RESTART_LABELS = {
   'on-failure': 'On failure',
 }
 
-const details = computed(() => {
-  const i = info.value
-  if (!i) return null
-  const host = i.HostConfig || {}
-  const name = host.RestartPolicy?.Name || 'no'
-  return {
-    created: fmtDate(i.Created),
-    restart: RESTART_LABELS[name] || name,
-    nets: Object.entries(i.NetworkSettings?.Networks || {}).map(([n, v]) => ({ name: n, ip: v.IPAddress || '' })),
-    mounts: (i.Mounts || []).map((m) => ({
-      source: m.Type === 'volume' ? m.Name : m.Source,
-      dest: m.Destination,
-      ro: !m.RW,
-    })),
-  }
-})
+const details = computed(() => ({
+  created: fmtDate(c.value.created),
+  restart: restartPolicy.value || '…',
+  nets: (c.value.networks || []).map((n) => ({ name: n.name, ip: n.ip || '' })),
+  mounts: c.value.mounts || [],
+}))
 </script>
 
 <template>

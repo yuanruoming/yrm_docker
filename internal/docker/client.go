@@ -165,6 +165,15 @@ type ContainerSummary struct {
 	ComposeConfigHash string `json:"composeConfigHash,omitempty"`
 	// Networks the container is attached to (from NetworkSettings.Networks).
 	Networks []ContainerNet `json:"networks"`
+	// Mounts, so the detail page can draw its Storage rows without waiting for inspect.
+	Mounts []ContainerMount `json:"mounts"`
+}
+
+// ContainerMount is one bind mount or volume of a container.
+type ContainerMount struct {
+	Source   string `json:"source"` // host path, or volume name
+	Dest     string `json:"dest"`
+	ReadOnly bool   `json:"ro"`
 }
 
 // ContainerNet is one network attachment of a container.
@@ -228,6 +237,13 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 				IPAddress string `json:"IPAddress"`
 			} `json:"Networks"`
 		} `json:"NetworkSettings"`
+		Mounts []struct {
+			Type        string `json:"Type"`
+			Name        string `json:"Name"`
+			Source      string `json:"Source"`
+			Destination string `json:"Destination"`
+			RW          bool   `json:"RW"`
+		} `json:"Mounts"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/containers/json?all=1", nil, &raw); err != nil {
 		return nil, err
@@ -266,6 +282,15 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 		}
 		sort.Slice(nets, func(i, j int) bool { return nets[i].Name < nets[j].Name })
 
+		mounts := make([]ContainerMount, 0, len(item.Mounts))
+		for _, m := range item.Mounts {
+			src := m.Source
+			if m.Type == "volume" {
+				src = m.Name
+			}
+			mounts = append(mounts, ContainerMount{Source: src, Dest: m.Destination, ReadOnly: !m.RW})
+		}
+
 		out = append(out, ContainerSummary{
 			ID:             item.ID,
 			ShortID:        shortID,
@@ -283,6 +308,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],
 			ComposeConfigHash:  item.Labels["com.docker.compose.config-hash"],
 			Networks:           nets,
+			Mounts:             mounts,
 		})
 	}
 	return out, nil

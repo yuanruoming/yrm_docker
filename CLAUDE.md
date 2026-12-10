@@ -266,6 +266,12 @@ Claude 可以用 `go build ./...`、`go vet ./...`、`npm run build` 自检编�
 - **第 8.2 批**（🧪 代码已完成，等待实测）
   - `favicon.go`：网页地址并行尝试（原网址 + 关联容器时的 Docker 网关:公开端口 + 容器 IP:容器端口，`containerAddresses` / `defaultGateway` 读 `/proc/net/route`）；网站候选和图标库都并行下载（最多 8 个，按排序取第一个成功的）；整体 6 秒、单请求 3 秒；网页连不上就跳过网站候选。日志 `[icons] host via …: page …, total … → site|library|none`。请求体新增 `container`。
   - 前端：自动生成先建应用（🌐 占位、服务名），后台再补图标 / 名字；Add App 先用容器名填名字，图标位置转圈。
+- 8.2 实测：Add to Home、whoami+redis、下拉框颜色通过。日志显示 Docker 网络路线也没通（`via -`），图标靠图标库，约 3 秒，用户接受。
+- **第 8.3 批**（🧪 代码已完成，等待实测）
+  - 进度窗口：输出常驻展开（去掉 Show/Hide details），固定高度 260px；逐行显示（30ms 一次，积压多时加速；任务结束或事后打开则一次显示）；`` 覆盖当前行；同一镜像层（12 位 ID）的进度行原地更新；进度条 `[===>  ]` 改为 `8.8MB / 29.7MB (30%)`。
+  - 容器 Info 闪动：原因是先画面板、inspect 回来后才加 Network / Storage 行。`ContainerSummary` 新增 `mounts`，Created / 网络 / 挂载都直接用列表数据，inspect 只补重启策略（模块级缓存）。
+  - Add App 的 Container 点 Change 改为弹出共用菜单（✓ 标当前），不再把这一行换成下拉框；MenuHost 加最大高度 + 滚动。
+  - 图标日志加 `tried …`，列出尝试过的地址。
 - **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）

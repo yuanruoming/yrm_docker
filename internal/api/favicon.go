@@ -115,8 +115,12 @@ func (s *Server) handleFetchIcon(w http.ResponseWriter, r *http.Request) {
 	if via != nil {
 		viaText = via.Host
 	}
-	log.Printf("[icons] %s via %s: page %v (%v), site icons done %v, total %v → %s",
-		parsed.Host, viaText, tPage.Round(time.Millisecond), errText(pageErr),
+	tried := make([]string, 0, len(bases))
+	for _, b := range bases {
+		tried = append(tried, b.Host)
+	}
+	log.Printf("[icons] %s via %s (tried %s): page %v (%v), site icons done %v, total %v → %s",
+		parsed.Host, viaText, strings.Join(tried, ", "), tPage.Round(time.Millisecond), errText(pageErr),
 		tSite.Round(time.Millisecond), time.Since(start).Round(time.Millisecond), orDash(source))
 
 	if icon != "" {

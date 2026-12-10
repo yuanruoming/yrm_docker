@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { useEscape } from '../lib/escape'
 
@@ -10,22 +10,112 @@ const props = defineProps({
 })
 const emit = defineEmits(['close'])
 
-const showDetails = ref(false)
 const preRef = ref(null)
 
-watch(() => props.task.open, (open) => {
-  if (open) showDetails.value = false
-})
+// ---- Output: shown line by line, like a console ----
+// Raw output is parsed into lines; "\r" rewrites the current line, and repeated
+// progress lines of one image layer update that layer's line in place.
+// While the task runs, new lines are revealed a few at a time so it scrolls smoothly.
+const lines = ref([]) // what is on screen
+let queue = [] // parsed lines waiting to be shown
+let parsedLen = 0 // how much of task.output has been parsed
+let partial = '' // text after the last newline
+let timer = null
 
-// Open the raw output automatically when something went wrong.
-watch(() => props.task.ok, (ok) => {
-  if (ok === false) showDetails.value = true
-})
+const LAYER_RE = /^\s*([0-9a-f]{12})\s+(.*)$/
+const BAR_RE = /\s*\[[=>\s-]*\]\s*/
 
-watch(() => [props.task.output, showDetails.value], async () => {
+// "163e… Extracting [=====>   ]  8.8MB/29.7MB" → "163e… Extracting 8.8MB / 29.7MB (30%)"
+function tidy(line) {
+  if (!BAR_RE.test(line)) return line
+  const m = /([\d.]+)\s*([kMG]?B)\s*\/\s*([\d.]+)\s*([kMG]?B)/.exec(line)
+  let out = line.replace(BAR_RE, ' ').replace(/\s+/g, ' ').trim()
+  if (m) {
+    const unit = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 }
+    const pct = Math.min(100, Math.round(((+m[1] * (unit[m[2]] || 1)) / (+m[3] * (unit[m[4]] || 1))) * 100))
+    if (Number.isFinite(pct)) out += ` (${pct}%)`
+  }
+  return out
+}
+
+function layerOf(line) {
+  const m = LAYER_RE.exec(line)
+  return m ? m[1] : ''
+}
+
+// Put one finished line on screen (or update its layer's line).
+function show(line) {
+  const layer = layerOf(line)
+  if (layer) {
+    for (let k = lines.value.length - 1; k >= 0 && k >= lines.value.length - 40; k--) {
+      if (layerOf(lines.value[k]) === layer) {
+        lines.value[k] = line
+        return
+      }
+    }
+  }
+  lines.value.push(line)
+}
+
+function parse(text) {
+  const out = []
+  let cur = partial
+  for (const ch of text) {
+    if (ch === '\n') { out.push(tidy(cur)); cur = '' }
+    else if (ch === '\r') { /* keep the last version of the line */ if (cur) { out.push(tidy(cur)); cur = '' } }
+    else cur += ch
+  }
+  partial = cur
+  return out.filter((l) => l !== '')
+}
+
+function drain(all) {
+  if (!queue.length) return stopTimer()
+  // Faster when far behind, but always at least one line per tick.
+  const n = all ? queue.length : Math.max(1, Math.ceil(queue.length / 12))
+  for (const l of queue.splice(0, n)) show(l)
+  scrollDown()
+}
+
+function startTimer() {
+  if (!timer) timer = setInterval(() => drain(false), 30)
+}
+function stopTimer() {
+  clearInterval(timer)
+  timer = null
+}
+
+function reset() {
+  stopTimer()
+  lines.value = []
+  queue = []
+  parsedLen = 0
+  partial = ''
+}
+
+function sync() {
+  const out = props.task.output || ''
+  if (out.length < parsedLen) reset()
+  queue.push(...parse(out.slice(parsedLen)))
+  parsedLen = out.length
+  if (!props.task.running) {
+    // Finished (or opened afterwards): show everything at once, including a trailing partial line.
+    if (partial) { queue.push(tidy(partial)); partial = '' }
+    drain(true)
+  } else if (queue.length) {
+    startTimer()
+  }
+}
+
+async function scrollDown() {
   await nextTick()
   if (preRef.value) preRef.value.scrollTop = preRef.value.scrollHeight
-})
+}
+
+watch(() => props.task, () => { reset(); sync() }, { immediate: true })
+watch(() => [props.task.output, props.task.running], sync)
+watch(() => props.task.open, (o) => { if (o) scrollDown() })
+onBeforeUnmount(stopTimer)
 
 // Closing while running only hides the window; the task keeps going and reports when done.
 function tryClose() {
@@ -64,17 +154,16 @@ useEscape(() => props.task.open, tryClose)
         <span>{{ task.summary }}</span>
       </div>
 
+      <div ref="preRef" class="tp-out">
+        <div v-if="!lines.length" class="tp-line muted">Starting…</div>
+        <div v-for="(l, i) in lines" :key="i" class="tp-line">{{ l }}</div>
+      </div>
+
       <div class="tp-foot">
-        <button class="tp-link" @click="showDetails = !showDetails">
-          <Icon name="chevron" :size="14" :class="{ flip: showDetails }" />
-          {{ showDetails ? 'Hide details' : 'Show details' }}
-        </button>
         <button class="tp-btn" @click="tryClose">
           {{ task.running ? 'Run in Background' : 'Close' }}
         </button>
       </div>
-
-      <pre v-if="showDetails" ref="preRef" class="tp-out">{{ task.output || 'Starting…' }}</pre>
     </div>
   </div>
 </template>
@@ -162,20 +251,7 @@ useEscape(() => props.task.open, tryClose)
 .tp-result.ok { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(74, 222, 128, 0.3); color: #bbf7d0; }
 .tp-result.fail { background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(248, 113, 113, 0.3); color: #fecaca; }
 
-.tp-foot { display: flex; align-items: center; justify-content: space-between; }
-.tp-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-}
-.tp-link:hover { color: #fff; }
-.tp-link .flip { transform: rotate(180deg); }
+.tp-foot { display: flex; align-items: center; justify-content: flex-end; }
 .tp-btn {
   padding: 7px 16px;
   border-radius: 10px;
@@ -187,9 +263,9 @@ useEscape(() => props.task.open, tryClose)
 }
 .tp-btn:disabled { opacity: 0.5; cursor: default; }
 .tp-out {
-  flex: 1;
-  min-height: 160px;
-  max-height: 340px;
+  /* fixed height: the window never grows while output streams in */
+  height: 260px;
+  flex: none;
   overflow: auto;
   margin: 0;
   padding: 12px 14px;
@@ -202,5 +278,8 @@ useEscape(() => props.task.open, tryClose)
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
+  user-select: text;
 }
+.tp-line { min-height: 1.55em; }
+.tp-line.muted { color: rgba(255, 255, 255, 0.4); }
 </style>

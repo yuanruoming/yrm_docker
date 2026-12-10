@@ -102,6 +102,8 @@ onUnmounted(() => listen(false))
   position: fixed;
   z-index: 105;
   min-width: 190px;
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
   padding: 5px;
   border-radius: 12px;
   background: rgba(22, 28, 42, 0.98);

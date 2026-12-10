@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../lib/api'
 import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
+import { openMenuForAnchor } from '../lib/menu'
 import { lookupIcon, prettyName } from '../lib/homeApps'
 import AppIcon from './AppIcon.vue'
 import FramingModal from './FramingModal.vue'
@@ -72,15 +73,26 @@ const suggestedContainer = computed(() => {
   return ''
 })
 
-// Container line: linked automatically; the picker only opens on "Change".
-const pickingContainer = ref(false)
+// Container line: linked automatically; "Change" opens a popup menu (no layout change).
 const containerAuto = ref(false) // linked by the guess, not by hand
 const linkedOption = computed(() => containerOptions.value.find((c) => c.name === appForm.dockerContainer) || null)
 
 function pickContainer(name) {
   appForm.dockerContainer = name
   containerAuto.value = false
-  pickingContainer.value = false
+}
+
+function openContainerMenu(ev) {
+  const cur = appForm.dockerContainer
+  openMenuForAnchor(ev.currentTarget, [
+    { label: 'None', icon: cur ? undefined : 'check', action: () => pickContainer('') },
+    { sep: true },
+    ...containerOptions.value.map((c) => ({
+      label: c.state === 'running' ? c.name : `${c.name}  · stopped`,
+      icon: c.name === cur ? 'check' : undefined,
+      action: () => pickContainer(c.name),
+    })),
+  ])
 }
 
 // Paste a URL → fill container, icon and name (only fields that are still empty).
@@ -234,7 +246,6 @@ function openAddApp() {
   })
   lastAutoUrl = ''
   containerAuto.value = false
-  pickingContainer.value = false
   showAppModal.value = true
   loadContainerOptions()
 }
@@ -252,7 +263,6 @@ function openEditApp(app) {
   })
   lastAutoUrl = app.url
   containerAuto.value = false
-  pickingContainer.value = false
   showAppModal.value = true
   loadContainerOptions()
 }
@@ -643,15 +653,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
     </div>
     <div class="field">
       <span>Container <em>(shows a dot on the icon when it is stopped)</em></span>
-      <select v-if="pickingContainer" class="text-in" :value="appForm.dockerContainer" @change="pickContainer($event.target.value)">
-        <option value="">None</option>
-        <option v-for="c in containerOptions" :key="c.name" :value="c.name">{{ c.name }}{{ c.state !== 'running' ? ' (stopped)' : '' }}</option>
-        <option
-          v-if="appForm.dockerContainer && !linkedOption"
-          :value="appForm.dockerContainer"
-        >{{ appForm.dockerContainer }} (not found)</option>
-      </select>
-      <div v-else class="ct-line">
+      <div class="ct-line">
         <template v-if="appForm.dockerContainer">
           <i class="ct-dot" :class="linkedOption ? (linkedOption.state === 'running' ? 'on' : 'off') : 'gone'"></i>
           <span class="ct-name">{{ appForm.dockerContainer }}</span>
@@ -659,7 +661,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
           <em v-else-if="!linkedOption" class="ct-auto">not found</em>
         </template>
         <span v-else class="ct-none">None</span>
-        <button type="button" class="link-btn" @click="pickingContainer = true">{{ appForm.dockerContainer ? 'Change' : 'Link…' }}</button>
+        <button type="button" class="link-btn" @click="openContainerMenu">{{ appForm.dockerContainer ? 'Change' : 'Link…' }}</button>
       </div>
     </div>
     <div class="row checks">
