@@ -3,11 +3,11 @@ import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import LiveChart from '../LiveChart.vue'
 import { openMenuForAnchor } from '../../lib/menu'
-import { useLiveStats, statsList, statsLoaded, hostNow, hostCpu, hostMem, HOST_WINDOW } from './liveStats'
+import { useLiveStats, statsById, hostNow, hostCpu, hostMem, HOST_WINDOW } from './liveStats'
 import {
   overview, containers, composeProjects, images, loading, defaultComposeRoot,
   disk, diskError, diskTotal, DISK_KINDS, loadDiskUsage, openCleanup,
-  formatBytes, formatMem, runContainerAction, containerContextMenu, openContainer,
+  formatBytes, formatMem, runContainerAction, containerContextMenu, openContainer, openProject,
 } from './useDocker'
 
 // active: the Overview is the visible page (window open + this tab, no detail view).
@@ -78,25 +78,45 @@ const projectSummary = computed(() => {
 const imagesSize = computed(() => images.value.reduce((sum, i) => sum + (i.size || 0), 0))
 
 // ---- Live usage (shared stream, cached between visits) ----
-const stats = statsList
+// One row per Compose project (its running containers added up) and one per container
+// outside any project. Rows come from the container list, which is already loaded, so
+// they are there at once; the numbers fill in when the stream answers.
 const sortKey = ref('cpu') // click a column header to sort
 
 useLiveStats(() => props.active)
 
-const sortedStats = computed(() => {
-  const list = [...stats.value]
-  if (sortKey.value === 'mem') list.sort((a, b) => b.memUsage - a.memUsage)
+const usageRows = computed(() => {
+  const byKey = new Map()
+  for (const c of containers.value) {
+    if (c.state !== 'running') continue
+    const proj = (c.composeProject || '').toLowerCase()
+    const key = proj ? `p:${proj}` : `c:${c.id}`
+    let row = byKey.get(key)
+    if (!row) {
+      row = { key, name: proj || c.name, project: proj, container: proj ? null : c, count: 0, cpu: 0, mem: 0, has: false }
+      byKey.set(key, row)
+    }
+    row.count++
+    const st = statsById.value[c.id]
+    if (st) {
+      row.cpu += st.cpuPercent || 0
+      row.mem += st.memUsage || 0
+      row.has = true
+    }
+  }
+  const list = [...byKey.values()]
+  if (sortKey.value === 'mem') list.sort((a, b) => b.mem - a.mem || a.name.localeCompare(b.name))
   else if (sortKey.value === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
-  else list.sort((a, b) => b.cpuPercent - a.cpuPercent)
+  else list.sort((a, b) => b.cpu - a.cpu || a.name.localeCompare(b.name))
   return list
 })
 
 const containerTotals = computed(() => {
   let cpu = 0
   let mem = 0
-  for (const st of stats.value) {
-    cpu += st.cpuPercent || 0
-    mem += st.memUsage || 0
+  for (const r of usageRows.value) {
+    cpu += r.cpu
+    mem += r.mem
   }
   return { cpu, mem }
 })
@@ -105,18 +125,22 @@ watch(() => props.active, (on) => {
   if (on) loadDiskUsage() // slow-ish, so only on entering the page
 }, { immediate: true })
 
-function cpuBar(st) {
-  return Math.min(100, st.cpuPercent / (overview.value.ncpu || 1))
+function cpuBar(r) {
+  return Math.min(100, r.cpu / (overview.value.ncpu || 1))
 }
 
-function memBar(st) {
-  const limit = st.memLimit || overview.value.memTotalBytes || 0
-  return limit ? Math.min(100, (st.memUsage / limit) * 100) : 0
+function memBar(r) {
+  const total = hostNow.value.memTotal || overview.value.memTotalBytes || 0
+  return total ? Math.min(100, (r.mem / total) * 100) : 0
 }
 
-function openStat(st) {
-  const c = containers.value.find((x) => x.id === st.id)
-  if (c) openContainer(c)
+function openRow(r) {
+  if (r.container) {
+    openContainer(r.container)
+    return
+  }
+  const p = composeProjects.value.find((x) => x.name.toLowerCase() === r.project)
+  if (p) openProject(p)
 }
 
 // ---- Storage donut ----
@@ -209,29 +233,27 @@ const diskSegments = computed(() => {
           </div>
           <div class="us-list">
             <div class="us-row us-cols">
-              <button :class="{ on: sortKey === 'name' }" @click="sortKey = 'name'">Container</button>
+              <button :class="{ on: sortKey === 'name' }" @click="sortKey = 'name'">Name</button>
               <button :class="{ on: sortKey === 'cpu' }" @click="sortKey = 'cpu'">CPU</button>
               <button :class="{ on: sortKey === 'mem' }" @click="sortKey = 'mem'">Memory</button>
             </div>
             <div class="us-scroll">
-              <div v-for="st in sortedStats" :key="st.id" class="us-row clickable" title="Open container" @click="openStat(st)">
+              <div v-for="r in usageRows" :key="r.key" class="us-row clickable" @click="openRow(r)">
                 <div class="us-name">
-                  <span class="dot running"></span>
-                  <span class="c-name">{{ st.name }}</span>
-                  <span v-if="st.project" class="us-proj">{{ st.project }}</span>
+                  <Icon :name="r.project ? 'compose' : 'containers'" :size="14" class="us-kind" />
+                  <span class="c-name">{{ r.name }}</span>
+                  <span v-if="r.project && r.count > 1" class="us-proj">{{ r.count }} containers</span>
                 </div>
                 <div class="us-metric">
-                  <div class="bar"><i class="cpu" :style="{ width: cpuBar(st) + '%' }"></i></div>
-                  <span>{{ st.cpuPercent.toFixed(1) }}%</span>
+                  <div class="bar"><i class="cpu" :style="{ width: cpuBar(r) + '%' }"></i></div>
+                  <span>{{ r.has ? r.cpu.toFixed(1) + '%' : '—' }}</span>
                 </div>
                 <div class="us-metric">
-                  <div class="bar"><i class="mem" :style="{ width: memBar(st) + '%' }"></i></div>
-                  <span>{{ formatMem(st.memUsage) }}</span>
+                  <div class="bar"><i class="mem" :style="{ width: memBar(r) + '%' }"></i></div>
+                  <span>{{ r.has ? formatMem(r.mem) : '—' }}</span>
                 </div>
               </div>
-              <div v-if="!sortedStats.length" class="empty-ok us-empty">
-                {{ statsLoaded ? 'No running containers.' : 'Collecting usage…' }}
-              </div>
+              <div v-if="!usageRows.length" class="empty-ok us-empty">No running containers.</div>
             </div>
           </div>
         </section>

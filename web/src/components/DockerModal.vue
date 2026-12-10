@@ -15,6 +15,7 @@ import ProjectDetail from './docker/ProjectDetail.vue'
 import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
+import { useLiveStats } from './docker/liveStats'
 import {
   loading, loadData, composeProjects, containers, projectKey, startEvents, stopEvents,
   view, closeDetail, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup, imageCheck, checkImageUpdates,
@@ -22,6 +23,10 @@ import {
 
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close'])
+
+// Live usage starts with the window (not with the Overview page), so the numbers are
+// usually there before the page is looked at; it stops a few seconds after closing.
+useLiveStats(() => props.open)
 
 const NAV = [
   { key: 'overview', label: 'Overview', icon: 'overview' },

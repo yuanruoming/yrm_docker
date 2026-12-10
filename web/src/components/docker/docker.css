@@ -122,6 +122,7 @@
 .dk .us-row.clickable:hover { background: var(--c-hover); }
 .dk .us-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dk .us-proj { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
+.dk .us-kind { flex: none; color: var(--c-text-3); }
 .dk .us-metric { display: flex; align-items: center; gap: 10px; }
 .dk .us-metric span { width: 64px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--c-text-2); }
 .dk .us-empty { padding: 24px 0; }
