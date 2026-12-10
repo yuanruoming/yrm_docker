@@ -19,7 +19,7 @@ function closeEditor() {
 
 <template>
   <!-- New Network -->
-  <BaseModal :open="netDialog.open" title="New Network" form @close="netDialog.open = false" @submit="createNetwork">
+  <BaseModal :open="netDialog.open" title="New Network" form :error="netDialog.error" @close="netDialog.open = false" @submit="createNetwork">
     <label class="field">
       <span>Name</span>
       <input v-model="netDialog.name" class="text-in" placeholder="my-network" autofocus required />
@@ -45,7 +45,7 @@ function closeEditor() {
   </BaseModal>
 
   <!-- Pull Image -->
-  <BaseModal :open="pullDialog.open" title="Pull Image" form @close="pullDialog.open = false" @submit="pullImage">
+  <BaseModal :open="pullDialog.open" title="Pull Image" form :error="pullDialog.error" @close="pullDialog.open = false" @submit="pullImage">
     <label class="field">
       <span>Image</span>
       <input v-model="pullDialog.ref" class="text-in" placeholder="nginx:latest or ghcr.io/user/app:latest" autofocus required />

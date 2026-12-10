@@ -261,7 +261,7 @@ watch(() => props.open, (val) => {
 
       <div class="ce-actions">
         <button class="btn" @click="emit('close')">Cancel</button>
-        <label v-if="isNew" class="check ce-home" title="When it starts, services with a web port get an icon on the home page">
+        <label v-if="isNew" class="check ce-home">
           <input v-model="addToHome" type="checkbox" />
           <span>Add web services to Home</span>
         </label>

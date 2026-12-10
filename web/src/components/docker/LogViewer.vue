@@ -217,12 +217,12 @@ onUnmounted(disconnect)
     <div class="lv-bar">
       <slot name="left" />
       <span class="lv-spacer"></span>
-      <select v-if="multi" v-model="filter" class="text-in lv-select" title="Show one service">
+      <select v-if="multi" v-model="filter" class="text-in lv-select">
         <option value="">All services</option>
         <option v-for="s in sources" :key="s.id" :value="s.id">{{ s.label }}</option>
       </select>
       <input v-model="search" class="text-in lv-search" placeholder="Filter lines…" />
-      <span class="lv-status" :class="status" :title="status"></span>
+      <span class="lv-status" :class="status"></span>
       <button class="btn small" :class="{ primary: follow }" @click="follow = !follow; scrollToEnd()">Follow</button>
       <button class="btn small" @click="copyVisible">Copy</button>
       <button class="btn small" @click="downloadVisible">Download</button>

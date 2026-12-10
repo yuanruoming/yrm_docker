@@ -61,7 +61,6 @@ const hue = computed(() => {
       v-if="dotTitle"
       class="app-status-dot"
       :class="status"
-      :title="dotTitle"
       :style="{ width: Math.max(9, Math.round(size * 0.2)) + 'px', height: Math.max(9, Math.round(size * 0.2)) + 'px' }"
     ></i>
   </div>

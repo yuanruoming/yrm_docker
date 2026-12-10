@@ -270,7 +270,11 @@ function fail(err) {
   toast.error(err?.message || String(err))
 }
 
+// Errors of the Add / Edit App dialog stay in the dialog.
+const appError = ref('')
+
 function openAddApp() {
+  appError.value = ''
   editingAppId.value = null
   Object.assign(appForm, {
     name: '',
@@ -288,6 +292,7 @@ function openAddApp() {
 }
 
 function openEditApp(app) {
+  appError.value = ''
   editingAppId.value = app.id
   Object.assign(appForm, {
     name: app.name,
@@ -307,6 +312,7 @@ function openEditApp(app) {
 async function fetchFavicon() {
   if (!appForm.url) return
   fetchingIcon.value = true
+  appError.value = ''
   try {
     const c = linkedOption.value
     const data = await apiFetch('/api/icons/fetch', {
@@ -317,7 +323,7 @@ async function fetchFavicon() {
     if (!appForm.name && data.title) appForm.name = data.title
     notify(data.source === 'library' ? 'Icon found in the icon library' : 'Icon fetched')
   } catch (e) {
-    fail(e)
+    appError.value = e.message
   } finally {
     fetchingIcon.value = false
   }
@@ -333,7 +339,7 @@ async function uploadAppIcon(ev) {
     appForm.icon = data.url
     notify('Icon uploaded')
   } catch (e) {
-    fail(e)
+    appError.value = e.message
   } finally {
     ev.target.value = ''
   }
@@ -349,6 +355,7 @@ async function saveApp() {
     sortOrder: Number(appForm.sortOrder) || 0,
     dockerContainer: appForm.dockerContainer.trim(),
   }
+  appError.value = ''
   try {
     if (editingAppId.value) {
       await apiFetch(`/api/apps/${editingAppId.value}`, { method: 'PUT', body: JSON.stringify(payload) })
@@ -360,7 +367,7 @@ async function saveApp() {
     showAppModal.value = false
     emit('refresh')
   } catch (e) {
-    fail(e)
+    appError.value = e.message
   }
 }
 
@@ -588,7 +595,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
               v-if="localSettings.wallpaper_mode === 'slideshow'"
               class="wp-pick"
               :class="{ on: isInPlaylist(wp) }"
-              title="Include in slideshow"
               @click.stop="togglePlaylistItem(wp)"
             ><Icon v-if="isInPlaylist(wp)" name="check" :size="12" /></button>
             <button class="wp-del" @click.stop="removeWallpaper(wp)"><Icon name="x" :size="12" /></button>
@@ -611,6 +617,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
         <div class="acc-avatar">{{ (accountUser || '?').charAt(0).toUpperCase() }}</div>
         <div class="acc-name">{{ accountUser || '…' }}</div>
         <div class="acc-role">Administrator</div>
+        <button class="btn small acc-out" @click="signOut"><Icon name="logout" :size="13" /><span>Sign Out</span></button>
       </div>
       <div class="card acc-list">
         <div class="acc-row">
@@ -623,11 +630,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
           <span class="acc-val dots">••••••••</span>
           <button class="btn small" @click="openAccountDialog('password')">Change</button>
         </div>
-        <div class="acc-row">
-          <span class="acc-key">Session</span>
-          <span class="acc-val muted">Signed in on this browser</span>
-          <button class="btn small" @click="signOut">Sign Out</button>
-        </div>
       </div>
     </div>
   </WindowShell>
@@ -637,6 +639,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
     :open="!!accountDialog"
     :title="accountDialog === 'username' ? 'Change Username' : 'Change Password'"
     form
+    :error="accountError"
     @close="accountDialog = ''"
     @submit="saveAccount"
   >
@@ -659,7 +662,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
       </label>
     </template>
     <p class="form-hint">Other devices will be signed out.</p>
-    <p v-if="accountError" class="form-error">{{ accountError }}</p>
     <template #footer>
       <button type="button" class="btn" @click="accountDialog = ''">Cancel</button>
       <button type="submit" class="btn primary" :class="{ busy: accountBusy }" :disabled="accountBusy">Save</button>
@@ -667,7 +669,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
   </BaseModal>
 
   <!-- Add / Edit App -->
-  <BaseModal :open="showAppModal" :title="editingAppId ? 'Edit App' : 'Add App'" :width="460" form @close="showAppModal = false" @submit="saveApp">
+  <BaseModal :open="showAppModal" :title="editingAppId ? 'Edit App' : 'Add App'" :width="460" form :error="appError" @close="showAppModal = false" @submit="saveApp">
     <label class="field">
       <span>URL</span>
       <div class="row">
@@ -684,7 +686,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
       <div class="row">
         <div class="icon-prev">
           <AppIcon :icon="appForm.icon" :name="appForm.name" :size="38" />
-          <span v-if="fetchingIcon" class="icon-spin" title="Looking for an icon…"></span>
+          <span v-if="fetchingIcon" class="icon-spin"></span>
         </div>
         <input v-model="appForm.icon" class="text-in" placeholder="🌐" />
         <label class="btn">
@@ -841,7 +843,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
 .acc-row + .acc-row { border-top: 1px solid var(--c-border); }
 .acc-key { width: 96px; flex: none; font-size: var(--fs-md); color: var(--c-text-2); }
-.acc-val.muted { color: var(--c-text-3); }
+.acc-out { margin-top: 10px; }
 .acc-val { flex: 1; min-width: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-val.dots { letter-spacing: 2px; color: var(--c-text-2); }
 </style>

@@ -160,7 +160,7 @@ async function save() {
       </label>
     </div>
 
-    <BaseModal :open="dialog" :title="configured ? 'Change Telegram' : 'Set Up Telegram'" :width="480" form @close="dialog = false" @submit="save">
+    <BaseModal :open="dialog" :title="configured ? 'Change Telegram' : 'Set Up Telegram'" :width="480" form :error="dialogError" @close="dialog = false" @submit="save">
       <label class="field">
         <span>Bot token</span>
         <div class="nt-secret">
@@ -176,7 +176,6 @@ async function save() {
         </div>
         <em v-if="form.chatName">Sends to {{ form.chatName }}</em>
       </label>
-      <p v-if="dialogError" class="form-error">{{ dialogError }}</p>
       <template #footer>
         <button type="button" class="btn" :class="{ busy: busy === 'test' }" :disabled="!form.token || !form.chatId || !!busy" @click="test(form.token, form.chatId)">Send Test</button>
         <span class="nt-gap"></span>

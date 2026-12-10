@@ -48,7 +48,7 @@ function projectPorts(p) {
             <div class="c-sub" :title="!p.dir ? externalHint(p) : ''">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}<template v-if="p.self && about"> · {{ versionLabel(about) }}</template></div>
           </div>
           <div class="ports" @click.stop>
-            <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+            <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
           <div class="item-actions" @click.stop>
             <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'up')">

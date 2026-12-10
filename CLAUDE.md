@@ -388,9 +388,13 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - 漏洞扫描（Actions，只报告不阻止发布）：`dependencies` job（govulncheck，Go = stable；`npm audit --omit=dev --audit-level=high`）、`image` job（Trivy 扫推送的镜像，HIGH/CRITICAL，ignore-unfixed）。
   - 依赖升级：chi v5.5.0、gorilla/websocket 修复版（main 分支伪版本，v1.5.3 有 GO-2026-6278）、x/crypto、modernc sqlite（go.mod 变为 go 1.26.0）。Dockerfile：`golang:1-alpine`、`alpine:3`（每次构建带上安全修复）、`npm ci` + `go.sum` + `go mod download`（不再 `go mod tidy`）；新增 `.dockerignore`。
   - **流程**：Claude push → 用户在 VM（`:latest`）测试 → 通过后 Claude 打 tag → 正式服务器（`:1`）Update。
-- **第 20.2 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+- **第 20.2 批**（已实测，反馈 → 20.3）
   - **删除 Docker › Settings 页**：Docker Source 只影响面板读数据，compose CLI 不跟随，改了反而错位；Compose 目录由 compose 的挂载决定。后端删 `PUT /api/docker/compose/settings`、`docker_host` / `default_compose_root` 设置和 `CheckHost`；New Compose 默认放第一个 stack root。真要连别的 Docker 用环境变量 `DOCKER_HOST`。Overview 连不上 Docker 时只显示原因。
   - **按钮规则**：处理中不换文字、不变宽——加 `.btn.busy`（base.css：文字透明、原位转圈）。已改：登录 / 创建账号、Account Save、Fetch Icon、YAML Save、New Network、Pull、Clean Up、Notifications（Detect / Send Test / Save）。弹窗内的错误显示在弹窗里（`.form-error`），不弹 Toast。
+- **第 20.3 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+  - **悬停提示规则**：只保留「为什么不能点」（置灰原因、External 路径、自身项目）、被截断的文字（服务表格镜像名、弹窗错误）、失败原因（Check failed）。其余 title 全删（端口链接、小图标按钮、状态点、下拉框、菜单 `note` 字段等）。
+  - **弹窗错误位**：`BaseModal` 的 `error` prop（传 `''` 即预留两行高度，超出截断 + 悬停全文），弹窗大小不随错误变化。已用于 Account、Telegram、Add/Edit App（保存 / 抓图标 / 上传）、New Network、Pull Image。新表单弹窗的错误一律用它。
+  - Account：Sign Out 移到头像 / 名字 / Administrator 下方（小按钮），去掉 Session 行。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

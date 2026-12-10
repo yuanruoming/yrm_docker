@@ -76,6 +76,7 @@ const imagesHeaderMenu = [
 ]
 
 function openPull() {
+  pullDialog.error = ''
   pullDialog.open = true
 }
 

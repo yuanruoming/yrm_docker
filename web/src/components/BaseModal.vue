@@ -2,6 +2,8 @@
 // Shared small dialog: title bar with ×, body slot, footer slot.
 // Never closes on backdrop click (project rule) — only × or the footer buttons.
 // With `form`, the card is a <form> and Enter submits it (emits "submit").
+// Pass `error` (a string, '' when fine) to reserve two lines above the footer:
+// a message never changes the dialog's size.
 import { useEscape } from '../lib/escape'
 
 const props = defineProps({
@@ -9,6 +11,7 @@ const props = defineProps({
   title: { type: String, default: '' },
   width: { type: Number, default: 420 },
   form: Boolean,
+  error: { type: String, default: null },
 })
 const emit = defineEmits(['close', 'submit'])
 useEscape(() => props.open, () => emit('close'))
@@ -36,6 +39,7 @@ useEscape(() => props.open, () => emit('close'))
           <div class="bm-body">
             <slot />
           </div>
+          <p v-if="error !== null" class="bm-error" :title="error">{{ error }}</p>
           <footer v-if="$slots.footer" class="bm-foot">
             <slot name="footer" />
           </footer>
@@ -83,6 +87,18 @@ useEscape(() => props.open, () => emit('close'))
   gap: 12px;
   overflow-y: auto;
 }
+.bm-error {
+  margin: 10px 20px 0;
+  height: calc(2 * 1.4em);
+  line-height: 1.4;
+  font-size: var(--fs-sm);
+  color: var(--c-danger-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bm-error + .bm-foot { padding-top: 8px; }
 .bm-foot {
   display: flex;
   justify-content: flex-end;

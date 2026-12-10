@@ -40,8 +40,7 @@ const updates = computed(() => updatesOf(p.value))
 const updateHint = computed(() => {
   const list = updates.value.join(', ')
   if (!p.value.dir) return `New image for ${list}. Update it from its own folder.`
-  if (!p.value.running) return `New image for ${list}. Start the project to update it.`
-  return `New image for ${list}. Click to update.`
+  return `New image for ${list}. Start the project to update it.`
 })
 
 // ---- YAML editing (inline) ----
@@ -219,14 +218,13 @@ function showTerminal(c) {
           <button
             v-if="changed.length"
             class="pill partial pill-btn"
-            :title="`YAML changed for ${changed.join(', ')}. Click to build.`"
             @click="runComposeAction(p, 'build')"
           ><Icon name="build" :size="11" />Changes not applied</button>
           <button
             v-if="updates.length"
             class="pill update pill-btn"
             :disabled="!p.dir || !p.running"
-            :title="updateHint"
+            :title="p.dir && p.running ? '' : updateHint"
             @click="runComposeAction(p, 'update')"
           ><Icon name="update" :size="11" />Update available</button>
         </div>
@@ -265,7 +263,7 @@ function showTerminal(c) {
             <span class="svc-cell muted svc-img" :title="c.image"><span>{{ c.image }}</span><span v-if="c.updateAvailable" class="pill update">Update</span></span>
             <span class="ports">
               <template v-for="pl in portLinks(c)" :key="pl.label">
-                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
                 <span v-else class="port muted">{{ pl.label }}</span>
               </template>
               <span v-if="!portLinks(c).length" class="muted">—</span>
@@ -273,10 +271,10 @@ function showTerminal(c) {
             <span class="num">{{ stats[c.id] ? stats[c.id].cpuPercent.toFixed(1) + '%' : '—' }}</span>
             <span class="num">{{ stats[c.id] ? formatMem(stats[c.id].memUsage) : '—' }}</span>
             <span class="svc-acts">
-              <button v-if="c.state === 'running'" class="mini-btn" title="Stop service" @click="runServiceAction(p, c, 'stop')"><Icon name="stop" :size="11" /></button>
-              <button v-else class="mini-btn" title="Start service" @click="runServiceAction(p, c, 'up')"><Icon name="play" :size="11" /></button>
-              <button class="mini-btn" title="Terminal" :disabled="c.state !== 'running'" @click="showTerminal(c)"><Icon name="terminal" :size="14" /></button>
-              <button class="mini-btn" title="Logs" @click="showLogs(c)"><Icon name="logs" :size="14" /></button>
+              <button v-if="c.state === 'running'" class="mini-btn" @click="runServiceAction(p, c, 'stop')"><Icon name="stop" :size="11" /></button>
+              <button v-else class="mini-btn" @click="runServiceAction(p, c, 'up')"><Icon name="play" :size="11" /></button>
+              <button class="mini-btn" :disabled="c.state !== 'running'" @click="showTerminal(c)"><Icon name="terminal" :size="14" /></button>
+              <button class="mini-btn" @click="showLogs(c)"><Icon name="logs" :size="14" /></button>
             </span>
           </div>
           <div v-if="!members.length" class="sub-empty">No containers yet. Click Start to create them.</div>
@@ -329,7 +327,7 @@ function showTerminal(c) {
       <TerminalView v-if="termId" :container-id="termId" :active="active">
         <template #left>
           <DetailTabs v-model="tab" :tabs="TABS" />
-          <select v-if="runningMembers.length > 1" v-model="termId" class="text-in dt-select" title="Service">
+          <select v-if="runningMembers.length > 1" v-model="termId" class="text-in dt-select">
             <option v-for="c in runningMembers" :key="c.id" :value="c.id">{{ c.composeService || c.name }}</option>
           </select>
         </template>

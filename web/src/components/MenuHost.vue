@@ -167,7 +167,7 @@ onUnmounted(() => listen(false))
           role="menuitem"
           class="mh-item"
           :class="{ danger: item.danger, disabled: item.disabled, active: i === active }"
-          :title="item.disabled ? item.hint || '' : item.note || ''"
+          :title="item.disabled ? item.hint || '' : ''"
           :aria-disabled="item.disabled ? 'true' : 'false'"
           @mouseenter="active = canRun(item) ? i : -1"
           @click="run(item)"

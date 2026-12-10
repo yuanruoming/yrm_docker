@@ -622,13 +622,12 @@ export function composeMenu(p, inDetail = false) {
       label: 'Build',
       icon: 'build',
       dot: changed.length > 0,
-      note: changed.length ? `YAML changed (${changed.join(', ')}). Build to apply.` : 'Rebuild and recreate all containers.',
       disabled: ext || p.self,
       hint: ext ? extHint : SELF_HINT,
       action: () => runComposeAction(p, 'build'),
     },
     { label: 'Restart', icon: 'restart', disabled: p.self || !running, hint: p.self ? SELF_HINT : 'Project is not running.', action: () => runComposeAction(p, 'restart') },
-    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', note: 'Pull newer images and recreate changed services.', action: () => runComposeAction(p, 'update') },
+    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', action: () => runComposeAction(p, 'update') },
     ...(inDetail ? [] : [
       { sep: true },
       { label: 'Logs', icon: 'logs', disabled: !p.total, hint: 'Project has no containers.', action: () => openProject(p, 'logs') },
@@ -643,7 +642,7 @@ export function composeMenu(p, inDetail = false) {
       action: () => addContainersToHome(containersOf(p)),
     },
     { sep: true },
-    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', note: 'Remove containers and networks. Files and data stay.', action: () => runComposeAction(p, 'down') },
+    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', action: () => runComposeAction(p, 'down') },
     { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, hint: ext ? extHint : SELF_HINT, action: () => openDeleteProject(p) },
   ]
 }
@@ -695,12 +694,13 @@ export function containerContextMenu(ev, c) {
 }
 
 // ---------------------------------------------------------------- images
-export const pullDialog = reactive({ open: false, ref: '', busy: false })
+export const pullDialog = reactive({ open: false, ref: '', busy: false, error: '' })
 
 export async function pullImage() {
   const ref = pullDialog.ref.trim()
   if (!ref) return
   pullDialog.busy = true
+  pullDialog.error = ''
   try {
     await apiFetch('/api/docker/images/pull', { method: 'POST', body: JSON.stringify({ image: ref }) })
     pullDialog.ref = ''
@@ -708,7 +708,7 @@ export async function pullImage() {
     toast.success('Image pulled')
     await loadData()
   } catch (e) {
-    toast.error(`Pull failed: ${e.message}`)
+    pullDialog.error = `Pull failed: ${e.message}`
   } finally {
     pullDialog.busy = false
   }
@@ -910,15 +910,16 @@ export async function runCleanup() {
 }
 
 // ---------------------------------------------------------------- networks
-export const netDialog = reactive({ open: false, busy: false, name: '', subnet: '', gateway: '', internal: false })
+export const netDialog = reactive({ open: false, busy: false, name: '', subnet: '', gateway: '', internal: false, error: '' })
 
 export function openNewNetwork() {
-  Object.assign(netDialog, { open: true, busy: false, name: '', subnet: '', gateway: '', internal: false })
+  Object.assign(netDialog, { open: true, busy: false, name: '', subnet: '', gateway: '', internal: false, error: '' })
 }
 
 export async function createNetwork() {
   if (netDialog.busy) return
   netDialog.busy = true
+  netDialog.error = ''
   const name = netDialog.name.trim()
   try {
     await apiFetch('/api/docker/networks', {
@@ -929,7 +930,7 @@ export async function createNetwork() {
     toast.success(`Network ${name} created`)
     await loadData()
   } catch (e) {
-    toast.error(`Could not create network: ${e.message}`)
+    netDialog.error = `Could not create network: ${e.message}`
   } finally {
     netDialog.busy = false
   }

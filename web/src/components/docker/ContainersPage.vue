@@ -29,7 +29,7 @@ function goProject(c) {
   <div class="ct-page">
     <div class="card-list">
       <div v-for="c in filtered" :key="c.id" class="item-card">
-        <div class="item-main" title="Open container" @click="openContainer(c)" @contextmenu="containerContextMenu($event, c)">
+        <div class="item-main" @click="openContainer(c)" @contextmenu="containerContextMenu($event, c)">
           <div class="item-icon"><Icon name="containers" :size="17" /></div>
           <div class="c-meta">
             <div class="c-title">
@@ -41,7 +41,7 @@ function goProject(c) {
           </div>
           <div class="ports" @click.stop>
             <template v-for="pl in portLinks(c)" :key="pl.label">
-              <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+              <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
               <span v-else class="port muted">{{ pl.label }}</span>
             </template>
           </div>

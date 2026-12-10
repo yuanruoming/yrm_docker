@@ -142,7 +142,7 @@ const details = computed(() => ({
             <span>Ports</span>
             <em class="ports">
               <template v-for="pl in portLinks(c)" :key="pl.label">
-                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener" :title="pl.title">{{ pl.label }}<Icon name="link" :size="10" /></a>
+                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
                 <span v-else class="port muted">{{ pl.label }}</span>
               </template>
               <template v-if="!portLinks(c).length">—</template>
