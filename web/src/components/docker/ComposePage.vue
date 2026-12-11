@@ -51,12 +51,14 @@ function projectPorts(p) {
             <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
           <div class="item-actions" @click.stop>
-            <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" @click="runComposeAction(p, 'up')">
+            <template v-if="!p.self">
+              <button v-if="!allRunning(p)" class="prim-btn start" @click="runComposeAction(p, 'up')">
               <Icon name="play" :size="12" /><span>Start</span>
             </button>
-            <button v-else class="prim-btn stop" :disabled="p.self" @click="runComposeAction(p, 'stop')">
+              <button v-else class="prim-btn stop" @click="runComposeAction(p, 'stop')">
               <Icon name="stop" :size="11" /><span>Stop</span>
             </button>
+            </template>
             <ActionMenu :items="composeMenu(p)" />
           </div>
         </div>

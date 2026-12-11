@@ -166,6 +166,13 @@ const totals = computed(() => {
 
 function serviceMenu(ev, c) {
   const on = c.state === 'running'
+  if (p.value.self) {
+    return openContextMenu(ev, [
+      { label: 'Terminal', icon: 'terminal', disabled: !on, action: () => showTerminal(c) },
+      { label: 'Logs', icon: 'logs', action: () => showLogs(c) },
+      { label: 'Open Container', icon: 'containers', action: () => openContainer(c) },
+    ])
+  }
   openContextMenu(ev, [
     on
       ? { label: 'Stop', icon: 'stop', action: () => runServiceAction(p.value, c, 'stop') }
@@ -225,12 +232,14 @@ function showTerminal(c) {
         <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}</div>
       </div>
       <div class="item-actions">
-        <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" @click="runComposeAction(p, 'up')">
+        <template v-if="!p.self">
+          <button v-if="!allRunning(p)" class="prim-btn start" @click="runComposeAction(p, 'up')">
           <Icon name="play" :size="12" /><span>Start</span>
         </button>
-        <button v-else class="prim-btn stop" :disabled="p.self" @click="runComposeAction(p, 'stop')">
+          <button v-else class="prim-btn stop" @click="runComposeAction(p, 'stop')">
           <Icon name="stop" :size="11" /><span>Stop</span>
         </button>
+        </template>
         <ActionMenu :items="composeMenu(p, true)" :dot="changed.length > 0" />
       </div>
     </div>
@@ -265,8 +274,10 @@ function showTerminal(c) {
             <span class="num">{{ stats[c.id] ? stats[c.id].cpuPercent.toFixed(1) + '%' : '—' }}</span>
             <span class="num">{{ stats[c.id] ? formatMem(stats[c.id].memUsage) : '—' }}</span>
             <span class="svc-acts">
-              <button v-if="c.state === 'running'" class="mini-btn" @click="runServiceAction(p, c, 'stop')"><Icon name="stop" :size="11" /></button>
-              <button v-else class="mini-btn" @click="runServiceAction(p, c, 'up')"><Icon name="play" :size="11" /></button>
+              <template v-if="!p.self">
+                <button v-if="c.state === 'running'" class="mini-btn" @click="runServiceAction(p, c, 'stop')"><Icon name="stop" :size="11" /></button>
+                <button v-else class="mini-btn" @click="runServiceAction(p, c, 'up')"><Icon name="play" :size="11" /></button>
+              </template>
               <button class="mini-btn" :disabled="c.state !== 'running'" @click="showTerminal(c)"><Icon name="terminal" :size="14" /></button>
               <button class="mini-btn" @click="showLogs(c)"><Icon name="logs" :size="14" /></button>
             </span>

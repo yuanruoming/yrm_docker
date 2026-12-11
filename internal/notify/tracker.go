@@ -97,7 +97,7 @@ func projectNote(project string) string {
 
 // Event handles one Docker event and returns what to send (usually nothing).
 func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
-	if ev.Type != "container" {
+	if ev.Type != "container" || ev.Attr(docker.HelperLabel) != "" {
 		return nil
 	}
 	id := ev.Actor.ID

@@ -13,7 +13,7 @@ import TerminalView from './TerminalView.vue'
 import { apiFetch } from '../../lib/api'
 import { useLiveStats } from './liveStats'
 import {
-  view, overview, composeProjects, containerStatus, portLinks, containerMenu, runContainerAction, openProject,
+  view, overview, composeProjects, containerStatus, portLinks, containerMenu, isSelf, runContainerAction, openProject,
   formatMem,
 } from './useDocker'
 
@@ -103,8 +103,10 @@ const details = computed(() => ({
         <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
       </div>
       <div class="item-actions">
-        <button v-if="!running" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
-        <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+        <template v-if="!isSelf(c)">
+          <button v-if="!running" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
+          <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+        </template>
         <ActionMenu :items="containerMenu(c)" />
       </div>
     </div>

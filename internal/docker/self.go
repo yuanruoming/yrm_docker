@@ -117,6 +117,9 @@ type HelperSpec struct {
 	ExtraEnv   []string
 }
 
+// HelperLabel marks short-lived helper containers (self-update).
+const HelperLabel = "yrm_docker.role"
+
 // RunHelper creates and starts an auto-removed helper container cloned from self.
 // It is not part of any compose project, so recreating yrm_docker does not touch it.
 func (c *Client) RunHelper(ctx context.Context, self *SelfInfo, spec HelperSpec) (string, error) {
@@ -128,7 +131,9 @@ func (c *Client) RunHelper(ctx context.Context, self *SelfInfo, spec HelperSpec)
 		"Cmd":        []string{spec.Script},
 		"Env":        env,
 		"WorkingDir": spec.WorkingDir,
-		"Labels":     map[string]string{"yrm_docker.role": "helper"},
+		"Labels":     map[string]string{HelperLabel: "helper"},
+		// The image's health check probes the panel, which a helper does not run.
+		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
 		"HostConfig": map[string]any{
 			"AutoRemove": true,
 			"Mounts":     self.Mounts,

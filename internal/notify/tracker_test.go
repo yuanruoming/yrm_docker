@@ -201,3 +201,12 @@ func TestTelegram(t *testing.T) {
 		t.Fatalf("bad token: %v", err)
 	}
 }
+
+func TestHelperContainersIgnored(t *testing.T) {
+	tr := NewTracker()
+	got := tr.Event(ev("health_status: unhealthy", "h1", "yrm_docker-updater-1", docker.HelperLabel, "helper"), t0, DefaultPrefs())
+	got = append(got, tr.Event(ev("die", "h1", "yrm_docker-updater-1", docker.HelperLabel, "helper", "exitCode", "1"), t0, DefaultPrefs())...)
+	if len(got) != 0 {
+		t.Fatalf("helper reported: %s", titles(got))
+	}
+}

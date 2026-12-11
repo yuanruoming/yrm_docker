@@ -609,26 +609,37 @@ export function externalHint(p) {
     : 'Compose file is outside the mounted stack roots. Mount its folder into yrm_docker to manage it here.'
 }
 
+// The yrm_docker container itself: stopping, rebuilding or removing it would take
+// the panel down, so only Update and the read-only views are offered.
+export function isSelf(c) {
+  const self = composeProjects.value.find((p) => p.self)
+  return !!self && (c.composeProject || '').toLowerCase() === self.name.toLowerCase()
+}
+
 // inDetail: the detail view already has Logs / Terminal tabs, so leave those out.
 export function composeMenu(p, inDetail = false) {
   const ext = !p.dir
   const running = (p.running || 0) > 0
   const changed = pendingOf(p)
+  const views = inDetail ? [] : [
+    { sep: true },
+    { label: 'Logs', icon: 'logs', disabled: !p.total, action: () => openProject(p, 'logs') },
+    { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openProject(p, 'terminal') },
+  ]
+  if (p.self) {
+    return [{ label: 'Update', icon: 'update', disabled: !running, action: () => runComposeAction(p, 'update') }, ...views]
+  }
   return [
     {
       label: 'Build',
       icon: 'build',
       dot: changed.length > 0,
-      disabled: ext || p.self,
+      disabled: ext,
       action: () => runComposeAction(p, 'build'),
     },
-    { label: 'Restart', icon: 'restart', disabled: p.self || !running, action: () => runComposeAction(p, 'restart') },
+    { label: 'Restart', icon: 'restart', disabled: !running, action: () => runComposeAction(p, 'restart') },
     { label: 'Update', icon: 'update', disabled: ext || !running, action: () => runComposeAction(p, 'update') },
-    ...(inDetail ? [] : [
-      { sep: true },
-      { label: 'Logs', icon: 'logs', disabled: !p.total, action: () => openProject(p, 'logs') },
-      { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openProject(p, 'terminal') },
-    ]),
+    ...views,
     { sep: true },
     {
       label: 'Add to Home',
@@ -637,8 +648,8 @@ export function composeMenu(p, inDetail = false) {
       action: () => addContainersToHome(containersOf(p)),
     },
     { sep: true },
-    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, action: () => runComposeAction(p, 'down') },
-    { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, action: () => openDeleteProject(p) },
+    { label: 'Down', icon: 'power', danger: true, disabled: ext || !p.total, action: () => runComposeAction(p, 'down') },
+    { label: 'Delete…', icon: 'trash', danger: true, disabled: ext, action: () => openDeleteProject(p) },
   ]
 }
 
@@ -654,6 +665,12 @@ export function addToHomeItem(c) {
 
 export function containerMenu(c) {
   const running = c.state === 'running'
+  if (isSelf(c)) {
+    return [
+      { label: 'Logs', icon: 'logs', action: () => openContainer(c, 'logs') },
+      { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openContainer(c, 'terminal') },
+    ]
+  }
   return [
     { label: 'Restart', icon: 'restart', disabled: !running, action: () => runContainerAction(c, 'restart') },
     { label: 'Logs', icon: 'logs', action: () => openContainer(c, 'logs') },
@@ -667,16 +684,18 @@ export function containerMenu(c) {
 
 // Right-click menus: same items as •••, plus the primary Start/Stop action on top.
 export function composeContextMenu(ev, p) {
+  if (p.self) return openContextMenu(ev, composeMenu(p))
   openContextMenu(ev, [
     allRunning(p)
-      ? { label: 'Stop', icon: 'stop', disabled: p.self, action: () => runComposeAction(p, 'stop') }
-      : { label: 'Start', icon: 'play', disabled: p.self, action: () => runComposeAction(p, 'up') },
+      ? { label: 'Stop', icon: 'stop', action: () => runComposeAction(p, 'stop') }
+      : { label: 'Start', icon: 'play', action: () => runComposeAction(p, 'up') },
     { sep: true },
     ...composeMenu(p),
   ])
 }
 
 export function containerContextMenu(ev, c) {
+  if (isSelf(c)) return openContextMenu(ev, containerMenu(c))
   const running = c.state === 'running'
   openContextMenu(ev, [
     running

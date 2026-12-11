@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import {
-  containers, composeProjects, containerStatus, portLinks, containerMenu, containerContextMenu,
+  containers, composeProjects, containerStatus, portLinks, containerMenu, isSelf, containerContextMenu,
   runContainerAction, openContainer, openProject,
 } from './useDocker'
 
@@ -46,8 +46,10 @@ function goProject(c) {
             </template>
           </div>
           <div class="item-actions" @click.stop>
-            <button v-if="c.state !== 'running'" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
-            <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+            <template v-if="!isSelf(c)">
+              <button v-if="c.state !== 'running'" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
+              <button v-else class="prim-btn stop" @click="runContainerAction(c, 'stop')"><Icon name="stop" :size="11" /><span>Stop</span></button>
+            </template>
             <ActionMenu :items="containerMenu(c)" />
           </div>
         </div>
