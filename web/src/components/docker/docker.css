@@ -378,6 +378,14 @@
 .dk .ip-row > em { flex: 1; min-width: 0; font-style: normal; word-break: break-all; }
 .dk .ip-row > em.ports { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; max-width: none; }
 .dk .ip-metric { max-width: 360px; }
+/* Ports / Networks / Storage: one small table per group, as wide as its content. */
+.dk .ip-table { margin: 2px 18px 4px; border-collapse: collapse; font-size: var(--fs-sm); }
+.dk .ip-table th { text-align: left; font-weight: 500; font-size: 11.5px; color: var(--c-text-3); padding: 4px 32px 6px 0; }
+.dk .ip-table td { padding: 6px 32px 6px 0; vertical-align: middle; }
+.dk .ip-table td.path { word-break: break-all; max-width: 380px; }
+.dk .ip-table tbody tr + tr td { border-top: 1px solid var(--c-border); }
+.dk .ip-table th:last-child, .dk .ip-table td:last-child { padding-right: 0; }
+.dk .ip-table .muted { color: var(--c-text-3); }
 .dk .dt-yaml-edit { resize: none; outline: none; white-space: pre; tab-size: 2; }
 .dk .dt-yaml-edit:focus { border-color: var(--c-accent, #3b82f6); }
 .dk .dt-bar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }

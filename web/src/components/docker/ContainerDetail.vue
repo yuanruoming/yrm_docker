@@ -13,7 +13,7 @@ import TerminalView from './TerminalView.vue'
 import { apiFetch } from '../../lib/api'
 import { useLiveStats } from './liveStats'
 import {
-  view, overview, composeProjects, containerStatus, portLinks, containerMenu, isSelf, runContainerAction, openProject,
+  view, overview, composeProjects, containerStatus, containerMenu, isSelf, runContainerAction, openProject,
   formatMem,
 } from './useDocker'
 
@@ -82,6 +82,18 @@ const RESTART_LABELS = {
   'on-failure': 'On failure',
 }
 
+// "8080→80/tcp" (published) or "80/tcp" (exposed only) → one table row each.
+const portRows = computed(() => (c.value.ports || []).map((p) => {
+  let m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
+  if (m) {
+    const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
+    return { key: p, host: m[1], container: m[2], proto: m[3], href }
+  }
+  m = /^(\d+)\/(\w+)$/.exec(p)
+  if (m) return { key: p, host: '—', container: m[1], proto: m[2], href: '' }
+  return { key: p, host: p, container: '', proto: '', href: '' }
+}))
+
 const details = computed(() => ({
   created: fmtDate(c.value.created),
   restart: restartPolicy.value || '…',
@@ -139,27 +151,45 @@ const details = computed(() => ({
             </div>
           </template>
 
-          <div class="ip-group">Connections</div>
-          <div class="ip-row">
-            <span>Ports</span>
-            <em class="ports">
-              <template v-for="pl in portLinks(c)" :key="pl.label">
-                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
-                <span v-else class="port muted">{{ pl.label }}</span>
-              </template>
-              <template v-if="!portLinks(c).length">—</template>
-            </em>
-          </div>
-          <template v-if="details">
-            <div v-for="n in details.nets" :key="n.name" class="ip-row"><span>Network</span><em>{{ n.name }} <code v-if="n.ip" class="muted">{{ n.ip }}</code></em></div>
+          <template v-if="portRows.length">
+            <div class="ip-group">Ports</div>
+            <table class="ip-table">
+              <thead><tr><th>Host</th><th>Container</th><th>Protocol</th></tr></thead>
+              <tbody>
+                <tr v-for="r in portRows" :key="r.key">
+                  <td>
+                    <a v-if="r.href" class="port" :href="r.href" target="_blank" rel="noopener">{{ r.host }}<Icon name="link" :size="10" /></a>
+                    <span v-else :class="{ muted: r.host === '—' }">{{ r.host }}</span>
+                  </td>
+                  <td>{{ r.container }}</td>
+                  <td class="muted">{{ r.proto }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+
+          <template v-if="details && details.nets.length">
+            <div class="ip-group">Networks</div>
+            <table class="ip-table">
+              <thead><tr><th>Network</th><th>IP</th></tr></thead>
+              <tbody>
+                <tr v-for="n in details.nets" :key="n.name"><td>{{ n.name }}</td><td>{{ n.ip || '—' }}</td></tr>
+              </tbody>
+            </table>
           </template>
 
           <template v-if="details && details.mounts.length">
             <div class="ip-group">Storage</div>
-            <div v-for="m in details.mounts" :key="m.dest" class="ip-row">
-              <span>Mount</span>
-              <em><code>{{ m.source }}</code> <span class="muted">→</span> <code>{{ m.dest }}</code> <span v-if="m.ro" class="badge">read-only</span></em>
-            </div>
+            <table class="ip-table">
+              <thead><tr><th>Host</th><th>Container</th><th>Mode</th></tr></thead>
+              <tbody>
+                <tr v-for="m in details.mounts" :key="m.dest">
+                  <td class="path">{{ m.source }}</td>
+                  <td class="path">{{ m.dest }}</td>
+                  <td :class="m.ro ? '' : 'muted'">{{ m.ro ? 'ro' : 'rw' }}</td>
+                </tr>
+              </tbody>
+            </table>
           </template>
         </div>
       </div>
