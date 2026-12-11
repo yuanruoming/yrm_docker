@@ -77,7 +77,9 @@ func TestAddEnv(t *testing.T) {
 	}
 
 	// Existing .env: its values win, only new variables are appended.
+	// WriteFile keeps the mode of an existing file, so set 0600 explicitly.
 	_ = os.WriteFile(envPath, []byte("# keep me\nA=1"), 0o600)
+	_ = os.Chmod(envPath, 0o600)
 	if err := m.AddEnv(dir, "A=2\nB=3\n"); err != nil {
 		t.Fatal(err)
 	}
