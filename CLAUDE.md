@@ -414,7 +414,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - Actions：每周一 02:00 UTC `schedule`——跑 dependencies 和 `released-image`（Trivy 扫 `:1`）；docker / image job 在 schedule 时跳过。红叉 = 该出 1.0.x 修复版。
 - **🎉 v1.0.0 已发布**（2026-12-11，tag `v1.0.0`）。之后的修复出 1.0.x、新功能出 1.x.0：Claude 在 main 上改 → 用户在 VM（`:latest`）测试 → 通过后 Claude 打新 tag → 正式服务器（`:1`）Update。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
-- **1.0.1（安全）**（🧪 已推送，等待 VM 实测；通过后打 tag `v1.0.1`）
+- **1.0.1（安全）**（✅ VM 实测通过，已打 tag `v1.0.1`，2026-12-12）
   - CI：顶层只读，只有 `docker` job 有 `packages: write`；Trivy 固定 `0.77.0@sha256:…`；dependencies 的 checkout `persist-credentials: false`。
   - `TRUSTED_PROXIES` 默认改为 `127.0.0.0/8,::1/128,172.16.0.0/12`（局域网 192.168.x 不能伪造 XFF）。验证：域名登录后 `yrm_session` 有 Secure。
   - 端口 `0.0.0.0:10443:10443`（仓库 compose + DEPLOY；DEPLOY 加「用 NPM 加域名后」一节）。
