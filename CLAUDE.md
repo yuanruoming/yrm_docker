@@ -422,6 +422,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - Account：Sign Out 旁加 `Sign Out All Devices`（确认后 `POST /api/auth/logout-all`，`DestroyAllSessions`，包括当前浏览器）。
   - About 只留 Version（删 Build、Running）。
   - 不做：/media 登录（文件名随机、不能列目录）、文件 0600。
+  - 实测：IPv4 监听通过（`ss` 只有 0.0.0.0:10443）。服务器**还没装 NPM**，Secure Cookie / NPM IP 两条等装好 NPM 后再测；在那之前局域网设备本来就不被信任。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **两步更新（Check → 勾选 → Apply）：不做**。逐个项目点 Update 已能选择性更新；项目多到嫌麻烦时再考虑「Update All」。
