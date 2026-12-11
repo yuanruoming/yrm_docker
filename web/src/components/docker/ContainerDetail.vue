@@ -123,74 +123,78 @@ const details = computed(() => ({
       </div>
     </div>
 
-    <!-- INFO: one panel, grouped rows -->
+    <!-- INFO -->
     <div v-if="tab === 'info'" class="dt-body">
       <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
       <div class="dt-scroll">
         <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
-        <div v-else class="card info-panel">
-          <div class="ip-group">Status</div>
-          <div class="ip-row"><span>State</span><em>{{ c.status }}</em></div>
-          <div class="ip-row"><span>Image</span><em><code>{{ c.image }}</code></em></div>
-          <div class="ip-row"><span>Created</span><em>{{ details ? details.created : '…' }}</em></div>
-          <div class="ip-row"><span>Restart</span><em>{{ details ? details.restart : '…' }}</em></div>
-          <template v-if="running">
-            <div class="ip-row">
-              <span>CPU</span>
-              <em class="us-metric ip-metric">
-                <div class="bar"><i class="cpu" :style="{ width: cpuBar + '%' }"></i></div>
-                <span>{{ st ? st.cpuPercent.toFixed(1) + '%' : '…' }}</span>
-              </em>
-            </div>
-            <div class="ip-row">
-              <span>Memory</span>
-              <em class="us-metric ip-metric">
-                <div class="bar"><i class="mem" :style="{ width: memBar + '%' }"></i></div>
-                <span>{{ st ? formatMem(st.memUsage) : '…' }}</span>
-              </em>
-            </div>
-          </template>
-
-          <template v-if="portRows.length">
-            <div class="ip-group">Ports</div>
-            <table class="ip-table">
-              <thead><tr><th>Host</th><th>Container</th><th>Protocol</th></tr></thead>
-              <tbody>
-                <tr v-for="r in portRows" :key="r.key">
-                  <td>
-                    <a v-if="r.href" class="port" :href="r.href" target="_blank" rel="noopener">{{ r.host }}<Icon name="link" :size="10" /></a>
-                    <span v-else :class="{ muted: r.host === '—' }">{{ r.host }}</span>
-                  </td>
-                  <td>{{ r.container }}</td>
-                  <td class="muted">{{ r.proto }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </template>
-
-          <template v-if="details && details.nets.length">
-            <div class="ip-group">Networks</div>
-            <table class="ip-table">
-              <thead><tr><th>Network</th><th>IP</th></tr></thead>
-              <tbody>
-                <tr v-for="n in details.nets" :key="n.name"><td>{{ n.name }}</td><td>{{ n.ip || '—' }}</td></tr>
-              </tbody>
-            </table>
-          </template>
-
-          <template v-if="details && details.mounts.length">
-            <div class="ip-group">Storage</div>
-            <table class="ip-table">
-              <thead><tr><th>Host</th><th>Container</th><th>Mode</th></tr></thead>
-              <tbody>
-                <tr v-for="m in details.mounts" :key="m.dest">
-                  <td class="path">{{ m.source }}</td>
-                  <td class="path">{{ m.dest }}</td>
-                  <td :class="m.ro ? '' : 'muted'">{{ m.ro ? 'ro' : 'rw' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </template>
+        <!-- Status | Ports + Networks side by side; Storage (long paths) full width below. -->
+        <div v-else class="ip-grid">
+          <div class="card info-panel">
+            <div class="ip-group">Status</div>
+            <div class="ip-row"><span>State</span><em>{{ c.status }}</em></div>
+            <div class="ip-row"><span>Image</span><em><code>{{ c.image }}</code></em></div>
+            <div class="ip-row"><span>Created</span><em>{{ details ? details.created : '…' }}</em></div>
+            <div class="ip-row"><span>Restart</span><em>{{ details ? details.restart : '…' }}</em></div>
+            <template v-if="running">
+              <div class="ip-row">
+                <span>CPU</span>
+                <em class="us-metric ip-metric">
+                  <div class="bar"><i class="cpu" :style="{ width: cpuBar + '%' }"></i></div>
+                  <span>{{ st ? st.cpuPercent.toFixed(1) + '%' : '…' }}</span>
+                </em>
+              </div>
+              <div class="ip-row">
+                <span>Memory</span>
+                <em class="us-metric ip-metric">
+                  <div class="bar"><i class="mem" :style="{ width: memBar + '%' }"></i></div>
+                  <span>{{ st ? formatMem(st.memUsage) : '…' }}</span>
+                </em>
+              </div>
+            </template>
+          </div>
+          <div v-if="portRows.length || (details && details.nets.length)" class="card info-panel">
+            <template v-if="portRows.length">
+              <div class="ip-group">Ports</div>
+              <table class="ip-table">
+                <thead><tr><th>Host</th><th>Container</th><th>Protocol</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in portRows" :key="r.key">
+                    <td>
+                      <a v-if="r.href" class="port" :href="r.href" target="_blank" rel="noopener">{{ r.host }}<Icon name="link" :size="10" /></a>
+                      <span v-else :class="{ muted: r.host === '—' }">{{ r.host }}</span>
+                    </td>
+                    <td>{{ r.container }}</td>
+                    <td class="muted">{{ r.proto }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </template>
+            <template v-if="details && details.nets.length">
+              <div class="ip-group">Networks</div>
+              <table class="ip-table">
+                <thead><tr><th>Network</th><th>IP</th></tr></thead>
+                <tbody>
+                  <tr v-for="n in details.nets" :key="n.name"><td>{{ n.name }}</td><td>{{ n.ip || '—' }}</td></tr>
+                </tbody>
+              </table>
+            </template>
+          </div>
+          <div v-if="details && details.mounts.length" class="card info-panel ip-wide">
+            <template v-if="details && details.mounts.length">
+              <div class="ip-group">Storage</div>
+              <table class="ip-table">
+                <thead><tr><th>Host</th><th>Container</th><th>Mode</th></tr></thead>
+                <tbody>
+                  <tr v-for="m in details.mounts" :key="m.dest">
+                    <td class="path">{{ m.source }}</td>
+                    <td class="path">{{ m.dest }}</td>
+                    <td :class="m.ro ? '' : 'muted'">{{ m.ro ? 'ro' : 'rw' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </template>
+          </div>
         </div>
       </div>
     </div>

@@ -41,6 +41,10 @@ services:
     image: ghcr.io/yuanruoming/yrm_docker:1
     container_name: yrm_docker
     restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "10443:10443"
     environment:
@@ -55,6 +59,7 @@ EOF
 ```
 
 - `:1` 只在发布正式版本（v1.x.x）时更新，没测过的开发版不会装到这台服务器上。`:latest` 是每次提交都更新的开发版，留给测试机用。
+- `logging` 限制日志最多 3 × 10 MB。Docker 默认不限制，跑久了会一直变大；你自己的其他 compose 也建议加上同样几行。
 - `/docker:/docker` 两边路径必须一样：compose 文件里的相对路径（例如 `./data`）是按宿主机路径解析的。
 
 ## 3. 启动

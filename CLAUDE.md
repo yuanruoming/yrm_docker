@@ -404,13 +404,17 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 - **第 20.5 批**（1–4 通过；5 更新误报待下次 Update 自然验证）
   - 修：自更新辅助容器继承了镜像的 HEALTHCHECK（探测面板，辅助容器不跑面板）→ unhealthy → Telegram 误报。`RunHelper` 设 `Healthcheck: {Test: ["NONE"]}`；`Tracker.Event` 忽略带 `docker.HelperLabel`（`yrm_docker.role`）的容器（有测试）。
   - yrm_docker 自身：**隐藏**而不是置灰。项目只剩 Update（+ 列表页 Logs / Terminal）；无 Start/Stop 主按钮、Restart、Build、Down、Delete、Add to Home；服务行无 Start/Stop，右键只有 Terminal / Logs / Open Container。容器（`isSelf(c)`，按自身项目名匹配）只剩 Logs / Terminal，无 Start/Stop。其他项目「暂时不能用」的项仍置灰。
-- **第 20.6 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+- **第 20.6 批**（通过；20.5 第 5 条更新误报也已验证通过）
   - 容器 Info：Status 维持左右两栏；Ports（Host / Container / Protocol，只 expose 的 Host 为 —）、Networks（Network / IP）、Storage（Host / Container / Mode rw|ro）各自一张小表格（`.ip-table`，宽度随内容，长路径换行不截断）；空的分组不显示。
   - 仓库检查：`data/`（本地旧 home.db 等）已被 .gitignore / .dockerignore 排除，从未进仓库和镜像。
+- **第 20.7 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+  - 容器 Info 两栏（`.ip-grid`）：左 Status，右 Ports + Networks，Storage 整宽在下；容器查询 ≤720px 变单栏；只有一张卡时占满。
+  - compose（仓库 + DEPLOY）加 `logging: max-size 10m / max-file 3`。
+  - Actions：每周一 02:00 UTC `schedule`——跑 dependencies 和 `released-image`（Trivy 扫 `:1`）；docker / image job 在 schedule 时跳过。红叉 = 该出 1.0.x 修复版。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
-- **最后（低优先级）**：两步更新（Check → 勾选 → Apply，数据库镜像默认不勾）。
+- **两步更新（Check → 勾选 → Apply）：不做**。逐个项目点 Update 已能选择性更新；项目多到嫌麻烦时再考虑「Update All」。
 
 ### 以下是原始需求记录（第 3、6、8 项已在 3B / 3C 完成）
 

@@ -6,6 +6,11 @@ services:
     # build: .   # build from source instead of pulling the image
     container_name: yrm_docker
     restart: unless-stopped
+    # Docker keeps container logs forever by default: cap them at 3 × 10 MB.
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "10443:10443"
     environment:

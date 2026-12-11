@@ -364,7 +364,10 @@
 .dk .svc-name:hover { color: var(--c-accent-text); }
 .dk .svc-row .ports { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; min-width: 0; max-width: none; }
 .dk .svc-acts { display: flex; justify-content: flex-end; gap: 2px; }
-.dk .info-panel { padding: 6px 0 10px; }
+.dk .ip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; container-type: inline-size; }
+.dk .ip-grid > .info-panel:only-child, .dk .ip-wide { grid-column: 1 / -1; }
+@container (max-width: 720px) { .dk .ip-grid > .info-panel { grid-column: 1 / -1; } }
+.dk .info-panel { padding: 6px 0 10px; min-width: 0; }
 .dk .ip-group {
   padding: 12px 18px 6px;
   font-size: 11px;
