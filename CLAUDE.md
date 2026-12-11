@@ -423,12 +423,13 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - About 只留 Version（删 Build、Running）。
   - 不做：/media 登录（文件名随机、不能列目录）、文件 0600。
   - 实测：IPv4 监听通过（`ss` 只有 0.0.0.0:10443）。服务器**还没装 NPM**，Secure Cookie / NPM IP 两条等装好 NPM 后再测；在那之前局域网设备本来就不被信任。
-- **1.0.2**（🧪 已推送，等待 VM 实测；通过后打 tag `v1.0.2`）
+- **1.0.2**（✅ VM 实测通过（版本误报一条未测），已打 tag `v1.0.2`，2026-12-12）
   - 起因：SSH 用宿主机 compose（Debian 2.26.1）重建 yrm_docker 后，面板（镜像内 5.8.1）算出的 config hash 不同 → 误报 Changes not applied；而且自身项目的标签可点，会对自己执行 Build。
   - `checkPending`：自身项目不比较；容器标签 `com.docker.compose.version`（`ContainerSummary.composeVersion`）≠ 面板 compose 版本（`compose.Version()`，hashes 接口返回 `version`）时跳过该容器。
   - 后端 `isSelfTarget(project, dir)`（按项目名或 `SelfInfo.ComposeWorkingDir`）：compose action / delete / save 的启动模式对自身一律拒绝（只能走 self-update）。
   - New Compose：Location 已有 compose 文件时，底部显示「Folder already has xxx · Open it」（`openExistingProject`），Save 前确认替换。
   - 讨论结论：不做 `docker run` 转 compose、不做单独的 Compose 终端（yrm_docker 容器的 Terminal 已有同版本 compose + /docker）。SSH 写好的 YAML 用面板启动，避免 compose 版本不一致。
+- **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **两步更新（Check → 勾选 → Apply）：不做**。逐个项目点 Update 已能选择性更新；项目多到嫌麻烦时再考虑「Update All」。
