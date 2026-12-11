@@ -57,6 +57,18 @@ func (s *Server) isSelfProject(ctx context.Context, project string) bool {
 	return err == nil && self.ComposeProject != "" && strings.EqualFold(self.ComposeProject, project)
 }
 
+// isSelfTarget: the request names yrm_docker's own project, by name or by folder.
+func (s *Server) isSelfTarget(ctx context.Context, project, dir string) bool {
+	self, err := s.docker.Self(ctx)
+	if err != nil {
+		return false
+	}
+	if project != "" && self.ComposeProject != "" && strings.EqualFold(self.ComposeProject, project) {
+		return true
+	}
+	return dir != "" && self.ComposeWorkingDir != "" && filepath.Clean(dir) == filepath.Clean(self.ComposeWorkingDir)
+}
+
 // streamComposeUpdate runs `pull` then `up -d` and reports which services got a new image.
 func (s *Server) streamComposeUpdate(w http.ResponseWriter, r *http.Request, dir, filename, project string) {
 	project = strings.TrimSpace(project)

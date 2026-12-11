@@ -163,6 +163,8 @@ type ContainerSummary struct {
 	ComposeWorkingDir  string `json:"composeWorkingDir,omitempty"`
 	// Hash of the service config the container was created from (to detect unapplied YAML edits).
 	ComposeConfigHash string `json:"composeConfigHash,omitempty"`
+	// Compose version that created the container: hashes from another version differ.
+	ComposeVersion string `json:"composeVersion,omitempty"`
 	// Networks the container is attached to (from NetworkSettings.Networks).
 	Networks []ContainerNet `json:"networks"`
 	// Mounts, so the detail page can draw its Storage rows without waiting for inspect.
@@ -309,6 +311,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			ComposeConfigFiles: item.Labels["com.docker.compose.project.config_files"],
 			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],
 			ComposeConfigHash:  item.Labels["com.docker.compose.config-hash"],
+			ComposeVersion:     item.Labels["com.docker.compose.version"],
 			Networks:           nets,
 			Mounts:             mounts,
 		})

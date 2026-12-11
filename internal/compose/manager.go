@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 var composeFilenames = []string{"docker-compose.yaml", "compose.yaml", "docker-compose.yml", "compose.yml"}
@@ -332,6 +333,22 @@ func (m *Manager) ConfigHashes(ctx context.Context, dir, filename string) (map[s
 		}
 	}
 	return hashes, nil
+}
+
+var (
+	versionOnce sync.Once
+	version     string
+)
+
+// Version is the bundled docker compose version ("5.8.1"), or "" if unknown.
+func Version(ctx context.Context) string {
+	versionOnce.Do(func() {
+		out, err := exec.CommandContext(ctx, "docker", "compose", "version", "--short").Output()
+		if err == nil {
+			version = strings.TrimPrefix(strings.TrimSpace(string(out)), "v")
+		}
+	})
+	return version
 }
 
 // RunCompose streams docker compose command output line-by-line to w.

@@ -187,6 +187,11 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Clean(strings.TrimSpace(body.Dir))
+	starts := body.Mode != "" && body.Mode != "save"
+	if starts && s.isSelfTarget(r.Context(), "", dir) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker can only be updated, using Update"})
+		return
+	}
 	savedFile, err := s.compose.SaveYAML(dir, body.Filename, body.Content)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -199,7 +204,7 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if body.Mode == "" || body.Mode == "save" {
+	if !starts {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
 			"dir":      dir,
@@ -224,6 +229,11 @@ func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Clean(strings.TrimSpace(body.Dir))
+	if s.isSelfTarget(r.Context(), body.Project, dir) {
+		// Recreating itself from inside would stop the panel halfway; self-update uses a helper.
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker can only be updated, using Update"})
+		return
+	}
 	if body.Action == "update" {
 		s.streamComposeUpdate(w, r, dir, body.Filename, body.Project)
 		return
@@ -244,7 +254,7 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Clean(strings.TrimSpace(body.Dir))
-	if body.Project != "" && s.isSelfProject(r.Context(), body.Project) {
+	if s.isSelfTarget(r.Context(), body.Project, dir) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yrm_docker cannot delete itself"})
 		return
 	}
@@ -279,7 +289,7 @@ func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hashes": hashes})
+	writeJSON(w, http.StatusOK, map[string]any{"hashes": hashes, "version": compose.Version(ctx)})
 }
 
 func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, dir, filename, action string, services ...string) {

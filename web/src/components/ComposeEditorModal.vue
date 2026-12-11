@@ -15,7 +15,7 @@ const props = defineProps({
   initialFilename: { type: String, default: 'docker-compose.yaml' },
 })
 
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits(['close', 'saved', 'open-existing'])
 
 // New projects: the variables the YAML uses can be filled in on the ".env" pane and are
 // written next to the compose file on save, so the first start already has them.
@@ -140,6 +140,25 @@ function onFolderPicked(path) {
   showFolderPicker.value = false
 }
 
+// New projects: warn when Location already holds a compose file, so saving does not
+// silently replace one written over SSH.
+const existing = ref(null) // { dir, filename }
+let existTimer = 0
+let existSeq = 0
+watch(() => [props.open, form.dir], ([open, d]) => {
+  clearTimeout(existTimer)
+  existing.value = null
+  const dir = (d || '').trim().replace(/\/+$/, '')
+  if (!open || !props.isNew || !dir || dir === props.defaultRoot.replace(/\/+$/, '')) return
+  const seq = ++existSeq
+  existTimer = setTimeout(async () => {
+    try {
+      const data = await apiFetch(`/api/docker/compose/file?dir=${encodeURIComponent(dir)}`)
+      if (seq === existSeq) existing.value = { dir: data.dir, filename: data.filename }
+    } catch { /* no compose file there */ }
+  }, 400)
+})
+
 // A compose file with a `build:` key needs --build; users don't have to know that.
 function hasBuildSection(yamlText) {
   return /^\s+build\s*:/m.test(yamlText)
@@ -148,7 +167,13 @@ function hasBuildSection(yamlText) {
 // After Save & Start, create home apps for services that publish a web port.
 const addToHome = ref(true)
 
-function submit(start) {
+async function submit(start) {
+  if (existing.value && existing.value.dir === form.dir.trim().replace(/\/+$/, '') && !(await confirmDialog({
+    title: 'Replace the existing compose file?',
+    message: `${existing.value.dir}/${existing.value.filename} will be overwritten.`,
+    confirmText: 'Replace',
+    danger: true,
+  }))) return
   clearTimeout(varsTimer)
   varsSource.value = form.content
   const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
@@ -266,6 +291,10 @@ watch(() => props.open, (val) => {
           <span>Add web services to Home</span>
         </label>
         <div class="spacer"></div>
+        <span v-if="existing" class="ce-exists">
+          Folder already has {{ existing.filename }} ·
+          <button type="button" class="ce-link" @click="emit('open-existing', existing.dir)">Open it</button>
+        </span>
         <button class="btn" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(false)">Save</button>
         <button class="btn primary" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(true)">Save &amp; Start</button>
       </div>
@@ -282,6 +311,9 @@ watch(() => props.open, (val) => {
 
 <style scoped>
 .ce-home { margin-left: 8px; font-size: var(--fs-sm); color: var(--c-text-2); }
+.ce-exists { margin-right: 6px; font-size: var(--fs-sm); color: var(--c-warn-text); white-space: nowrap; }
+.ce-link { padding: 0; border: 0; background: none; color: var(--c-accent-text); font: inherit; cursor: pointer; }
+.ce-link:hover { text-decoration: underline; }
 .ce-backdrop {
   position: fixed;
   inset: 0;

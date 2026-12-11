@@ -190,14 +190,22 @@ export function allRunning(p) {
 // { [projectKey]: ['web', ...] } — filled by checkPending (detail view).
 export const pending = ref({})
 
+// yrm_docker itself is never rebuilt from the panel (only Update), so it gets no badge.
+// Containers created by another compose version (e.g. on the host over SSH) are skipped:
+// each version hashes the same YAML differently.
 export async function checkPending(p) {
   if (!p.dir) return
+  if (p.self) {
+    pending.value = { ...pending.value, [projectKey(p)]: [] }
+    return
+  }
   try {
-    const { hashes } = await apiFetch(`/api/docker/compose/hashes?dir=${encodeURIComponent(p.dir)}`)
+    const { hashes, version } = await apiFetch(`/api/docker/compose/hashes?dir=${encodeURIComponent(p.dir)}`)
+    const sameVersion = (c) => !version || !c.composeVersion || c.composeVersion.replace(/^v/, '') === version
     const changed = []
     for (const c of containersOf(p)) {
       const svc = c.composeService
-      if (svc && c.composeConfigHash && hashes?.[svc] && hashes[svc] !== c.composeConfigHash && !changed.includes(svc)) {
+      if (svc && c.composeConfigHash && sameVersion(c) && hashes?.[svc] && hashes[svc] !== c.composeConfigHash && !changed.includes(svc)) {
         changed.push(svc)
       }
     }
@@ -236,6 +244,15 @@ export const editor = reactive({ open: false, isNew: true, dir: '' })
 
 export function openNewCompose() {
   Object.assign(editor, { open: true, isNew: true, dir: '' })
+}
+
+// New Compose pointed at a folder that already has a compose file (e.g. written over SSH).
+export async function openExistingProject(dir) {
+  editor.open = false
+  await loadData(true)
+  const p = composeProjects.value.find((x) => x.dir === dir)
+  if (p) openProject(p)
+  else toast.error('Project not found')
 }
 
 export function openEditCompose(p) {

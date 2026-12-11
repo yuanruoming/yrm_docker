@@ -7,7 +7,7 @@ import TaskProgressModal from '../TaskProgressModal.vue'
 import {
   netDialog, createNetwork, pullDialog, pullImage,
   cleanup, cleanupTotal, runCleanup, disk, DISK_KINDS, formatBytes,
-  editor, handleComposeSaved, defaultComposeRoot,
+  editor, handleComposeSaved, defaultComposeRoot, openExistingProject,
   task, hideTask, deleteDialog, deleteProject,
 } from './useDocker'
 
@@ -98,6 +98,7 @@ function closeEditor() {
     :initialDir="editor.dir"
     @close="closeEditor"
     @saved="handleComposeSaved"
+    @open-existing="openExistingProject"
   />
   <TaskProgressModal :task="task" @close="hideTask" />
 </template>

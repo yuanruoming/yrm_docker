@@ -18,8 +18,10 @@ type SelfInfo struct {
 	Name           string
 	ImageID        string
 	ComposeProject string
-	Env            []string
-	Mounts         []mountSpec
+	// Folder of yrm_docker's own compose project (same path on the host and inside).
+	ComposeWorkingDir string
+	Env               []string
+	Mounts            []mountSpec
 }
 
 type mountSpec struct {
@@ -90,11 +92,12 @@ func (c *Client) Self(ctx context.Context) (*SelfInfo, error) {
 	}
 
 	info := &SelfInfo{
-		ID:             raw.ID,
-		Name:           strings.TrimPrefix(raw.Name, "/"),
-		ImageID:        raw.Image,
-		ComposeProject: raw.Config.Labels["com.docker.compose.project"],
-		Env:            raw.Config.Env,
+		ID:                raw.ID,
+		Name:              strings.TrimPrefix(raw.Name, "/"),
+		ImageID:           raw.Image,
+		ComposeProject:    raw.Config.Labels["com.docker.compose.project"],
+		ComposeWorkingDir: raw.Config.Labels["com.docker.compose.project.working_dir"],
+		Env:               raw.Config.Env,
 	}
 	for _, m := range raw.Mounts {
 		switch m.Type {
