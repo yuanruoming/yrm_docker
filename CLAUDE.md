@@ -409,6 +409,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - 仓库检查：`data/`（本地旧 home.db 等）已被 .gitignore / .dockerignore 排除，从未进仓库和镜像。
 - **第 20.7 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
   - 容器 Info 两栏（`.ip-grid`）：左 Status，右 Ports + Networks，Storage 整宽在下；容器查询 ≤720px 变单栏；只有一张卡时占满。
+  - 20.7.1：容器 Info 填满页面——上两张等高，Storage 撑到底（`.ip-grid` flex 撑满 + `grid-template-rows: auto 1fr`；无 Storage 时上排撑满；`.dt-scroll.ip-host` 容器查询 ≤720px 单栏、自然高度）。项目详情 Info（服务表格）不撑满：行数随服务变，撑满像没加载完。
   - compose（仓库 + DEPLOY）加 `logging: max-size 10m / max-file 3`。
   - Actions：每周一 02:00 UTC `schedule`——跑 dependencies 和 `released-image`（Trivy 扫 `:1`）；docker / image job 在 schedule 时跳过。红叉 = 该出 1.0.x 修复版。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。

@@ -94,6 +94,9 @@ const portRows = computed(() => (c.value.ports || []).map((p) => {
   return { key: p, host: p, container: '', proto: '', href: '' }
 }))
 
+const hasConn = computed(() => portRows.value.length > 0 || (details.value?.nets.length || 0) > 0)
+const hasStorage = computed(() => (details.value?.mounts.length || 0) > 0)
+
 const details = computed(() => ({
   created: fmtDate(c.value.created),
   restart: restartPolicy.value || '…',
@@ -126,11 +129,11 @@ const details = computed(() => ({
     <!-- INFO -->
     <div v-if="tab === 'info'" class="dt-body">
       <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
-      <div class="dt-scroll">
+      <div class="dt-scroll ip-host">
         <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
         <!-- Status | Ports + Networks side by side; Storage (long paths) full width below. -->
-        <div v-else class="ip-grid">
-          <div class="card info-panel">
+        <div v-else class="ip-grid" :class="{ 'has-storage': hasStorage }">
+          <div class="card info-panel" :class="{ 'ip-wide': !hasConn }">
             <div class="ip-group">Status</div>
             <div class="ip-row"><span>State</span><em>{{ c.status }}</em></div>
             <div class="ip-row"><span>Image</span><em><code>{{ c.image }}</code></em></div>
@@ -153,7 +156,7 @@ const details = computed(() => ({
               </div>
             </template>
           </div>
-          <div v-if="portRows.length || (details && details.nets.length)" class="card info-panel">
+          <div v-if="hasConn" class="card info-panel">
             <template v-if="portRows.length">
               <div class="ip-group">Ports</div>
               <table class="ip-table">
@@ -180,7 +183,7 @@ const details = computed(() => ({
               </table>
             </template>
           </div>
-          <div v-if="details && details.mounts.length" class="card info-panel ip-wide">
+          <div v-if="hasStorage" class="card info-panel ip-wide">
             <template v-if="details && details.mounts.length">
               <div class="ip-group">Storage</div>
               <table class="ip-table">
