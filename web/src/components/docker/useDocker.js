@@ -603,8 +603,6 @@ async function selfUpdate(p) {
 }
 
 // ---------------------------------------------------------------- menus
-export const SELF_HINT = 'This is yrm_docker itself. Use Update instead.'
-
 export function externalHint(p) {
   return p.configFiles
     ? `Compose file is on the host at ${p.configFiles}. Mount that folder into yrm_docker to manage it here.`
@@ -615,7 +613,6 @@ export function externalHint(p) {
 export function composeMenu(p, inDetail = false) {
   const ext = !p.dir
   const running = (p.running || 0) > 0
-  const extHint = externalHint(p)
   const changed = pendingOf(p)
   return [
     {
@@ -623,27 +620,25 @@ export function composeMenu(p, inDetail = false) {
       icon: 'build',
       dot: changed.length > 0,
       disabled: ext || p.self,
-      hint: ext ? extHint : SELF_HINT,
       action: () => runComposeAction(p, 'build'),
     },
-    { label: 'Restart', icon: 'restart', disabled: p.self || !running, hint: p.self ? SELF_HINT : 'Project is not running.', action: () => runComposeAction(p, 'restart') },
-    { label: 'Update', icon: 'update', disabled: ext || !running, hint: ext ? extHint : 'Start the project first.', action: () => runComposeAction(p, 'update') },
+    { label: 'Restart', icon: 'restart', disabled: p.self || !running, action: () => runComposeAction(p, 'restart') },
+    { label: 'Update', icon: 'update', disabled: ext || !running, action: () => runComposeAction(p, 'update') },
     ...(inDetail ? [] : [
       { sep: true },
-      { label: 'Logs', icon: 'logs', disabled: !p.total, hint: 'Project has no containers.', action: () => openProject(p, 'logs') },
-      { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Project is not running.', action: () => openProject(p, 'terminal') },
+      { label: 'Logs', icon: 'logs', disabled: !p.total, action: () => openProject(p, 'logs') },
+      { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openProject(p, 'terminal') },
     ]),
     { sep: true },
     {
       label: 'Add to Home',
       icon: 'plus',
       disabled: !containersOf(p).some((c) => webPort(c)),
-      hint: 'No service publishes a web port.',
       action: () => addContainersToHome(containersOf(p)),
     },
     { sep: true },
-    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, hint: ext ? extHint : p.self ? SELF_HINT : 'Project has no containers.', action: () => runComposeAction(p, 'down') },
-    { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, hint: ext ? extHint : SELF_HINT, action: () => openDeleteProject(p) },
+    { label: 'Down', icon: 'power', danger: true, disabled: ext || p.self || !p.total, action: () => runComposeAction(p, 'down') },
+    { label: 'Delete…', icon: 'trash', danger: true, disabled: ext || p.self, action: () => openDeleteProject(p) },
   ]
 }
 
@@ -653,7 +648,6 @@ export function addToHomeItem(c) {
     label: 'Add to Home',
     icon: 'plus',
     disabled: !webPort(c),
-    hint: 'No web port is published.',
     action: () => addContainersToHome([c]),
   }
 }
@@ -661,9 +655,9 @@ export function addToHomeItem(c) {
 export function containerMenu(c) {
   const running = c.state === 'running'
   return [
-    { label: 'Restart', icon: 'restart', disabled: !running, hint: 'Container is not running.', action: () => runContainerAction(c, 'restart') },
+    { label: 'Restart', icon: 'restart', disabled: !running, action: () => runContainerAction(c, 'restart') },
     { label: 'Logs', icon: 'logs', action: () => openContainer(c, 'logs') },
-    { label: 'Terminal', icon: 'terminal', disabled: !running, hint: 'Container is not running.', action: () => openContainer(c, 'terminal') },
+    { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openContainer(c, 'terminal') },
     { sep: true },
     addToHomeItem(c),
     { sep: true },
@@ -675,8 +669,8 @@ export function containerMenu(c) {
 export function composeContextMenu(ev, p) {
   openContextMenu(ev, [
     allRunning(p)
-      ? { label: 'Stop', icon: 'stop', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'stop') }
-      : { label: 'Start', icon: 'play', disabled: p.self, hint: SELF_HINT, action: () => runComposeAction(p, 'up') },
+      ? { label: 'Stop', icon: 'stop', disabled: p.self, action: () => runComposeAction(p, 'stop') }
+      : { label: 'Start', icon: 'play', disabled: p.self, action: () => runComposeAction(p, 'up') },
     { sep: true },
     ...composeMenu(p),
   ])

@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 
 // One shared popup menu (right-click menus and ••• buttons), rendered by <MenuHost /> in App.vue.
-// item: { label, icon?, danger?, disabled?, hint?, note?, dot?, action: () => void }
+// item: { label, icon?, danger?, disabled?, dot?, action: () => void }
 //       or { sep: true } or { heading: 'Group title' }
 // Long lists (pickers) may also use: status ('running' | 'stopped' | 'problem': a state dot),
 //   meta (dim text on the right), keywords (extra search text), always (kept while searching).

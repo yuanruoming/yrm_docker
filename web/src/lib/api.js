@@ -33,7 +33,8 @@ export async function apiFetch(path, options = {}) {
     onUnauthorized()
   }
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`)
+    const msg = data.error || `Request failed (${res.status})`
+    const err = new Error(msg.charAt(0).toUpperCase() + msg.slice(1))
     err.status = res.status
     throw err
   }

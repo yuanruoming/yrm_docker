@@ -661,7 +661,6 @@ defineExpose({ openTab, openAddApp, openEditApp })
         <input v-model="accountForm.confirm" class="text-in" type="password" autocomplete="new-password" />
       </label>
     </template>
-    <p class="form-hint">Other devices will be signed out.</p>
     <template #footer>
       <button type="button" class="btn" @click="accountDialog = ''">Cancel</button>
       <button type="submit" class="btn primary" :class="{ busy: accountBusy }" :disabled="accountBusy">Save</button>

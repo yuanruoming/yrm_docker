@@ -43,7 +43,6 @@ function networkMenu(n) {
     icon: 'trash',
     danger: true,
     disabled: n.system || inUse,
-    hint: n.system ? 'Built-in networks cannot be deleted.' : 'Network is in use. Remove its containers first.',
     action: () => removeNetwork(n),
   }]
 }

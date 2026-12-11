@@ -5,7 +5,7 @@ import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import {
   composeProjects, containersOf, projectKey, projectStatus, portLinks,
-  externalHint, SELF_HINT, composeMenu, composeContextMenu, runComposeAction, openProject, allRunning, updatesOf,
+  composeMenu, composeContextMenu, runComposeAction, openProject, allRunning, updatesOf,
 } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
@@ -42,19 +42,19 @@ function projectPorts(p) {
                 <i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template>
               </span>
               <span v-if="p.self" class="badge compose">This app</span>
-              <span v-if="!p.dir" class="badge" :title="externalHint(p)">External</span>
+              <span v-if="!p.dir" class="badge">External</span>
               <span v-if="updatesOf(p).length" class="pill update">Update available</span>
             </div>
-            <div class="c-sub" :title="!p.dir ? externalHint(p) : ''">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}<template v-if="p.self && about"> · {{ versionLabel(about) }}</template></div>
+            <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}<template v-if="p.self && about"> · {{ versionLabel(about) }}</template></div>
           </div>
           <div class="ports" @click.stop>
             <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
           <div class="item-actions" @click.stop>
-            <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'up')">
+            <button v-if="!allRunning(p)" class="prim-btn start" :disabled="p.self" @click="runComposeAction(p, 'up')">
               <Icon name="play" :size="12" /><span>Start</span>
             </button>
-            <button v-else class="prim-btn stop" :disabled="p.self" :title="p.self ? SELF_HINT : ''" @click="runComposeAction(p, 'stop')">
+            <button v-else class="prim-btn stop" :disabled="p.self" @click="runComposeAction(p, 'stop')">
               <Icon name="stop" :size="11" /><span>Stop</span>
             </button>
             <ActionMenu :items="composeMenu(p)" />

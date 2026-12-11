@@ -391,10 +391,16 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 - **第 20.2 批**（已实测，反馈 → 20.3）
   - **删除 Docker › Settings 页**：Docker Source 只影响面板读数据，compose CLI 不跟随，改了反而错位；Compose 目录由 compose 的挂载决定。后端删 `PUT /api/docker/compose/settings`、`docker_host` / `default_compose_root` 设置和 `CheckHost`；New Compose 默认放第一个 stack root。真要连别的 Docker 用环境变量 `DOCKER_HOST`。Overview 连不上 Docker 时只显示原因。
   - **按钮规则**：处理中不换文字、不变宽——加 `.btn.busy`（base.css：文字透明、原位转圈）。已改：登录 / 创建账号、Account Save、Fetch Icon、YAML Save、New Network、Pull、Clean Up、Notifications（Detect / Send Test / Save）。弹窗内的错误显示在弹窗里（`.form-error`），不弹 Toast。
-- **第 20.3 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+- **第 20.3 批**（已实测，反馈 → 20.4）
   - **悬停提示规则**：只保留「为什么不能点」（置灰原因、External 路径、自身项目）、被截断的文字（服务表格镜像名、弹窗错误）、失败原因（Check failed）。其余 title 全删（端口链接、小图标按钮、状态点、下拉框、菜单 `note` 字段等）。
   - **弹窗错误位**：`BaseModal` 的 `error` prop（传 `''` 即预留两行高度，超出截断 + 悬停全文），弹窗大小不随错误变化。已用于 Account、Telegram、Add/Edit App（保存 / 抓图标 / 上传）、New Network、Pull Image。新表单弹窗的错误一律用它。
   - Account：Sign Out 移到头像 / 名字 / Administrator 下方（小按钮），去掉 Session 行。
+- **第 20.4 批**（🧪 已推送，等待实测；通过后打 tag `v1.0.0`）
+  - **悬停提示最终规则：全站只剩两处**——Images 的 `Check failed`（失败原因）和服务表格被截断的镜像名。置灰原因（SELF_HINT、External、菜单 `hint`）全部删除：置灰本身就说明不能操作。菜单 item 不再有 hint / note 字段。
+  - `validate.js` 给必填框补空 `title`，挡掉 Chrome / Edge 悬停时的「请填写此字段」。
+  - `api.js`：错误信息首字母统一大写。输入框标签维持句首大写（Current password）。
+  - 改密码弹窗删掉「Other devices will be signed out.」（行为保留：每个浏览器各自登录，改密码踢掉其他浏览器）。
+  - 服务表格镜像名去掉仓库前缀（`lib/image.js` 的 `shortImage`，有测试）。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
