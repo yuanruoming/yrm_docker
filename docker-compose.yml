@@ -11,16 +11,19 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    # IPv4 only: Docker's published ports skip the host firewall, and a home router
+    # may pass IPv6 in from the internet.
     ports:
-      - "10443:10443"
+      - "0.0.0.0:10443:10443"
     environment:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
       STACK_ROOTS: /docker
       # Optional: require the one-time token printed in `docker logs yrm_docker` for initial setup.
       # REQUIRE_SETUP_TOKEN: "true"
-      # Optional: proxies whose X-Forwarded-* headers are trusted (default: private networks; "none" = none).
-      # TRUSTED_PROXIES: 172.16.0.0/12
+      # Optional: proxies whose X-Forwarded-* headers are trusted (default: this host and its
+      # Docker networks, i.e. NPM in Docker; "none" = none). Set it if the proxy is another machine.
+      # TRUSTED_PROXIES: 192.168.0.10
     volumes:
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock

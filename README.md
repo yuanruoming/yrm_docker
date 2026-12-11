@@ -45,7 +45,7 @@ A step-by-step guide for a fresh Debian server is in [DEPLOY.md](DEPLOY.md) (Chi
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine endpoint |
 | `REQUIRE_SETUP_TOKEN` | off | `true`: initial setup asks for a one-time token printed in the logs |
 | `SETUP_TOKEN` | empty | Use this setup token instead of a random one |
-| `TRUSTED_PROXIES` | private networks | Proxies whose `X-Forwarded-*` headers are trusted; `none` trusts no one |
+| `TRUSTED_PROXIES` | this host and its Docker networks | Proxies whose `X-Forwarded-*` headers are trusted; `none` trusts no one |
 | `ALLOWED_ORIGINS` | empty | Extra origins allowed to open the log and terminal WebSockets |
 
 ## Security

@@ -296,7 +296,14 @@ func (m *Manager) resolveFile(dir, filename string) (string, error) {
 			return "", fmt.Errorf("no compose file found in %s", dir)
 		}
 	}
-	return filename, nil
+	// Only the standard names, which -f resolves inside dir: anything else could
+	// point compose at a file outside the stack roots.
+	for _, allowed := range composeFilenames {
+		if filename == allowed {
+			return filename, nil
+		}
+	}
+	return "", fmt.Errorf("unsupported compose file name %q", filename)
 }
 
 // ConfigHashes returns the config hash compose would give each service now

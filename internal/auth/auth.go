@@ -372,6 +372,13 @@ func (m *Manager) DestroySession(w http.ResponseWriter, r *http.Request) error {
 	return err
 }
 
+// DestroyAllSessions signs every browser out, this one included.
+func (m *Manager) DestroyAllSessions(w http.ResponseWriter, r *http.Request) error {
+	clearSessionCookie(w, r)
+	_, err := m.store.DB.Exec(`DELETE FROM sessions`)
+	return err
+}
+
 // RequireAdmin enforces a valid session and CSRF token on state-changing HTTP methods.
 func (m *Manager) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

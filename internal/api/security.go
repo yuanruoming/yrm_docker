@@ -16,12 +16,13 @@ import (
 // trustedProxies holds the networks from TRUSTED_PROXIES (comma-separated IPs or CIDRs).
 // Only requests whose direct peer is in this list may set X-Forwarded-For / X-Real-IP /
 // X-Forwarded-Host / X-Forwarded-Proto.
-// When unset, private/loopback ranges are trusted: this is a single-user LAN app and a
-// reverse proxy such as NPM always sits on a private address. Set TRUSTED_PROXIES=none
-// to trust nobody.
+// When unset, loopback and Docker's networks (172.16.0.0/12) are trusted: a reverse
+// proxy such as NPM runs in Docker on the same host. LAN devices (192.168.x, 10.x)
+// are not, so they cannot fake an address to get around the login rate limit.
+// Set TRUSTED_PROXIES=none to trust nobody.
 var trustedProxies []*net.IPNet
 
-const defaultTrustedProxies = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+const defaultTrustedProxies = "127.0.0.0/8,::1/128,172.16.0.0/12"
 
 func loadTrustedProxies() {
 	trustedProxies = nil

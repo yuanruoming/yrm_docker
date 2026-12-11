@@ -198,6 +198,19 @@ async function signOut() {
   emit('logged-out')
 }
 
+async function signOutAll() {
+  if (!(await confirmDialog({
+    title: 'Sign out all devices?',
+    message: 'Every browser, including this one, will need to sign in again.',
+    confirmText: 'Sign Out All',
+    danger: true,
+  }))) return
+  try {
+    await apiFetch('/api/auth/logout-all', { method: 'POST' })
+  } catch { /* the session may already be gone */ }
+  emit('logged-out')
+}
+
 function openAccountTab() {
   tab.value = 'account'
   loadAccount()
@@ -617,7 +630,10 @@ defineExpose({ openTab, openAddApp, openEditApp })
         <div class="acc-avatar">{{ (accountUser || '?').charAt(0).toUpperCase() }}</div>
         <div class="acc-name">{{ accountUser || '…' }}</div>
         <div class="acc-role">Administrator</div>
-        <button class="btn small acc-out" @click="signOut"><Icon name="logout" :size="13" /><span>Sign Out</span></button>
+        <div class="acc-out">
+          <button class="btn small" @click="signOut"><Icon name="logout" :size="13" /><span>Sign Out</span></button>
+          <button class="btn small" @click="signOutAll">Sign Out All Devices</button>
+        </div>
       </div>
       <div class="card acc-list">
         <div class="acc-row">
@@ -842,7 +858,7 @@ defineExpose({ openTab, openAddApp, openEditApp })
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
 .acc-row + .acc-row { border-top: 1px solid var(--c-border); }
 .acc-key { width: 96px; flex: none; font-size: var(--fs-md); color: var(--c-text-2); }
-.acc-out { margin-top: 10px; }
+.acc-out { display: flex; gap: 8px; margin-top: 10px; }
 .acc-val { flex: 1; min-width: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-val.dots { letter-spacing: 2px; color: var(--c-text-2); }
 </style>

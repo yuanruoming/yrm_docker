@@ -75,6 +75,26 @@ func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// safeAppURL rejects links that run code in the page (javascript:, data:, vbscript:).
+// Other schemes stay allowed: smb://, vnc:// and the like are fine on a home page.
+// Browsers ignore whitespace and control characters inside a scheme, so those are
+// dropped before comparing.
+func safeAppURL(raw string) bool {
+	var b strings.Builder
+	for _, r := range raw {
+		if r > ' ' {
+			b.WriteRune(r)
+		}
+	}
+	s := strings.ToLower(b.String())
+	for _, bad := range []string{"javascript:", "data:", "vbscript:"} {
+		if strings.HasPrefix(s, bad) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	var body db.App
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -85,6 +105,10 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	body.URL = strings.TrimSpace(body.URL)
 	if body.Name == "" || body.URL == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and url required"})
+		return
+	}
+	if !safeAppURL(body.URL) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this kind of link cannot be opened from the home page"})
 		return
 	}
 	created, err := s.store.CreateApp(body)
@@ -111,6 +135,10 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	body.URL = strings.TrimSpace(body.URL)
 	if body.Name == "" || body.URL == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and url required"})
+		return
+	}
+	if !safeAppURL(body.URL) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this kind of link cannot be opened from the home page"})
 		return
 	}
 	if err := s.store.UpdateApp(body); err != nil {

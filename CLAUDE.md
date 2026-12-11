@@ -90,7 +90,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
 | `REQUIRE_SETUP_TOKEN` | 关 | 设为 `true` 时，初始化需要输入日志中打印的一次性令牌 |
 | `SETUP_TOKEN` | 空 | 直接指定初始化令牌 |
-| `TRUSTED_PROXIES` | 内网/本机网段 | 反代的 IP/CIDR；只信任来自这些地址的 `X-Forwarded-*`。`none` = 都不信任 |
+| `TRUSTED_PROXIES` | 本机 + Docker 网段（`172.16.0.0/12`） | 反代的 IP/CIDR；只信任来自这些地址的 `X-Forwarded-*`。`none` = 都不信任。NPM 不在本机 Docker 里时要填 |
 | `ALLOWED_ORIGINS` | 空 | 额外允许的 WebSocket 来源 |
 
 ---
@@ -414,6 +414,14 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - Actions：每周一 02:00 UTC `schedule`——跑 dependencies 和 `released-image`（Trivy 扫 `:1`）；docker / image job 在 schedule 时跳过。红叉 = 该出 1.0.x 修复版。
 - **🎉 v1.0.0 已发布**（2026-12-11，tag `v1.0.0`）。之后的修复出 1.0.x、新功能出 1.x.0：Claude 在 main 上改 → 用户在 VM（`:latest`）测试 → 通过后 Claude 打新 tag → 正式服务器（`:1`）Update。
 - 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
+- **1.0.1（安全）**（🧪 已推送，等待 VM 实测；通过后打 tag `v1.0.1`）
+  - CI：顶层只读，只有 `docker` job 有 `packages: write`；Trivy 固定 `0.77.0@sha256:…`；dependencies 的 checkout `persist-credentials: false`。
+  - `TRUSTED_PROXIES` 默认改为 `127.0.0.0/8,::1/128,172.16.0.0/12`（局域网 192.168.x 不能伪造 XFF）。验证：域名登录后 `yrm_session` 有 Secure。
+  - 端口 `0.0.0.0:10443:10443`（仓库 compose + DEPLOY；DEPLOY 加「用 NPM 加域名后」一节）。
+  - `resolveFile` 只接受标准 compose 文件名；`safeAppURL` 拦 `javascript:` / `data:` / `vbscript:`（新建、编辑、备份还原），其他协议（smb://、vnc://）照常。
+  - Account：Sign Out 旁加 `Sign Out All Devices`（确认后 `POST /api/auth/logout-all`，`DestroyAllSessions`，包括当前浏览器）。
+  - About 只留 Version（删 Build、Running）。
+  - 不做：/media 登录（文件名随机、不能列目录）、文件 0600。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）
 - **两步更新（Check → 勾选 → Apply）：不做**。逐个项目点 Update 已能选择性更新；项目多到嫌麻烦时再考虑「Update All」。

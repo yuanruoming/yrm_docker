@@ -106,3 +106,19 @@ func TestSaveEnvNeedsComposeFile(t *testing.T) {
 		t.Error(".env must not be written where there is no compose file")
 	}
 }
+
+// Only standard compose file names reach `docker compose -f`.
+func TestResolveFile(t *testing.T) {
+	m, _, dir := newTestProject(t)
+	if got, err := m.resolveFile(dir, ""); err != nil || got != "docker-compose.yml" {
+		t.Errorf("found %q, %v", got, err)
+	}
+	if _, err := m.resolveFile(dir, "compose.yaml"); err != nil {
+		t.Errorf("standard name rejected: %v", err)
+	}
+	for _, bad := range []string{"/etc/compose.yaml", "../other/compose.yaml", "custom.yml"} {
+		if _, err := m.resolveFile(dir, bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

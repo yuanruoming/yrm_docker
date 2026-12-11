@@ -46,7 +46,7 @@ services:
         max-size: "10m"
         max-file: "3"
     ports:
-      - "10443:10443"
+      - "0.0.0.0:10443:10443"
     environment:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
@@ -102,3 +102,9 @@ sudo docker compose up -d
 **宿主机 Docker 大版本升级后**：面板执行 Compose 用的是镜像里自带的 `docker compose`。如果升级后 Compose 操作报客户端版本太旧，到 GitHub Actions 重新运行一次构建，然后 Update。
 
 **安全**：挂载 `docker.sock` 等于宿主机 root。只在局域网或 VPN 内使用，不要直接暴露到公网；用 NPM 加域名时也只在内网解析。
+
+**用 NPM 加域名后**：
+- 平时只用域名登录。`http://服务器IP:10443` 只在 NPM 坏掉时应急用；用过之后在 Account 页点 Sign Out。
+- 端口 `0.0.0.0:10443` 只监听 IPv4：Docker 发布的端口不受 ufw 管，这样光猫放行 IPv6 时也不会把面板暴露出去。
+- 面板默认只信任本机和 Docker 网段（NPM 在同一台机器的 Docker 里）传来的真实 IP。NPM 若在另一台机器上，在 compose 里加 `TRUSTED_PROXIES: NPM的IP`。检查方法：用域名登录后，F12 › Application › Cookies 里 `yrm_session` 的 Secure 打勾。
+- 设备丢了：Account › Sign Out All Devices，或改一次密码。

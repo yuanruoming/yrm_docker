@@ -65,6 +65,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 			protected.Post("/auth/password", s.handleChangePassword)
 			protected.Post("/auth/logout", s.handleLogout)
+			protected.Post("/auth/logout-all", s.handleLogoutAll)
 			protected.Get("/auth/account", s.handleAccount)
 
 			protected.Get("/notifications", s.handleNotifyGet)
@@ -353,8 +354,6 @@ func (s *Server) handleAccount(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"username": s.auth.Username()})
 }
 
-// handleChangePassword updates the admin username and/or password. The current
-// password is always required, and every other session is signed out afterwards.
 // handleLogout signs this browser out (other devices stay signed in).
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.DestroySession(w, r); err != nil {
@@ -363,6 +362,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// handleLogoutAll signs every browser out, this one included.
+func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.DestroyAllSessions(w, r); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "sign out failed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleChangePassword updates the admin username and/or password. The current
+// password is always required, and every other session is signed out afterwards.
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {

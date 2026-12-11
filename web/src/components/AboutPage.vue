@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted } from 'vue'
 import Icon from './Icon.vue'
 import { about, loadAbout } from '../lib/about'
 
-// Settings › About: who yrm_docker is, which build is running, what it is made of.
+// Settings › About: who yrm_docker is, which version is running, what it is made of.
 const REPO = 'https://github.com/yuanruoming/yrm_docker'
 const LINKS = [
   { label: 'GitHub', href: REPO },
@@ -19,38 +19,7 @@ const CREDITS = [
   { label: 'Dashboard Icons', href: 'https://github.com/homarr-labs/dashboard-icons' },
 ]
 
-const now = ref(Date.now())
-let timer = 0
-onMounted(() => {
-  loadAbout(true)
-  timer = setInterval(() => { now.value = Date.now() }, 30000)
-})
-onUnmounted(() => clearInterval(timer))
-
-const build = computed(() => {
-  const v = about.value
-  if (!v) return ''
-  if (!v.commit && !v.date) return 'Local build'
-  const parts = []
-  if (v.commit) parts.push(v.commit)
-  if (v.date) {
-    const d = new Date(v.date)
-    if (!Number.isNaN(d.getTime())) parts.push(d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }))
-  }
-  return parts.join(' · ')
-})
-
-const uptime = computed(() => {
-  const v = about.value
-  if (!v?.started) return ''
-  const min = Math.max(0, Math.floor((now.value / 1000 - v.started) / 60))
-  const d = Math.floor(min / 1440)
-  const h = Math.floor((min % 1440) / 60)
-  const m = min % 60
-  if (d) return `${d} day${d === 1 ? '' : 's'}${h ? `, ${h} hour${h === 1 ? '' : 's'}` : ''}`
-  if (h) return `${h} hour${h === 1 ? '' : 's'}${m ? `, ${m} min` : ''}`
-  return m ? `${m} min` : 'Just started'
-})
+onMounted(() => loadAbout(true))
 </script>
 
 <template>
@@ -63,8 +32,6 @@ const uptime = computed(() => {
 
     <div class="card ab-list">
       <div class="ab-row"><span class="ab-key">Version</span><span class="ab-val">{{ about?.version || '…' }}</span></div>
-      <div class="ab-row"><span class="ab-key">Build</span><span class="ab-val">{{ build || '…' }}</span></div>
-      <div class="ab-row"><span class="ab-key">Running</span><span class="ab-val">{{ uptime || '…' }}</span></div>
     </div>
 
     <div class="ab-links">

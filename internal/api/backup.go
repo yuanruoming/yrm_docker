@@ -339,6 +339,13 @@ func (s *Server) restoreHome(files map[string]*zip.File) error {
 			return err
 		}
 	}
+	apps := home.Apps[:0]
+	for _, a := range home.Apps {
+		if u, _ := a["url"].(string); safeAppURL(u) {
+			apps = append(apps, a)
+		}
+	}
+	home.Apps = apps
 	return s.store.ImportHome(home)
 }
 

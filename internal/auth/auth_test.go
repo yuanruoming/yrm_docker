@@ -61,3 +61,39 @@ func TestDestroySessionKeepsOtherDevices(t *testing.T) {
 		t.Error("other device was signed out too")
 	}
 }
+
+// Signing out everywhere removes every session, this browser's included.
+func TestDestroyAllSessions(t *testing.T) {
+	store, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	m := NewManager(store)
+
+	var tokens []string
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		if _, err := m.CreateSession(rec, httptest.NewRequest("POST", "/api/auth/login", nil), true); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == SessionCookieName {
+				tokens = append(tokens, c.Value)
+			}
+		}
+	}
+
+	req := httptest.NewRequest("POST", "/api/auth/logout-all", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tokens[0]})
+	if err := m.DestroyAllSessions(httptest.NewRecorder(), req); err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range tokens {
+		r := httptest.NewRequest("GET", "/api/auth/me", nil)
+		r.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tok})
+		if _, ok := m.CheckAndRenew(httptest.NewRecorder(), r); ok {
+			t.Error("session still valid after signing out everywhere")
+		}
+	}
+}
