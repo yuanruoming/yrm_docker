@@ -429,6 +429,10 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - 后端 `isSelfTarget(project, dir)`（按项目名或 `SelfInfo.ComposeWorkingDir`）：compose action / delete / save 的启动模式对自身一律拒绝（只能走 self-update）。
   - New Compose：Location 已有 compose 文件时，底部显示「Folder already has xxx · Open it」（`openExistingProject`），Save 前确认替换。
   - 讨论结论：不做 `docker run` 转 compose、不做单独的 Compose 终端（yrm_docker 容器的 Terminal 已有同版本 compose + /docker）。SSH 写好的 YAML 用面板启动，避免 compose 版本不一致。
+- **1.0.3**（🧪 已推送，等待 VM 实测；通过后打 tag `v1.0.3`）
+  - 修：扫描的项目名原来取文件夹名，YAML 写了不同的 `name:` 时会拆成「停止的文件夹项目 + External 项目」。改为 `compose.ProjectName`（`internal/compose/name.go`，有测试），按 compose 规则：`.env` 的 `COMPOSE_PROJECT_NAME` > YAML 顶层 `name:`（支持 `${VAR}` / `${VAR:-默认}` 从 `.env` 取值）> 文件夹名；小写，去掉 `[a-z0-9_-]` 以外的字符和开头的 `_` / `-`。
+  - `TestAddEnv` 先 `os.Chmod` 0600（WriteFile 不改已有文件的权限；Windows 上该检查跳过，Linux 上才失败）。
+  - 小版本只打 tag，不发 GitHub Release（部署只认 tag）。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

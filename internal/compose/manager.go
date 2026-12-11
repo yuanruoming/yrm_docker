@@ -200,7 +200,7 @@ func (m *Manager) ScanProjects() ([]Project, error) {
 				if !seen[sub] {
 					seen[sub] = true
 					out = append(out, Project{
-						Name:   strings.ToLower(e.Name()),
+						Name:   ProjectName(sub, file),
 						Dir:    sub,
 						File:   file,
 						Status: "stopped",
@@ -221,7 +221,7 @@ func (m *Manager) ScanProjects() ([]Project, error) {
 				if file, ok := FindComposeFile(deep); ok && !seen[deep] {
 					seen[deep] = true
 					out = append(out, Project{
-						Name:   strings.ToLower(ne.Name()),
+						Name:   ProjectName(deep, file),
 						Dir:    deep,
 						File:   file,
 						Status: "stopped",
