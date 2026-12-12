@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted } from 'vue'
 import Icon from './Icon.vue'
-import { about, loadAbout } from '../lib/about'
+import { about, loadAbout, versionLabel } from '../lib/about'
 
 // Settings › About: who yrm_docker is, which version is running, what it is made of.
 const REPO = 'https://github.com/yuanruoming/yrm_docker'
@@ -31,7 +31,7 @@ onMounted(() => loadAbout(true))
     </div>
 
     <div class="card ab-list">
-      <div class="ab-row"><span class="ab-key">Version</span><span class="ab-val">{{ about?.version || '…' }}</span></div>
+      <div class="ab-row"><span class="ab-key">Version</span><span class="ab-val">{{ versionLabel(about) || '…' }}</span></div>
     </div>
 
     <div class="ab-links">

@@ -1,6 +1,5 @@
 <script setup>
-import { computed, onMounted } from 'vue'
-import { about, loadAbout, versionLabel } from '../../lib/about'
+import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import {
@@ -9,7 +8,6 @@ import {
 } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
-onMounted(() => loadAbout())
 
 const filtered = computed(() => {
   const q = props.query.trim().toLowerCase()
@@ -45,9 +43,9 @@ function projectPorts(p) {
               <span v-if="!p.dir" class="badge">External</span>
               <span v-if="updatesOf(p).length" class="pill update">Update available</span>
             </div>
-            <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}<template v-if="p.self && about"> · {{ versionLabel(about) }}</template></div>
+            <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}</div>
           </div>
-          <div class="ports" @click.stop>
+          <div v-if="!p.self" class="ports" @click.stop>
             <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
           <div class="item-actions" @click.stop>

@@ -432,6 +432,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 - **1.0.3**（🧪 已推送，等待 VM 实测；通过后打 tag `v1.0.3`）
   - 修：扫描的项目名原来取文件夹名，YAML 写了不同的 `name:` 时会拆成「停止的文件夹项目 + External 项目」。改为 `compose.ProjectName`（`internal/compose/name.go`，有测试），按 compose 规则：`.env` 的 `COMPOSE_PROJECT_NAME` > YAML 顶层 `name:`（支持 `${VAR}` / `${VAR:-默认}` 从 `.env` 取值）> 文件夹名；小写，去掉 `[a-z0-9_-]` 以外的字符和开头的 `_` / `-`。
   - `TestAddEnv` 先 `os.Chmod` 0600（WriteFile 不改已有文件的权限；Windows 上该检查跳过，Linux 上才失败）。
+  - Compose 列表的 yrm-docker 卡片去掉版本号和端口（和其他行对齐）；版本改在 Settings › About 显示完整 `v1.0.x (commit)`。
   - 小版本只打 tag，不发 GitHub Release（部署只认 tag）。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
