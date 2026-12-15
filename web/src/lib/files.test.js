@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { breadcrumbs, deleteMessage, fileIcon, fileSize, parentPath, rootLabel, rootOf, sortItems } from './files.js'
+import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -36,6 +36,20 @@ test('icons', () => {
   assert.equal(fileIcon({ name: 'A.JPG' }), 'image')
   assert.equal(fileIcon({ name: 'zip' }), 'file')
   assert.equal(fileIcon({ name: 'x.zip', dir: true }), 'folder')
+})
+
+test('archives', () => {
+  for (const n of ['a.zip', 'A.7Z', 'a.tar.gz', 'a.tgz', 'a.7z.001', 'a.part1.rar', 'a.part01.rar', 'a.rar']) assert.ok(isArchive(n), n)
+  for (const n of ['.zip', 'a.gz', 'a.part2.rar', 'a.7z.002', 'zip', 'a.zip.txt']) assert.ok(!isArchive(n), n)
+  assert.equal(archiveName([{ name: 'a.b.txt' }], 'data'), 'a.b.zip')
+  assert.equal(archiveName([{ name: 'v1.2', dir: true }], 'data'), 'v1.2.zip')
+  assert.equal(archiveName([{ name: '.env' }], 'data'), '.env.zip')
+  assert.equal(archiveName([{}, {}], 'data'), 'data.zip')
+})
+
+test('job texts', () => {
+  assert.equal(jobLabel({ kind: 'copy', name: 'a', count: 1 }), 'Copying a')
+  assert.equal(jobDone({ kind: 'move', name: 'a', count: 3, skipped: 1 }), 'Moved 3 items (1 special file skipped)')
 })
 
 test('delete message names running containers', () => {

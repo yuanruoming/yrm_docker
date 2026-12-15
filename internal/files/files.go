@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ import (
 var (
 	ErrOutside   = errors.New("path outside the allowed folders")
 	ErrExists    = errors.New("an item with this name already exists")
-	ErrProtected = errors.New("this folder is managed on the Compose page")
+	ErrProtected = errors.New("this is managed on the Compose page")
 	ErrReadOnly  = errors.New("yrm_docker's own folder is read-only here")
 	ErrRoot      = errors.New("this is a top-level folder")
 	ErrNotFile   = errors.New("not a regular file")
@@ -33,6 +34,13 @@ type Manager struct {
 
 	uploadMu sync.Mutex
 	uploads  map[string]bool // upload IDs with a chunk being written
+
+	FreeSpace func(dir string) int64 // negative when unknown; optional
+	StateFile string                 // remembers unfinished results; optional
+
+	jobMu sync.Mutex
+	jobs  map[string]*job
+	temps map[string]bool // unfinished results of running jobs
 }
 
 // NewManager reads FILE_ROOTS (comma-separated); without it, the compose folders are served.
@@ -60,6 +68,7 @@ func NewManager(fallback []string) *Manager {
 type Guard struct {
 	SelfDir  string   // yrm_docker's own project folder: look and download only
 	Projects []string // compose project folders: their contents are free, the folder itself is not
+	Files    []string // compose files: without them a project can no longer be managed
 }
 
 // Entry is one row of a folder listing.
@@ -136,6 +145,9 @@ func (m *Manager) checkChange(path string, g Guard) error {
 			if within(dir, p) {
 				return ErrProtected
 			}
+		}
+		if slices.Contains(g.Files, p) {
+			return ErrProtected
 		}
 	}
 	return nil
@@ -272,17 +284,19 @@ func (m *Manager) OpenFile(path string) (*os.File, os.FileInfo, error) {
 // inherit gives a new item the owner of the folder it is in and matching permissions.
 // The panel runs as root; without this, SMB or SSH users could not change its files.
 func inherit(root *os.Root, parentRel, rel string, dir bool) {
-	info, err := root.Stat(parentRel)
-	if err != nil {
-		return
+	if like, err := root.Stat(parentRel); err == nil {
+		inheritFrom(root, rel, like, dir, false)
 	}
-	mode := info.Mode().Perm()
+}
+
+func inheritFrom(root *os.Root, rel string, like os.FileInfo, dir, executable bool) {
+	mode := like.Mode().Perm()
 	if dir {
-		mode |= info.Mode() & fs.ModeSetgid
-	} else {
+		mode |= like.Mode() & fs.ModeSetgid
+	} else if !executable {
 		mode &= 0o666
 	}
-	applyOwner(root, rel, info, mode)
+	applyOwner(root, rel, like, mode)
 }
 
 // applyOwner is best effort: FAT / NTFS disks have no owners to set.

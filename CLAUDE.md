@@ -42,12 +42,12 @@ internal/api/               HTTP 处理器
   compose.go                Compose 扫描、YAML 读写、执行
   settings_apps.go          设置、应用、上传
   favicon.go                抓取网站图标
-  files.go                  Files 接口（/api/files/*）
+  files.go                  Files 接口（/api/files/*，含后台任务和 ZIP 下载）
 internal/auth/auth.go       管理员凭据、会话、限速
 internal/db/                SQLite 迁移、存取
 internal/docker/client.go   Docker Engine API 客户端
 internal/compose/manager.go Compose 目录与 CLI
-internal/files/             文件操作（os.Root 限制范围）、分块上传、属主继承、挂载点检查
+internal/files/             文件操作（os.Root 限制范围）、分块上传、属主继承、挂载点检查、后台任务（jobs.go）、压缩解压（archive.go / extract.go）
 web/src/App.vue             首页、登录、Initial Setup
 web/src/components/
   DockerModal.vue           Docker 窗口外壳：侧边栏页面切换、详情页面包屑、顶栏按钮（第 7 批起只做组装）
@@ -55,7 +55,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、操作）、uploads.js（上传队列）、FileList / UploadPanel / FileDialogs；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、FileList / UploadPanel / FileDialogs / DestinationDialog；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -458,7 +458,13 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 参考 fnOS 排两行：‹ › ⟳ + 路径框；Upload · New Folder │ Download · Delete · •••（对选中的项目生效，没选时置灰）。每行的 ••• 去掉，右键菜单保留。图标青绿色，文件夹图标淡蓝色。
     - 上传断线：页面开着就一直重连（间隔最长 30 秒，网络恢复时立即重试；60 秒没进度视为断线）；只有硬盘满、没权限等才停止。
     - YAML 保存前检查：`POST /api/docker/compose/check`（`internal/compose/check.go`，内容经 stdin 交给 `docker compose config --quiet`，不写文件）；有错时弹窗显示原因和行号，Keep Editing（选中那一行）/ Save Anyway。New Compose 和 YAML 标签页都用 `lib/composeCheck.js` 的 `confirmYaml`。
-  - **第 2 批**：多选、Copy / Move、拖放上传；下载成 ZIP（边打包边下载，不能续传）；Compress（只做 `.zip`）；Extract（zip / tar / tar.gz / 7z / rar，含分卷；解压到同名新文件夹，不覆盖；带密码的不支持）。后台执行，有进度、可取消，失败时清掉半成品；属主照抄所在文件夹；拒绝写到文件夹以外的路径；中文文件名尽量识别编码。
+  - 1.1 实测：通过（断线上传没有大文件可测，跳过）。反馈并入第 2 批：compose 文件不能在 Files 里删除 / 改名 / 移动（`Guard.Files`）；去掉右下角剩余空间；关窗口时清空 ‹ › 记录（仍停在原文件夹）。
+  - **第 2 批**（🧪 已推送，等待实测）
+    - 多选：勾选框、Ctrl / Shift 点击、Ctrl+A、Shift+↑↓。右键菜单和 •••：Copy to… / Move to… / Rename… / Compress… / Extract / Upload Folder…。拖放文件或文件夹上传；重名一次问完（`files/conflicts.js`）。
+    - 后台任务 `internal/files/jobs.go`（copy / move / compress / extract）：`POST /api/files/jobs`、`GET /api/files/jobs`（前端 0.7 秒轮询，`files/jobs.js`）、`DELETE /api/files/jobs/{id}`。先写到隐藏的 `.yrm-upload-job-*`，完成后改名；取消 / 失败即删；面板被杀掉时，下次启动按 `DATA_DIR/file-jobs.json` 清理。写入时剩余空间低于 512 MB 就停止。
+    - 属主：复制、解压、压缩的结果沿用目标文件夹；移动保留原来的属主和权限。同一位置内移动只是改名，跨位置是复制后删除原件。移动正在被容器使用的文件夹会先提醒。
+    - 下载文件夹 / 多选：`POST /api/files/zip` 换一个 10 分钟有效的 id，再 `GET /api/files/zip/{id}` 边打包边下载（不能续传）。
+    - 解压 `extract.go`：zip / tar(.gz .bz2 .xz .zst) / 7z / rar，分卷支持 `.001` 和 `.part1.rar`；**不支持** `.z01` 分卷 zip 和带密码的包。新依赖：bodgit/sevenzip、nwaples/rardecode、klauspost/compress、ulikunitz/xz、x/text。用真实压缩包测试：`YRM_ARCHIVES=<目录> go test ./internal/files -run RealArchives -v`。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

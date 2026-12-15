@@ -119,7 +119,7 @@ func (m *Manager) StartUpload(u Upload, free int64, g Guard) (id string, offset 
 		if offset == 0 {
 			_ = root.Remove(part)
 		}
-		return "", 0, errors.New("not enough free space on this disk")
+		return "", 0, ErrNoSpace
 	}
 	return id, offset, nil
 }
@@ -216,33 +216,46 @@ func (m *Manager) CancelUpload(dir, id string, g Guard) error {
 
 // target picks the final name according to u.Conflict.
 func (m *Manager) target(root *os.Root, rel string, u Upload) (string, error) {
-	old, err := root.Lstat(filepath.Join(rel, u.Name))
+	name, _, err := pickName(root, rel, u.Name, u.Conflict, false)
+	return name, err
+}
+
+// pickName decides how a new item is called in the folder rel. old is the file it
+// replaces, if any.
+func pickName(root *os.Root, rel, name, conflict string, dir bool) (final string, old os.FileInfo, err error) {
+	old, err = root.Lstat(filepath.Join(rel, name))
 	if errors.Is(err, fs.ErrNotExist) {
-		return u.Name, nil
+		return name, nil, nil
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	switch u.Conflict {
+	switch conflict {
 	case "replace":
-		if !old.Mode().IsRegular() {
-			return "", errors.New("only a file can be replaced")
+		if dir || !old.Mode().IsRegular() {
+			return "", nil, errors.New("only a file can be replaced")
 		}
-		return u.Name, nil
+		return name, old, nil
 	case "keep":
-		ext := filepath.Ext(u.Name)
-		base := strings.TrimSuffix(u.Name, ext)
+		ext := ""
+		if !dir {
+			ext = filepath.Ext(name)
+			if strings.HasSuffix(strings.TrimSuffix(name, ext), ".tar") {
+				ext = ".tar" + ext
+			}
+		}
+		base := strings.TrimSuffix(name, ext)
 		if base == "" { // ".env"
 			base, ext = ext, ""
 		}
 		for i := 1; i < 10000; i++ {
 			name := fmt.Sprintf("%s (%d)%s", base, i, ext)
 			if _, err := root.Lstat(filepath.Join(rel, name)); errors.Is(err, fs.ErrNotExist) {
-				return name, nil
+				return name, nil, nil
 			}
 		}
 	}
-	return "", ErrExists
+	return "", nil, ErrExists
 }
 
 // removeStaleParts drops uploads in this folder that nobody continued for a week.
@@ -254,7 +267,7 @@ func (m *Manager) removeStaleParts(root *os.Root, rel string) {
 	defer f.Close()
 	items, _ := f.ReadDir(-1)
 	for _, it := range items {
-		if !strings.HasPrefix(it.Name(), partPrefix) {
+		if !strings.HasPrefix(it.Name(), partPrefix) || strings.HasPrefix(it.Name(), jobPrefix) {
 			continue
 		}
 		if info, err := it.Info(); err == nil && time.Since(info.ModTime()) > partMaxAge {

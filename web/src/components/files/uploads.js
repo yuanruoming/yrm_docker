@@ -1,7 +1,9 @@
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive } from 'vue'
 import { apiFetch, getCsrfToken } from '../../lib/api'
-import { plural } from '../../lib/files'
+import { joinPath, parentPath, plural } from '../../lib/files'
 import { toast } from '../../lib/toast'
+import { askConflicts, namesIn } from './conflicts'
+import { notifyChanged } from './jobs'
 
 // Uploads run one file at a time, in chunks. After a broken connection the server says
 // how much it has and the upload continues from there; choosing the same file again
@@ -10,9 +12,8 @@ const CHUNK = 16 * 1024 * 1024
 const STALL = 60 * 1000 // no progress for this long: the connection is dead
 const MAX_CONFLICTS = 8
 
-// state: queued | uploading | waiting (connection lost) | error | done
+// state: queued | uploading | waiting (connection lost) | error; finished ones leave the list
 export const uploads = reactive([])
-export const uploaded = ref({ dir: '' }) // replaced after each finished file, so lists can reload
 const uploading = computed(() => uploads.some((u) => ['queued', 'uploading', 'waiting'].includes(u.state)))
 
 let seq = 0
@@ -30,53 +31,50 @@ const pause = (ms) => new Promise((r) => {
 })
 const post = (path, body) => apiFetch(path, { method: 'POST', body: JSON.stringify(body) })
 
-// ---- Name already taken ----
-export const conflict = reactive({ open: false, name: '', folder: false, more: 0, all: false })
-let answerConflict = null
-
-export function resolveConflict(choice) {
-  conflict.open = false
-  answerConflict?.(choice)
-  answerConflict = null
-}
-
-function askConflict(name, folder, more) {
-  Object.assign(conflict, { open: true, name, folder, more, all: false })
-  return new Promise((r) => { answerConflict = r })
-}
-
 // Every question is asked before the first byte is sent, so the uploads can be left alone.
-export async function addUploads(dir, files) {
-  let taken
-  try {
-    const data = await apiFetch(`/api/files/list?path=${encodeURIComponent(dir)}`)
-    taken = new Map(data.items.map((i) => [i.name, i.dir]))
-  } catch (e) {
-    toast.error(e.message)
-    return
-  }
-  let left = files.filter((f) => taken.has(f.name)).length
-  let always = '' // the answer given with "Do this for the others"
-  for (const file of files) {
-    let choice = ''
-    if (taken.has(file.name)) {
-      left--
-      const folder = taken.get(file.name)
-      // A folder cannot be replaced by a file.
-      if (always && !(folder && always === 'replace')) {
-        choice = always
-      } else {
-        choice = await askConflict(file.name, folder, left)
-        if (conflict.all) always = choice
-      }
-      if (choice === 'skip') continue
-    }
+async function queue(list) { // [{ dir, file, taken }]
+  const answers = await askConflicts(list.map(({ file, taken }) => ({ name: file.name, taken })))
+  list.forEach(({ dir, file }, i) => {
+    if (answers[i] === 'skip') return
     uploads.push({
-      key: ++seq, file, dir, name: file.name, size: file.size, conflict: choice,
+      key: ++seq, file, dir, name: file.name, size: file.size, conflict: answers[i],
       sent: 0, speed: 0, state: 'queued', error: '', id: '', canceled: false, xhr: null,
     })
-  }
+  })
   pump()
+}
+
+export async function addUploads(dir, files) {
+  try {
+    const taken = await namesIn(dir)
+    await queue(files.map((file) => ({ dir, file, taken: taken.get(file.name) })))
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+// Folders: { dirs, files } from drop.js. Folders that already exist are filled up.
+export async function addUploadTree(base, { dirs, files }) {
+  const inBase = (rel) => (rel ? joinPath(base, rel) : base)
+  const taken = new Map() // folder → names, only for folders that were there before
+  let current = base
+  try {
+    taken.set('', await namesIn(base))
+    for (const rel of dirs) {
+      const dir = current = inBase(rel)
+      try {
+        await post('/api/files/mkdir', { dir: parentPath(dir), name: dir.slice(dir.lastIndexOf('/') + 1) })
+        notifyChanged([parentPath(dir)])
+      } catch (e) {
+        if (!e.data?.exists) throw e
+        taken.set(rel, await namesIn(dir))
+      }
+    }
+  } catch (e) {
+    toast.error(`Could not prepare ${current}: ${e.message}`)
+    return
+  }
+  await queue(files.map(({ dir, file }) => ({ dir: inBase(dir), file, taken: taken.get(dir)?.get(file.name) })))
 }
 
 async function pump() {
@@ -86,14 +84,12 @@ async function pump() {
   for (;;) {
     const item = uploads.find((u) => u.state === 'queued')
     if (!item) break
-    await run(item)
-    if (item.state === 'done') done++
+    if (await run(item)) done++
   }
   running = false
   const failed = uploads.filter((u) => u.state === 'error').length
   if (done) toast.success(`Uploaded ${plural(done, 'file')}`)
   if (failed) toast.error(`${plural(failed, 'upload')} failed`)
-  for (let i = uploads.length - 1; i >= 0; i--) if (uploads[i].state === 'done') uploads.splice(i, 1)
 }
 
 const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.file.lastModified, conflict: u.conflict })
@@ -103,6 +99,7 @@ const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.f
 const isOffline = (e) => !e.status || [408, 502, 503, 504].includes(e.status)
 const isOutOfStep = (e) => e.status === 409 && !e.data?.exists
 
+// Resolves true when the file has been uploaded.
 async function run(u) {
   let failures = 0
   let conflicts = 0
@@ -118,15 +115,15 @@ async function run(u) {
       }
       if (u.canceled) break
       await post('/api/files/upload/finish', describe(u))
-      u.state = 'done'
-      uploaded.value = { dir: u.dir }
-      return
+      uploads.splice(uploads.indexOf(u), 1)
+      notifyChanged([u.dir])
+      return true
     } catch (e) {
       if (u.canceled) break
       if (!isOffline(e) && !(isOutOfStep(e) && ++conflicts <= MAX_CONFLICTS)) {
         u.state = 'error'
         u.error = e.message
-        return
+        return false
       }
       failures++
       u.state = 'waiting'
@@ -135,6 +132,7 @@ async function run(u) {
     }
   }
   discard(u) // again: the part file may have been created after the cancel
+  return false
 }
 
 function sendChunk(u, offset) {
@@ -183,6 +181,10 @@ export function cancelUpload(u) {
   u.canceled = true
   u.xhr?.abort()
   discard(u)
+}
+
+export function cancelAllUploads() {
+  for (const u of [...uploads].reverse()) cancelUpload(u)
 }
 
 export function retryUpload(u) {

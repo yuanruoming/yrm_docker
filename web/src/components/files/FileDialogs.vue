@@ -1,8 +1,12 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
 import BaseModal from '../BaseModal.vue'
+import DestinationDialog from './DestinationDialog.vue'
 import { nameDialog, submitName } from './useFiles'
-import { conflict, resolveConflict } from './uploads'
+import { conflict, resolveConflict } from './conflicts'
+
+const TITLES = { folder: 'New Folder', rename: 'Rename', compress: 'Compress to ZIP' }
+const BUTTONS = { folder: 'Create', rename: 'Rename', compress: 'Compress' }
 
 const inputRef = ref(null)
 
@@ -12,16 +16,16 @@ watch(() => nameDialog.open, async (open) => {
   const el = inputRef.value
   if (!el) return
   el.focus()
-  // Rename: select the name without its extension.
+  // Select the name without its extension.
   const dot = nameDialog.name.lastIndexOf('.')
-  el.setSelectionRange(0, nameDialog.item && !nameDialog.item.dir && dot > 0 ? dot : nameDialog.name.length)
+  el.setSelectionRange(0, (nameDialog.mode === 'compress' || (nameDialog.mode === 'rename' && !nameDialog.items[0].dir)) && dot > 0 ? dot : nameDialog.name.length)
 })
 </script>
 
 <template>
   <BaseModal
     :open="nameDialog.open"
-    :title="nameDialog.item ? 'Rename' : 'New Folder'"
+    :title="TITLES[nameDialog.mode]"
     :error="nameDialog.error"
     form
     @close="nameDialog.open = false"
@@ -33,17 +37,19 @@ watch(() => nameDialog.open, async (open) => {
     </label>
     <template #footer>
       <button type="button" class="btn" @click="nameDialog.open = false">Cancel</button>
-      <button class="btn primary" :class="{ busy: nameDialog.busy }" :disabled="nameDialog.busy">{{ nameDialog.item ? 'Rename' : 'Create' }}</button>
+      <button class="btn primary" :class="{ busy: nameDialog.busy }" :disabled="nameDialog.busy">{{ BUTTONS[nameDialog.mode] }}</button>
     </template>
   </BaseModal>
 
+  <DestinationDialog />
+
   <BaseModal :open="conflict.open" title="Already exists" @close="resolveConflict('skip')">
-    <p class="fd-text">A {{ conflict.folder ? 'folder' : 'file' }} named <b>{{ conflict.name }}</b> is already in this folder.</p>
+    <p class="fd-text">A {{ conflict.folder ? 'folder' : 'file' }} named <b>{{ conflict.name }}</b> is already in the folder.</p>
     <label v-if="conflict.more" class="check"><input v-model="conflict.all" type="checkbox" />Do this for the other {{ conflict.more }} as well</label>
     <template #footer>
       <button class="btn" @click="resolveConflict('skip')">Skip</button>
       <button class="btn" @click="resolveConflict('keep')">Keep Both</button>
-      <button v-if="!conflict.folder" class="btn primary" @click="resolveConflict('replace')">Replace</button>
+      <button v-if="conflict.replace" class="btn primary" @click="resolveConflict('replace')">Replace</button>
     </template>
   </BaseModal>
 </template>

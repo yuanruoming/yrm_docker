@@ -79,6 +79,39 @@ export function plural(n, word) {
   return `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
 }
 
+export function usedByMessage(names) {
+  const one = names.length === 1
+  return `${names.join(', ')} ${one ? 'is' : 'are'} running and using this. Stop ${one ? 'it' : 'them'} first, or data may be damaged.`
+}
+
+// ---- Archives ----
+const ARCHIVE = /.\.(zip|7z|rar|tar|tgz|tbz2|txz|tzst|tar\.(gz|bz2|xz|zst))(\.001)?$/i
+
+// Of an archive in several parts, only the first one can be extracted.
+export function isArchive(name) {
+  const part = name.match(/\.part(\d+)\.rar$/i)
+  return ARCHIVE.test(name) && (!part || Number(part[1]) === 1)
+}
+
+// Suggested name for a new ZIP.
+export function archiveName(items, folder) {
+  if (items.length !== 1) return `${folder}.zip`
+  const { name, dir } = items[0]
+  const dot = name.lastIndexOf('.')
+  return `${!dir && dot > 0 ? name.slice(0, dot) : name}.zip`
+}
+
+// ---- Server jobs ----
+const VERBS = { copy: ['Copying', 'Copied'], move: ['Moving', 'Moved'], compress: ['Compressing', 'Compressed'], extract: ['Extracting', 'Extracted'] }
+const jobItems = (job) => (job.count === 1 ? job.name : plural(job.count, 'item'))
+
+export const jobLabel = (job) => `${VERBS[job.kind][0]} ${jobItems(job)}`
+
+export function jobDone(job) {
+  const skipped = job.skipped ? ` (${plural(job.skipped, 'special file')} skipped)` : ''
+  return `${VERBS[job.kind][1]} ${jobItems(job)}${skipped}`
+}
+
 // Text of the delete confirmation.
 export function deleteMessage(summary, usedBy) {
   const parts = []
@@ -89,10 +122,7 @@ export function deleteMessage(summary, usedBy) {
   } else {
     parts.push(fileSize(summary.bytes))
   }
-  if (usedBy.length) {
-    const one = usedBy.length === 1
-    parts.push(`${usedBy.join(', ')} ${one ? 'is' : 'are'} running and using this. Stop ${one ? 'it' : 'them'} first, or data may be damaged.`)
-  }
+  if (usedBy.length) parts.push(usedByMessage(usedBy))
   parts.push('This cannot be undone.')
   return parts.join('\n')
 }

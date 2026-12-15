@@ -29,6 +29,7 @@ type Server struct {
 	docker   *docker.Client
 	compose  *compose.Manager
 	files    *files.Manager
+	zips     zipTickets
 	webFS    fs.FS
 	tasks    *taskManager
 	notifier *notifier
@@ -45,6 +46,15 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		webFS:   webDist,
 		tasks:   newTaskManager(),
 	}
+	s.files.StateFile = filepath.Join(store.DataDir, "file-jobs.json")
+	s.files.FreeSpace = func(dir string) int64 {
+		_, free, err := diskSpace(dir)
+		if err != nil {
+			return -1
+		}
+		return int64(free)
+	}
+	s.files.RemoveLeftovers()
 	s.notifier = newNotifier(s)
 	go s.notifier.run()
 	go s.cleanupAfterSelfUpdate()
@@ -99,7 +109,12 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/files/roots", s.handleFileRoots)
 			protected.Get("/files/list", s.handleFileList)
 			protected.Get("/files/download", s.handleFileDownload)
-			protected.Get("/files/summary", s.handleFileSummary)
+			protected.Post("/files/summary", s.handleFileSummary)
+			protected.Post("/files/zip", s.handleZipPrepare)
+			protected.Get("/files/zip/{id}", s.handleZipDownload)
+			protected.Get("/files/jobs", s.handleFileJobs)
+			protected.Post("/files/jobs", s.handleFileJobStart)
+			protected.Delete("/files/jobs/{id}", s.handleFileJobCancel)
 			protected.Post("/files/mkdir", s.handleFileMkdir)
 			protected.Post("/files/rename", s.handleFileRename)
 			protected.Post("/files/delete", s.handleFileDelete)

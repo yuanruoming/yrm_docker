@@ -1,30 +1,53 @@
 <script setup>
+// Running uploads and server jobs (copy, move, compress, extract), above the footer.
+import { computed } from 'vue'
 import Icon from '../Icon.vue'
-import { fileSize } from '../../lib/files'
-import { cancelUpload, retryUpload, uploads } from './uploads'
+import { fileSize, jobLabel } from '../../lib/files'
+import { cancelJob, jobs } from './jobs'
+import { cancelAllUploads, cancelUpload, retryUpload, uploads } from './uploads'
 
-const percent = (u) => (u.state === 'done' ? 100 : u.size ? Math.floor((u.sent / u.size) * 100) : 0)
+const MAX_ROWS = 50 // a dropped folder can hold thousands of files
+const shown = computed(() => uploads.slice(0, MAX_ROWS))
+
+const percent = (done, total) => (total ? Math.min(100, Math.floor((done / total) * 100)) : 0)
+const withSpeed = (p, speed) => `${p}%${speed >= 1 ? ` · ${fileSize(speed)}/s` : ''}`
 
 function status(u) {
   if (u.state === 'queued') return 'Waiting'
   if (u.state === 'waiting') return 'Reconnecting…'
   if (u.state === 'error') return u.error
-  if (u.state === 'done') return 'Done'
-  return `${percent(u)}%${u.speed ? ` · ${fileSize(u.speed)}/s` : ''}`
+  return withSpeed(percent(u.sent, u.size), u.speed)
+}
+
+function jobStatus(j) {
+  if (j.canceling) return 'Canceling…'
+  if (!j.total) return 'Preparing…'
+  return withSpeed(percent(j.done, j.total), j.speed)
 }
 </script>
 
 <template>
-  <div v-if="uploads.length" class="up">
-    <div v-for="u in uploads" :key="u.key" class="up-row">
+  <div v-if="uploads.length || jobs.length" class="up">
+    <div v-for="j in jobs" :key="j.id" class="up-row">
+      <span class="up-name">{{ jobLabel(j) }}</span>
+      <span class="up-size">{{ j.total ? fileSize(j.total) : '' }}</span>
+      <span class="up-bar"><i :style="{ width: `${percent(j.done, j.total)}%` }"></i></span>
+      <span class="up-status">{{ jobStatus(j) }}</span>
+      <span class="up-btns"><button class="icon-btn" :disabled="j.canceling" @click="cancelJob(j)"><Icon name="x" :size="14" /></button></span>
+    </div>
+    <div v-for="u in shown" :key="u.key" class="up-row">
       <span class="up-name">{{ u.name }}</span>
       <span class="up-size">{{ fileSize(u.size) }}</span>
-      <span class="up-bar" :class="u.state"><i :style="{ width: `${percent(u)}%` }"></i></span>
+      <span class="up-bar" :class="u.state"><i :style="{ width: `${percent(u.sent, u.size)}%` }"></i></span>
       <span class="up-status" :class="{ bad: u.state === 'error' }">{{ status(u) }}</span>
       <span class="up-btns">
         <button v-if="u.state === 'error'" class="icon-btn" @click="retryUpload(u)"><Icon name="restart" :size="13" /></button>
-        <button v-if="u.state !== 'done'" class="icon-btn" @click="cancelUpload(u)"><Icon name="x" :size="14" /></button>
+        <button class="icon-btn" @click="cancelUpload(u)"><Icon name="x" :size="14" /></button>
       </span>
+    </div>
+    <div v-if="uploads.length > 1" class="up-all">
+      <span>{{ uploads.length }} uploads</span>
+      <button @click="cancelAllUploads">Cancel All</button>
     </div>
   </div>
 </template>
@@ -56,4 +79,6 @@ function status(u) {
 .up-bar.waiting i { background: var(--c-warn); }
 .up-bar.error i { background: var(--c-danger); }
 .up-btns { display: flex; justify-content: flex-end; }
+.up-all { position: sticky; bottom: -6px; display: flex; justify-content: space-between; margin: 0 -8px -6px -14px; padding: 5px 16px 7px 14px; background: #1b2233; font-size: 12px; color: var(--c-text-3); }
+.up-all button { border: none; background: none; color: var(--c-accent-text); font: inherit; cursor: pointer; }
 </style>

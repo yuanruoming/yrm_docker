@@ -9,10 +9,13 @@ import FileDialogs from './files/FileDialogs.vue'
 import UploadPanel from './files/UploadPanel.vue'
 import { breadcrumbs, fileSize, plural } from '../lib/files'
 import { openMenuForAnchor } from '../lib/menu'
-import { addUploads } from './files/uploads'
+import { toast } from '../lib/toast'
+import { fromDrop, fromFolderInput } from './files/drop'
+import { resumeJobs } from './files/jobs'
+import { addUploads, addUploadTree } from './files/uploads'
 import {
-  activeRoot, canBack, canDownload, canForward, deleteItem, download, items, labelOf, openFolder, openNewFolder,
-  openRename, path, refresh, roots, selectedItem, space, step, writable,
+  activeRoot, can, canBack, canForward, deleteItems, download, forgetVisited, items, labelOf, moreItems, openFolder,
+  openNewFolder, path, refresh, roots, selection, step, writable,
 } from './files/useFiles'
 
 const props = defineProps({ open: Boolean })
@@ -29,11 +32,20 @@ function openHidden(ev) {
   openMenuForAnchor(ev.currentTarget, hiddenCrumbs.value.map((c) => ({ label: c.name, icon: 'folder', action: () => openFolder(c.path) })))
 }
 
-const moreMenu = computed(() => {
-  const item = selectedItem.value
-  return item && !item.locked ? [{ label: 'Rename…', icon: 'edit', action: () => openRename(item) }] : []
+const moreMenu = computed(() => [
+  ...moreItems(selection.value),
+  { sep: true },
+  writable.value && { label: 'Upload Folder…', icon: 'upload', action: () => folderInput.value.click() },
+])
+
+const footer = computed(() => {
+  const list = selection.value
+  if (!list.length) return plural(items.value.length, 'item')
+  const size = list.some((i) => i.dir) ? '' : ` · ${fileSize(list.reduce((sum, i) => sum + i.size, 0))}`
+  return `${list.length} of ${plural(items.value.length, 'item')} selected${size}`
 })
 
+const folderInput = ref(null)
 const fileInput = ref(null)
 function onPicked(ev) {
   const picked = [...ev.target.files]
@@ -41,7 +53,35 @@ function onPicked(ev) {
   if (picked.length) addUploads(path.value, picked)
 }
 
-watch(() => props.open, (on) => { if (on) refresh() }, { immediate: true })
+function onFolderPicked(ev) {
+  const picked = [...ev.target.files]
+  ev.target.value = ''
+  if (picked.length) addUploadTree(path.value, fromFolderInput(picked))
+}
+
+async function onDrop(dataTransfer) {
+  const dir = path.value
+  try {
+    await addUploadTree(dir, await fromDrop(dataTransfer))
+  } catch (e) {
+    toast.error(`Could not read what was dropped: ${e.message}`)
+  }
+}
+
+// A file dropped next to the list would otherwise replace the page.
+const ignoreDrop = (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
+
+watch(() => props.open, (on) => {
+  const listen = on ? 'addEventListener' : 'removeEventListener'
+  window[listen]('dragover', ignoreDrop)
+  window[listen]('drop', ignoreDrop)
+  if (on) {
+    refresh()
+    resumeJobs()
+  } else {
+    forgetVisited()
+  }
+}, { immediate: true })
 
 const spinning = ref(false)
 async function reload() {
@@ -78,16 +118,16 @@ async function reload() {
         <button class="btn primary small" :disabled="!writable" @click="fileInput.click()"><Icon name="upload" :size="13" /><span>Upload</span></button>
         <button class="btn small" :disabled="!writable" @click="openNewFolder"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
         <span class="fm-sep"></span>
-        <button class="btn small" :disabled="!selectedItem || !canDownload(selectedItem)" @click="download(selectedItem)"><Icon name="pull" :size="13" /><span>Download</span></button>
-        <button class="btn small" :disabled="!selectedItem || selectedItem.locked" @click="deleteItem(selectedItem)"><Icon name="trash" :size="13" /><span>Delete</span></button>
-        <ActionMenu :items="moreMenu" :disabled="!moreMenu.length" />
+        <button class="btn small" :disabled="!can.download(selection)" @click="download(selection)"><Icon name="pull" :size="13" /><span>Download</span></button>
+        <button class="btn small" :disabled="!can.remove(selection)" @click="deleteItems(selection)"><Icon name="trash" :size="13" /><span>Delete</span></button>
+        <ActionMenu :items="moreMenu" :disabled="!moreMenu.some((i) => i && !i.sep)" />
         <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
+        <input ref="folderInput" type="file" webkitdirectory hidden @change="onFolderPicked" />
       </div>
-      <FileList @upload="fileInput.click()" />
+      <FileList @upload="fileInput.click()" @upload-folder="folderInput.click()" @drop-files="onDrop" />
       <UploadPanel />
       <div class="fm-foot">
-        <span>{{ plural(items.length, 'item') }}</span>
-        <span v-if="space">{{ fileSize(space.free) }} free of {{ fileSize(space.total) }}</span>
+        {{ footer }}
       </div>
     </div>
   </WindowShell>
@@ -99,7 +139,7 @@ async function reload() {
 .fm { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .fm-tools { flex: none; display: flex; align-items: center; gap: 8px; }
 .fm-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
-.fm-foot { flex: none; height: 16px; display: flex; justify-content: space-between; font-size: 12px; color: var(--c-text-3); padding: 0 4px; }
+.fm-foot { flex: none; height: 16px; font-size: 12px; color: var(--c-text-3); padding: 0 4px; }
 .nav-btns { display: flex; flex: none; gap: 2px; margin-left: -6px; }
 .nav-btns .icon-btn:disabled { opacity: 0.35; cursor: default; }
 .back :deep(svg) { transform: rotate(90deg); }

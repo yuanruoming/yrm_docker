@@ -1,29 +1,72 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
-import { deleteMessage, joinPath, parentPath, rootLabel, rootOf, sortItems } from '../../lib/files'
+import {
+  archiveName, deleteMessage, isArchive, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage,
+} from '../../lib/files'
 import { toast } from '../../lib/toast'
-import { uploaded } from './uploads'
+import { askConflicts, namesIn } from './conflicts'
+import { changed, startJob } from './jobs'
 
 export const roots = ref([]) // [{ path, available }]
 export const path = ref('')
 export const items = ref([])
 export const writable = ref(false)
-export const space = ref(null) // { total, free }
 export const loaded = ref(false)
 export const listError = ref('')
-export const selected = ref('')
 export const sort = reactive({ key: 'name', desc: false })
 
 export const sorted = computed(() => sortItems(items.value, sort.key, sort.desc))
 export const activeRoot = computed(() => rootOf(path.value, roots.value.map((r) => r.path)))
-
-export const selectedItem = computed(() => items.value.find((i) => i.name === selected.value) || null)
 export const labelOf = (root) => rootLabel(root, roots.value.map((r) => r.path))
+export const nameOf = (dir) => (dir === rootOf(dir, roots.value.map((r) => r.path)) ? labelOf(dir) : dir.slice(dir.lastIndexOf('/') + 1))
 
 export function sortBy(key) {
   if (sort.key === key) sort.desc = !sort.desc
   else Object.assign(sort, { key, desc: key !== 'name' }) // newest / largest first
+}
+
+// ---- Selection ----
+export const selected = ref(new Set()) // names
+export const cursor = ref('') // the item the keyboard is on
+export const reveal = ref({ name: '' }) // replaced to scroll an item into view (never for the mouse)
+let anchor = '' // where a Shift selection starts
+let touched = false // selected something since the last job was started
+export const selection = computed(() => sorted.value.filter((i) => selected.value.has(i.name)))
+
+function choose(names) {
+  selected.value = new Set(names)
+  cursor.value = anchor = names[0] || ''
+  reveal.value = { name: cursor.value }
+}
+
+export function select(name) {
+  touched = true
+  selected.value = new Set(name ? [name] : [])
+  cursor.value = anchor = name || ''
+}
+
+export function toggle(name) {
+  touched = true
+  const next = new Set(selected.value)
+  if (!next.delete(name)) next.add(name)
+  selected.value = next
+  cursor.value = anchor = name
+}
+
+export function selectTo(name) {
+  touched = true
+  const names = sorted.value.map((i) => i.name)
+  const from = Math.max(0, names.indexOf(anchor))
+  const to = names.indexOf(name)
+  selected.value = new Set(names.slice(Math.min(from, to), Math.max(from, to) + 1))
+  cursor.value = name
+}
+
+export function toggleAll() {
+  touched = true
+  if (selected.value.size === items.value.length) choose([])
+  else selected.value = new Set(items.value.map((i) => i.name))
 }
 
 // ---- Back / forward ----
@@ -46,10 +89,16 @@ export function step(by) {
   openFolder(dir, parentPath(path.value) === dir ? path.value.slice(dir.length + 1) : '')
 }
 
+export function forgetVisited() {
+  visited.value = path.value ? [path.value] : []
+  at.value = visited.value.length - 1
+}
+
+// ---- Loading ----
 let request = 0
 
 // The old list stays until the new one is here, so moving around never flashes.
-export async function openFolder(dir, select = '') {
+export async function openFolder(dir, name = '') {
   const mine = ++request
   visit(dir)
   try {
@@ -59,23 +108,27 @@ export async function openFolder(dir, select = '') {
     path.value = dir
     items.value = data.items
     writable.value = data.writable
-    space.value = data.total ? { total: data.total, free: data.free } : null
     listError.value = ''
-    if (select || moved) selected.value = select
+    if (name || moved) {
+      choose(name ? [name] : [])
+    } else {
+      const names = new Set(data.items.map((i) => i.name))
+      selected.value = new Set([...selected.value].filter((n) => names.has(n)))
+    }
   } catch (e) {
     if (mine !== request) return
     path.value = dir
     items.value = []
     writable.value = false
-    space.value = null
     listError.value = e.message
+    choose([])
   } finally {
     if (mine === request) loaded.value = true
   }
 }
 
-export async function refresh(select) {
-  if (path.value) return openFolder(path.value, select)
+export async function refresh(name) {
+  if (path.value) return openFolder(path.value, name)
   try {
     const data = await apiFetch('/api/files/roots')
     roots.value = data.roots
@@ -95,47 +148,97 @@ export function goUp() {
   }
 }
 
-watch(uploaded, ({ dir }) => { if (dir === path.value) refresh() })
+// The result of a job is selected when it is done, unless you are busy with something else.
+function run(request) {
+  touched = false
+  return startJob(request)
+}
 
-export const canDownload = (item) => !item.dir && !item.broken && !item.special
+// Many small files can finish within a second: reload at most twice per second.
+let reloadTimer = 0
+let reloadSelect = ''
+watch(changed, ({ dirs, select: name }) => {
+  if (!dirs.includes(path.value)) return
+  if (dirs.at(-1) === path.value) reloadSelect = name || reloadSelect
+  if (reloadTimer) return
+  reloadTimer = setTimeout(() => {
+    reloadTimer = 0
+    refresh(touched ? '' : reloadSelect)
+    reloadSelect = ''
+  }, 400)
+}, { flush: 'sync' })
 
-export function download(item) {
+// ---- Open / download ----
+const isFile = (item) => !item.dir && !item.broken && !item.special
+const readable = (item) => !item.broken && !item.special
+const fullPath = (item) => joinPath(path.value, item.name)
+
+function follow(href) {
   const a = document.createElement('a')
-  a.href = `/api/files/download?path=${encodeURIComponent(joinPath(path.value, item.name))}`
-  a.download = item.name
+  a.href = href
+  a.download = ''
   a.click()
+}
+
+// One file comes as it is, anything else as a ZIP.
+export async function download(list) {
+  if (list.length === 1 && isFile(list[0])) {
+    follow(`/api/files/download?path=${encodeURIComponent(fullPath(list[0]))}`)
+    return
+  }
+  try {
+    const { id } = await apiFetch('/api/files/zip', { method: 'POST', body: JSON.stringify({ paths: list.map(fullPath) }) })
+    follow(`/api/files/zip/${id}`)
+  } catch (e) {
+    toast.error(`Could not download: ${e.message}`)
+  }
 }
 
 export function openItem(item) {
   if (item.broken) return
-  if (item.dir) openFolder(joinPath(path.value, item.name))
-  else if (canDownload(item)) download(item)
+  if (item.dir) openFolder(fullPath(item))
+  else if (isFile(item)) download([item])
 }
 
-// ---- New folder / rename (same dialog) ----
-export const nameDialog = reactive({ open: false, item: null, dir: '', name: '', busy: false, error: '' })
-
-export function openNewFolder() {
-  Object.assign(nameDialog, { open: true, item: null, dir: path.value, name: '', busy: false, error: '' })
+// ---- What the selection allows ----
+export const can = {
+  download: (list) => list.length > 0 && list.every(readable),
+  copy: (list) => list.length > 0 && list.every((i) => !i.special),
+  remove: (list) => list.length > 0 && list.every((i) => !i.locked), // also move
+  rename: (list) => list.length === 1 && !list[0].locked,
+  compress: (list) => writable.value && can.download(list),
+  extract: (list) => writable.value && list.length > 0 && list.every((i) => isFile(i) && isArchive(i.name)),
 }
 
-export function openRename(item) {
-  Object.assign(nameDialog, { open: true, item, dir: path.value, name: item.name, busy: false, error: '' })
+// ---- New folder / rename / compress (same dialog) ----
+export const nameDialog = reactive({ open: false, mode: 'folder', items: [], dir: '', name: '', busy: false, error: '' })
+
+function openNameDialog(mode, list, name) {
+  Object.assign(nameDialog, { open: true, mode, items: list, dir: path.value, name, busy: false, error: '' })
 }
+export const openNewFolder = () => openNameDialog('folder', [], '')
+export const openRename = (item) => openNameDialog('rename', [item], item.name)
+export const openCompress = (list) => openNameDialog('compress', list, archiveName(list, nameOf(path.value)))
 
 export async function submitName() {
   const d = nameDialog
-  const name = d.name.trim()
+  let name = d.name.trim()
   if (d.busy) return
-  if (d.item && name === d.item.name) {
+  if (d.mode === 'rename' && name === d.items[0].name) {
     d.open = false
     return
   }
+  if (d.mode === 'compress' && !/\.zip$/i.test(name)) name += '.zip'
   d.busy = true
   d.error = ''
   try {
-    const [url, body] = d.item
-      ? ['/api/files/rename', { path: joinPath(d.dir, d.item.name), name }]
+    if (d.mode === 'compress') {
+      await run({ kind: 'compress', items: d.items.map((i) => ({ path: joinPath(d.dir, i.name) })), dest: d.dir, name })
+      d.open = false
+      return
+    }
+    const [url, body] = d.mode === 'rename'
+      ? ['/api/files/rename', { path: joinPath(d.dir, d.items[0].name), name }]
       : ['/api/files/mkdir', { dir: d.dir, name }]
     await apiFetch(url, { method: 'POST', body: JSON.stringify(body) })
     d.open = false
@@ -147,31 +250,73 @@ export async function submitName() {
   }
 }
 
+export async function extract(list) {
+  try {
+    await run({ kind: 'extract', items: list.map((i) => ({ path: fullPath(i) })), dest: path.value })
+  } catch (e) {
+    toast.error(`Could not extract: ${e.message}`)
+  }
+}
+
+// ---- Copy to / move to ----
+export const destDialog = reactive({ open: false, kind: 'copy', items: [], from: '' })
+
+export function openDest(kind, list) {
+  Object.assign(destDialog, { open: true, kind, items: list, from: path.value })
+}
+
+const summarize = (paths, usersOnly = false) =>
+  apiFetch('/api/files/summary', { method: 'POST', body: JSON.stringify({ paths, usersOnly }) })
+
+export async function transfer(dest) {
+  const { kind, items: list, from } = destDialog
+  destDialog.open = false
+  const what = list.length === 1 ? `"${list[0].name}"` : plural(list.length, 'item')
+  try {
+    if (kind === 'move') {
+      const { usedBy } = await summarize(list.map((i) => joinPath(from, i.name)), true)
+      if (usedBy.length && !(await confirmDialog({
+        title: `Move ${what}?`, message: usedByMessage(usedBy), confirmText: 'Move', danger: true,
+      }))) return
+    }
+    const taken = dest === from ? null : await namesIn(dest)
+    const answers = taken ? await askConflicts(list.map((i) => ({ ...i, taken: taken.get(i.name) }))) : list.map(() => 'keep')
+    const chosen = list
+      .map((i, n) => ({ path: joinPath(from, i.name), conflict: answers[n] }))
+      .filter((i) => i.conflict !== 'skip')
+    if (chosen.length) await run({ kind, items: chosen, dest })
+  } catch (e) {
+    toast.error(`Could not ${kind} ${what}: ${e.message}`)
+  }
+}
+
 // ---- Delete ----
 let deleting = false
 
-export async function deleteItem(item) {
-  if (deleting) return
+export async function deleteItems(list) {
+  if (deleting || !can.remove(list)) return
   deleting = true
   const dir = path.value
-  const target = joinPath(dir, item.name)
+  const paths = list.map(fullPath)
+  const one = list.length === 1
+  const what = one ? list[0].name : plural(list.length, 'item')
   let pending = 0
-  const slow = setTimeout(() => { pending = toast.progress(`Checking ${item.name}…`) }, 400)
+  const slow = setTimeout(() => { pending = toast.progress(`Checking ${what}…`) }, 400)
   try {
-    const { summary, usedBy } = await apiFetch(`/api/files/summary?path=${encodeURIComponent(target)}`)
+    const { summary, usedBy } = await summarize(paths)
     clearTimeout(slow)
     toast.dismiss(pending)
     if (!(await confirmDialog({
-      title: `Delete "${item.name}"?`,
+      title: one ? `Delete "${what}"?` : `Delete ${what}?`,
       message: deleteMessage(summary, usedBy),
       confirmText: 'Delete',
       danger: true,
     }))) return
-    pending = toast.progress(`Deleting ${item.name}…`)
-    await apiFetch('/api/files/delete', { method: 'POST', body: JSON.stringify({ path: target }) })
-    toast.success(`${item.name} deleted`)
+    pending = toast.progress(`Deleting ${what}…`)
+    await apiFetch('/api/files/delete', { method: 'POST', body: JSON.stringify({ paths }) })
+    toast.success(`${what} deleted`)
   } catch (e) {
-    toast.error(`Could not delete ${item.name}: ${e.message}`)
+    toast.error(`Could not delete ${what}: ${e.message}`)
   } finally {
     clearTimeout(slow)
     toast.dismiss(pending)
@@ -180,13 +325,26 @@ export async function deleteItem(item) {
   }
 }
 
-export function itemMenu(item) {
+// ---- Menus ----
+// What is not in the toolbar.
+export function moreItems(list) {
   return [
-    item.dir && { label: 'Open', icon: 'folder', action: () => openItem(item) },
-    canDownload(item) && { label: 'Download', icon: 'pull', action: () => download(item) },
+    can.copy(list) && { label: 'Copy to…', icon: 'copy', action: () => openDest('copy', list) },
+    can.remove(list) && can.copy(list) && { label: 'Move to…', icon: 'move', action: () => openDest('move', list) },
+    can.rename(list) && { label: 'Rename…', icon: 'edit', action: () => openRename(list[0]) },
     { sep: true },
-    !item.locked && { label: 'Rename…', icon: 'edit', action: () => openRename(item) },
+    can.compress(list) && { label: 'Compress…', icon: 'archive', action: () => openCompress(list) },
+    can.extract(list) && { label: 'Extract', icon: 'extract', action: () => extract(list) },
+  ]
+}
+
+export function itemMenu(list) {
+  return [
+    list.length === 1 && list[0].dir && { label: 'Open', icon: 'folder', action: () => openItem(list[0]) },
+    can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
     { sep: true },
-    !item.locked && { label: 'Delete…', icon: 'trash', danger: true, action: () => deleteItem(item) },
+    ...moreItems(list),
+    { sep: true },
+    can.remove(list) && { label: 'Delete…', icon: 'trash', danger: true, action: () => deleteItems(list) },
   ]
 }

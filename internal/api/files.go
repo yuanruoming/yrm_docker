@@ -2,17 +2,21 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -31,13 +35,14 @@ func (s *Server) fileGuard(ctx context.Context) files.Guard {
 	if projects, err := s.compose.ScanProjects(); err == nil {
 		for _, p := range projects {
 			g.Projects = append(g.Projects, p.Dir)
+			g.Files = append(g.Files, filepath.Join(p.Dir, p.File))
 		}
 	}
 	return g
 }
 
 func writeFileError(w http.ResponseWriter, err error) {
-	status, msg := http.StatusBadRequest, err.Error()
+	status, msg := http.StatusBadRequest, files.Explain(err)
 	switch {
 	case errors.Is(err, files.ErrExists), errors.Is(err, files.ErrOffset), errors.Is(err, files.ErrBusy):
 		status = http.StatusConflict
@@ -46,19 +51,17 @@ func writeFileError(w http.ResponseWriter, err error) {
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
 		status, msg = http.StatusRequestTimeout, "connection lost"
 	case errors.Is(err, fs.ErrNotExist):
-		status, msg = http.StatusNotFound, "it no longer exists"
-	case errors.Is(err, fs.ErrPermission):
-		status, msg = http.StatusForbidden, "permission denied"
-	case errors.Is(err, syscall.ENOSPC):
-		status, msg = http.StatusInsufficientStorage, "the disk is full"
-	case errors.Is(err, syscall.EROFS):
-		status, msg = http.StatusForbidden, "this folder is mounted read-only"
+		status = http.StatusNotFound
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
+		status = http.StatusForbidden
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, files.ErrNoSpace):
+		status = http.StatusInsufficientStorage
 	}
 	writeJSON(w, status, map[string]any{"error": msg, "exists": errors.Is(err, files.ErrExists)})
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(v); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(v); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return false
 	}
@@ -86,11 +89,7 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 		writeFileError(w, err)
 		return
 	}
-	res := map[string]any{"path": dir, "items": items, "writable": s.files.Writable(dir, g)}
-	if total, free, err := diskSpace(dir); err == nil {
-		res["total"], res["free"] = total, free
-	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, map[string]any{"path": dir, "items": items, "writable": s.files.Writable(dir, g)})
 }
 
 // handleFileDownload always sends an attachment: nothing in these folders is rendered
@@ -118,21 +117,42 @@ func attachment(name string) string {
 	return "attachment"
 }
 
-// handleFileSummary tells the delete dialog what is about to go and who is using it.
+// handleFileSummary tells the delete and move dialogs what is affected and who is using it.
 func (s *Server) handleFileSummary(w http.ResponseWriter, r *http.Request) {
-	path := filepath.Clean(r.URL.Query().Get("path"))
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-	defer cancel()
-	sum, err := s.files.Summarize(ctx, path)
-	if err != nil {
-		writeFileError(w, err)
+	var body struct {
+		Paths     []string `json:"paths"`
+		UsersOnly bool     `json:"usersOnly"`
+	}
+	if !decodeBody(w, r, &body) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"summary": sum, "usedBy": s.fileUsers(r.Context(), path)})
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	sum := files.Summary{Complete: true, Dir: len(body.Paths) > 1}
+	for i, p := range body.Paths {
+		body.Paths[i] = filepath.Clean(p)
+		if body.UsersOnly {
+			continue
+		}
+		one, err := s.files.Summarize(ctx, p)
+		if err != nil {
+			writeFileError(w, err)
+			return
+		}
+		if one.Dir && len(body.Paths) > 1 {
+			one.Folders++ // the selected folder itself
+		}
+		sum.Dir = sum.Dir || one.Dir
+		sum.Files += one.Files
+		sum.Folders += one.Folders
+		sum.Bytes += one.Bytes
+		sum.Complete = sum.Complete && one.Complete
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"summary": sum, "usedBy": s.fileUsers(r.Context(), body.Paths)})
 }
 
-// fileUsers names the running containers that have path mounted.
-func (s *Server) fileUsers(ctx context.Context, path string) []string {
+// fileUsers names the running containers that have one of the paths mounted.
+func (s *Server) fileUsers(ctx context.Context, paths []string) []string {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	list, err := s.docker.ListContainers(ctx)
@@ -143,7 +163,15 @@ func (s *Server) fileUsers(ctx context.Context, path string) []string {
 	if self, err := s.docker.Self(ctx); err == nil {
 		selfID = self.ID
 	}
-	return mountUsers(list, path, s.compose.Roots, selfID)
+	out := []string{}
+	for _, p := range paths {
+		for _, name := range mountUsers(list, p, s.compose.Roots, selfID) {
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // mountUsers matches path against bind mounts. Items inside a mount only count below a
@@ -210,16 +238,127 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path string `json:"path"`
+		Paths []string `json:"paths"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.files.Delete(body.Path, s.fileGuard(r.Context())); err != nil {
+	g := s.fileGuard(r.Context())
+	for _, p := range body.Paths {
+		if err := s.files.Delete(p, g); err != nil {
+			if len(body.Paths) > 1 {
+				err = fmt.Errorf("%s: %w", filepath.Base(p), err)
+			}
+			writeFileError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---- Copy, move, compress, extract ----
+
+func (s *Server) handleFileJobStart(w http.ResponseWriter, r *http.Request) {
+	var req files.JobRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	job, err := s.files.StartJob(req, s.fileGuard(r.Context()))
+	if err != nil {
 		writeFileError(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *Server) handleFileJobs(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.files.Jobs()})
+}
+
+func (s *Server) handleFileJobCancel(w http.ResponseWriter, r *http.Request) {
+	s.files.CancelJob(pathParam(r, "id"))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---- Download as ZIP ----
+
+// zipTickets holds selections for a short time: a download is a plain link, and a long
+// list of paths does not fit into one.
+type zipTickets struct {
+	mu   sync.Mutex
+	list map[string]zipTicket
+}
+
+type zipTicket struct {
+	paths   []string
+	name    string
+	expires time.Time
+}
+
+func (z *zipTickets) add(t zipTicket) string {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.list == nil {
+		z.list = map[string]zipTicket{}
+	}
+	for id, old := range z.list {
+		if time.Now().After(old.expires) {
+			delete(z.list, id)
+		}
+	}
+	id := rand.Text()
+	z.list[id] = t
+	return id
+}
+
+func (z *zipTickets) get(id string) (zipTicket, bool) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	t, ok := z.list[id]
+	return t, ok && time.Now().Before(t.expires)
+}
+
+func (s *Server) handleZipPrepare(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Paths []string `json:"paths"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if len(body.Paths) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing selected"})
+		return
+	}
+	for _, p := range body.Paths {
+		if err := s.files.Exists(p); err != nil {
+			writeFileError(w, err)
+			return
+		}
+	}
+	name := filepath.Clean(body.Paths[0])
+	if len(body.Paths) > 1 {
+		name = filepath.Dir(name)
+	}
+	id := s.zips.add(zipTicket{paths: body.Paths, name: filepath.Base(name) + ".zip", expires: time.Now().Add(10 * time.Minute)})
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (s *Server) handleZipDownload(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.zips.get(pathParam(r, "id"))
+	if !ok {
+		http.Error(w, "This download has expired. Start it again from the Files window.", http.StatusGone)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", attachment(t.name))
+	h.Set("Cache-Control", "no-store")
+	if err := s.files.StreamZip(r.Context(), w, t.paths); err != nil {
+		if r.Context().Err() == nil {
+			log.Printf("[files] ZIP download of %s: %v", t.name, err)
+		}
+		panic(http.ErrAbortHandler) // the browser must not take the half file for a complete one
+	}
 }
 
 func (s *Server) handleUploadStart(w http.ResponseWriter, r *http.Request) {
