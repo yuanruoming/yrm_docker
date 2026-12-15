@@ -248,3 +248,18 @@ func TestSummarize(t *testing.T) {
 		t.Errorf("summary = %+v, %v", sum, err)
 	}
 }
+
+func TestEmptyLostAndFoundIsHidden(t *testing.T) {
+	m, root := setup(t)
+	dir := filepath.Join(root, "lost+found")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := m.List(root, Guard{}); err != nil || len(items) != 0 {
+		t.Errorf("empty: %+v, %v", items, err)
+	}
+	write(t, filepath.Join(dir, "#123"), "recovered")
+	if items, err := m.List(root, Guard{}); err != nil || len(items) != 1 {
+		t.Errorf("with recovered files: %+v, %v", items, err)
+	}
+}

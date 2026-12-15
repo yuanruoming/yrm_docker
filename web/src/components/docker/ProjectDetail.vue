@@ -8,6 +8,7 @@ import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
 import EnvEditor from './EnvEditor.vue'
 import { apiFetch } from '../../lib/api'
+import { confirmYaml } from '../../lib/composeCheck'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { useLiveStats } from './liveStats'
@@ -109,6 +110,7 @@ async function saveYaml() {
   if (saving.value) return
   saving.value = true
   try {
+    if (!(await confirmYaml({ dir: p.value.dir, content: draft.value, editor: editorRef.value }))) return
     await apiFetch('/api/docker/compose/save', {
       method: 'POST',
       body: JSON.stringify({ dir: p.value.dir, filename: p.value.file, content: draft.value, mode: 'save' }),

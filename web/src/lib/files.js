@@ -27,9 +27,16 @@ export function rootOf(path, roots) {
   return roots.filter((r) => isWithin(path, r)).sort((a, b) => b.length - a.length)[0] || ''
 }
 
+const baseName = (path) => path.slice(path.lastIndexOf('/') + 1)
+
+// "/mnt/a/photos" is shown as "photos", unless another location has the same name.
+export function rootLabel(root, roots) {
+  return roots.some((r) => r !== root && baseName(r) === baseName(root)) ? root : baseName(root)
+}
+
 // [{ name, path }] from the root down to path.
-export function breadcrumbs(path, root) {
-  const out = [{ name: root, path: root }]
+export function breadcrumbs(path, root, label) {
+  const out = [{ name: label, path: root }]
   let cur = root
   for (const part of path.slice(root.length).split('/').filter(Boolean)) {
     cur = joinPath(cur, part)

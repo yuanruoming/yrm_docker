@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
-import { deleteMessage, joinPath, parentPath, rootOf, sortItems } from '../../lib/files'
+import { deleteMessage, joinPath, parentPath, rootLabel, rootOf, sortItems } from '../../lib/files'
 import { toast } from '../../lib/toast'
 import { uploaded } from './uploads'
 
@@ -18,9 +18,32 @@ export const sort = reactive({ key: 'name', desc: false })
 export const sorted = computed(() => sortItems(items.value, sort.key, sort.desc))
 export const activeRoot = computed(() => rootOf(path.value, roots.value.map((r) => r.path)))
 
+export const selectedItem = computed(() => items.value.find((i) => i.name === selected.value) || null)
+export const labelOf = (root) => rootLabel(root, roots.value.map((r) => r.path))
+
 export function sortBy(key) {
   if (sort.key === key) sort.desc = !sort.desc
   else Object.assign(sort, { key, desc: key !== 'name' }) // newest / largest first
+}
+
+// ---- Back / forward ----
+const visited = ref([])
+const at = ref(-1)
+export const canBack = computed(() => at.value > 0)
+export const canForward = computed(() => at.value < visited.value.length - 1)
+
+function visit(dir) {
+  if (visited.value[at.value] === dir) return
+  visited.value = [...visited.value.slice(0, at.value + 1), dir].slice(-100)
+  at.value = visited.value.length - 1
+}
+
+export function step(by) {
+  const dir = visited.value[at.value + by]
+  if (!dir) return
+  at.value += by
+  // Going back to the parent: the folder you were in is selected.
+  openFolder(dir, parentPath(path.value) === dir ? path.value.slice(dir.length + 1) : '')
 }
 
 let request = 0
@@ -28,6 +51,7 @@ let request = 0
 // The old list stays until the new one is here, so moving around never flashes.
 export async function openFolder(dir, select = '') {
   const mine = ++request
+  visit(dir)
   try {
     const data = await apiFetch(`/api/files/list?path=${encodeURIComponent(dir)}`)
     if (mine !== request) return
@@ -73,9 +97,9 @@ export function goUp() {
 
 watch(uploaded, ({ dir }) => { if (dir === path.value) refresh() })
 
-const canDownload = (item) => !item.dir && !item.broken && !item.special
+export const canDownload = (item) => !item.dir && !item.broken && !item.special
 
-function download(item) {
+export function download(item) {
   const a = document.createElement('a')
   a.href = `/api/files/download?path=${encodeURIComponent(joinPath(path.value, item.name))}`
   a.download = item.name

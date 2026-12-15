@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -219,6 +220,9 @@ func (m *Manager) List(dir string, g Guard) ([]Entry, error) {
 		} else if !e.Dir && !e.Broken {
 			e.Special = true
 		}
+		if e.Dir && !e.Link && e.Name == "lost+found" && emptyDir(root, filepath.Join(rel, e.Name)) {
+			continue
+		}
 		e.Locked = m.checkChange(filepath.Join(dir, it.Name()), g) != nil
 		out = append(out, e)
 	}
@@ -229,6 +233,18 @@ func (m *Manager) List(dir string, g Guard) ([]Entry, error) {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out, nil
+}
+
+// emptyDir is used for lost+found: every ext4 disk has one, and it only matters once
+// a disk check has put recovered files into it.
+func emptyDir(root *os.Root, rel string) bool {
+	f, err := root.Open(rel)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = f.ReadDir(1)
+	return errors.Is(err, io.EOF)
 }
 
 // OpenFile opens a regular file for reading.

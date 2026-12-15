@@ -159,7 +159,7 @@ const maximized = ref(false)
   border-bottom: 1px solid var(--c-border);
   flex-shrink: 0;
 }
-.ws-heading { font-size: var(--fs-lg); font-weight: 600; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ws-heading { font-size: var(--fs-lg); font-weight: 600; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .ws-actions { display: flex; align-items: center; gap: 8px; }
 .ws-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
 .ws-body { flex: 1; min-height: 0; padding: 18px 20px; display: flex; flex-direction: column; }

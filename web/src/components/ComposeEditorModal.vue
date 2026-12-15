@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { yamlVariables, serializeEnv, newEntry, suggestedValue, isSecretKey } from '../lib/envfile'
 import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
+import { confirmYaml } from '../lib/composeCheck'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
 import FolderPickerModal from './FolderPickerModal.vue'
@@ -167,7 +168,11 @@ function hasBuildSection(yamlText) {
 // After Save & Start, create home apps for services that publish a web port.
 const addToHome = ref(true)
 
+const yamlRef = ref(null)
+const checking = ref('') // '' | 'save' | 'start'
+
 async function submit(start) {
+  if (checking.value) return
   if (existing.value && existing.value.dir === form.dir.trim().replace(/\/+$/, '') && !(await confirmDialog({
     title: 'Replace the existing compose file?',
     message: `${existing.value.dir}/${existing.value.filename} will be overwritten.`,
@@ -176,13 +181,23 @@ async function submit(start) {
   }))) return
   clearTimeout(varsTimer)
   varsSource.value = form.content
+  const env = props.isNew ? envContent() : ''
+  const { content } = form
+  checking.value = start ? 'start' : 'save'
+  const valid = await confirmYaml({
+    dir: form.dir.trim(), content, env, editor: yamlRef.value,
+    reveal: () => { pane.value = 'yaml'; return nextTick() },
+    note: start ? 'It would be saved and then fail to start.' : '',
+  })
+  checking.value = ''
+  if (!valid || !props.open) return
   const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
   emit('saved', {
     dir: form.dir.trim(),
     filename: form.filename,
-    content: form.content,
+    content,
     mode,
-    env: props.isNew ? envContent() : '',
+    env,
     addToHome: start && props.isNew && addToHome.value,
   })
 }
@@ -251,6 +266,7 @@ watch(() => props.open, (val) => {
 
       <textarea
         v-show="pane === 'yaml'"
+        ref="yamlRef"
         v-model="form.content"
         class="yaml-editor"
         spellcheck="false"
@@ -295,8 +311,8 @@ watch(() => props.open, (val) => {
           Folder already has {{ existing.filename }} ·
           <button type="button" class="ce-link" @click="emit('open-existing', existing.dir)">Open it</button>
         </span>
-        <button class="btn" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(false)">Save</button>
-        <button class="btn primary" :disabled="loading || !form.dir.trim() || !form.content.trim()" @click="submit(true)">Save &amp; Start</button>
+        <button class="btn" :class="{ busy: checking === 'save' }" :disabled="!!checking || loading || !form.dir.trim() || !form.content.trim()" @click="submit(false)">Save</button>
+        <button class="btn primary" :class="{ busy: checking === 'start' }" :disabled="!!checking || loading || !form.dir.trim() || !form.content.trim()" @click="submit(true)">Save &amp; Start</button>
       </div>
     </div>
 

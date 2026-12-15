@@ -1,7 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
-import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
 import { fileIcon, fileSize, fileTime } from '../../lib/files'
 import {
@@ -96,7 +95,6 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
         <span class="fl-name"><Icon :name="fileIcon(it)" :size="17" :stroke="1.7" :class="{ dir: it.dir }" /><span>{{ it.name }}</span></span>
         <span class="fl-dim">{{ fileTime(it.modified) }}</span>
         <span class="fl-dim fl-size">{{ it.dir || it.broken ? '—' : fileSize(it.size) }}</span>
-        <span @dblclick.stop><ActionMenu v-if="hasMenu(it)" :items="itemMenu(it)" /></span>
       </div>
       <div v-if="listError" class="fl-empty">{{ listError }}</div>
       <div v-else-if="loaded && !sorted.length" class="fl-empty">This folder is empty.</div>
@@ -117,10 +115,10 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
 }
 .fl-head, .fl-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 130px 84px 34px;
+  grid-template-columns: minmax(0, 1fr) 130px 84px;
   align-items: center;
   gap: 14px;
-  padding: 0 10px 0 14px;
+  padding: 0 14px;
 }
 /* Same scrollbar gutter as the list, so the columns line up. */
 .fl-head { flex: none; height: 34px; border-bottom: 1px solid var(--c-border); overflow: hidden; scrollbar-gutter: stable; }
@@ -136,7 +134,7 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
 .fl-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fl-name span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .fl-name .ico { color: var(--c-text-3); }
-.fl-name .ico.dir { color: #fbbf24; }
+.fl-name .ico.dir { color: #7dd3fc; }
 .fl-dim { font-size: var(--fs-sm); color: var(--c-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fl-size { text-align: right; }
 .fl-empty { padding: 60px 20px; text-align: center; font-size: var(--fs-md); color: var(--c-text-3); }

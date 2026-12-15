@@ -139,6 +139,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Put("/docker/compose/env", s.handleComposeSaveEnv)
 			protected.Get("/docker/compose/hashes", s.handleComposeHashes)
 			protected.Post("/docker/compose/save", s.handleComposeSave)
+			protected.Post("/docker/compose/check", s.handleComposeCheck)
 			protected.Post("/docker/compose/action", s.handleComposeAction)
 			protected.Post("/docker/compose/delete", s.handleComposeDelete)
 			protected.Post("/docker/compose/external-action", s.handleComposeExternalAction)

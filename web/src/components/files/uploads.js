@@ -7,7 +7,8 @@ import { toast } from '../../lib/toast'
 // how much it has and the upload continues from there; choosing the same file again
 // after a page reload does the same.
 const CHUNK = 16 * 1024 * 1024
-const MAX_RETRIES = 8 // about two minutes
+const STALL = 60 * 1000 // no progress for this long: the connection is dead
+const MAX_CONFLICTS = 8
 
 // state: queued | uploading | waiting (connection lost) | error | done
 export const uploads = reactive([])
@@ -17,7 +18,16 @@ const uploading = computed(() => uploads.some((u) => ['queued', 'uploading', 'wa
 let seq = 0
 let running = false
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Waits, but not longer than the network needs to come back.
+const pause = (ms) => new Promise((r) => {
+  const done = () => {
+    clearTimeout(timer)
+    window.removeEventListener('online', done)
+    r()
+  }
+  const timer = setTimeout(done, ms)
+  window.addEventListener('online', done)
+})
 const post = (path, body) => apiFetch(path, { method: 'POST', body: JSON.stringify(body) })
 
 // ---- Name already taken ----
@@ -88,14 +98,14 @@ async function pump() {
 
 const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.file.lastModified, conflict: u.conflict })
 
-// Connection problems and "out of step" answers are worth another try; refusals are not.
-function canRetry(e) {
-  if (!e.status) return true
-  return [408, 502, 503, 504].includes(e.status) || (e.status === 409 && !e.data?.exists)
-}
+// A lost connection is retried for as long as the page is open, "out of step" answers a
+// few times. Refusals (disk full, no permission, …) are final.
+const isOffline = (e) => !e.status || [408, 502, 503, 504].includes(e.status)
+const isOutOfStep = (e) => e.status === 409 && !e.data?.exists
 
 async function run(u) {
   let failures = 0
+  let conflicts = 0
   while (!u.canceled) {
     u.state = 'uploading'
     try {
@@ -104,7 +114,7 @@ async function run(u) {
       u.sent = offset
       while (u.sent < u.size && !u.canceled) {
         u.sent = await sendChunk(u, u.sent)
-        failures = 0
+        failures = conflicts = 0
       }
       if (u.canceled) break
       await post('/api/files/upload/finish', describe(u))
@@ -113,14 +123,15 @@ async function run(u) {
       return
     } catch (e) {
       if (u.canceled) break
-      if (!canRetry(e) || ++failures > MAX_RETRIES) {
+      if (!isOffline(e) && !(isOutOfStep(e) && ++conflicts <= MAX_CONFLICTS)) {
         u.state = 'error'
-        u.error = e.status ? e.message : 'Connection lost'
+        u.error = e.message
         return
       }
+      failures++
       u.state = 'waiting'
       u.speed = 0
-      await sleep(Math.min(2 ** (failures - 1), 30) * 1000)
+      await pause(Math.min(2 ** (failures - 1), 30) * 1000)
     }
   }
   discard(u) // again: the part file may have been created after the cancel
@@ -131,14 +142,21 @@ function sendChunk(u, offset) {
     const xhr = new XMLHttpRequest()
     u.xhr = xhr
     const started = performance.now()
+    let stall = 0
+    const alive = () => {
+      clearTimeout(stall)
+      stall = setTimeout(() => xhr.abort(), STALL)
+    }
     xhr.open('PUT', `/api/files/upload/${u.id}?dir=${encodeURIComponent(u.dir)}&offset=${offset}`)
     xhr.setRequestHeader('X-CSRF-Token', getCsrfToken())
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.upload.onprogress = (e) => {
+      alive()
       u.sent = offset + e.loaded
       const sec = (performance.now() - started) / 1000
       if (sec > 0.2) u.speed = e.loaded / sec
     }
+    xhr.onloadend = () => clearTimeout(stall)
     xhr.onload = () => {
       let data = {}
       try { data = JSON.parse(xhr.responseText) } catch { /* a proxy's error page */ }
@@ -147,6 +165,7 @@ function sendChunk(u, offset) {
       reject(Object.assign(new Error(msg.charAt(0).toUpperCase() + msg.slice(1)), { status: xhr.status, data }))
     }
     xhr.onerror = xhr.onabort = () => reject(new Error('Connection lost'))
+    alive()
     xhr.send(u.file.slice(offset, offset + CHUNK))
   })
 }

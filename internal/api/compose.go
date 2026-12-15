@@ -216,6 +216,27 @@ func (s *Server) handleComposeSave(w http.ResponseWriter, r *http.Request) {
 	s.streamComposeCommand(w, r, dir, savedFile, body.Mode)
 }
 
+// handleComposeCheck validates an unsaved compose file. "problem" is null when it is fine.
+func (s *Server) handleComposeCheck(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dir     string `json:"dir"`
+		Content string `json:"content"`
+		Env     string `json:"env"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	problem, err := s.compose.Check(ctx, filepath.Clean(strings.TrimSpace(body.Dir)), body.Content, body.Env)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"problem": problem})
+}
+
 func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Dir      string   `json:"dir"`

@@ -35,7 +35,7 @@ defineProps({
   justify-content: center;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
-.files { background: linear-gradient(145deg, #fbbf24, #d97706); }
+.files { background: linear-gradient(145deg, #2dd4bf, #0f766e); }
 .docker { background: linear-gradient(145deg, #0ea5e9, #0369a1); }
 .settings { background: linear-gradient(145deg, #64748b, #334155); }
 </style>

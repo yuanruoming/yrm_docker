@@ -104,7 +104,7 @@ sudo chown $USER:$USER /data
 然后在 compose 所在目录执行 `sudo docker compose up -d`。
 
 - 面板上传的文件会自动沿用所在文件夹的属主，SMB 用户可以正常修改。
-- `rslave`：以后在 `/data` 下面挂载新硬盘，不用重启面板就能看到。
+- `rslave`：以后在 `/data` 下面挂载新硬盘，不用重启面板就能看到。挂在别处（例如 `/data3`）则两处各加一个：`FILE_ROOTS: /data,/docker,/data3` 和 `- /data3:/data3:rslave`。
 - 没有回收站，删除后找不回来。
 
 ## 日常

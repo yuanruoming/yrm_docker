@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { breadcrumbs, deleteMessage, fileIcon, fileSize, parentPath, rootOf, sortItems } from './files.js'
+import { breadcrumbs, deleteMessage, fileIcon, fileSize, parentPath, rootLabel, rootOf, sortItems } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -14,9 +14,15 @@ test('paths', () => {
   assert.equal(rootOf('/data/photos/a', roots), '/data/photos')
   assert.equal(rootOf('/data2', roots), '')
   assert.equal(parentPath('/data/a'), '/data')
-  assert.deepEqual(breadcrumbs('/data/a/b', '/data'), [
-    { name: '/data', path: '/data' }, { name: 'a', path: '/data/a' }, { name: 'b', path: '/data/a/b' },
+  assert.deepEqual(breadcrumbs('/data/a/b', '/data', 'data'), [
+    { name: 'data', path: '/data' }, { name: 'a', path: '/data/a' }, { name: 'b', path: '/data/a/b' },
   ])
+})
+
+test('location names', () => {
+  const roots = ['/data', '/mnt/a/photos', '/mnt/b/photos']
+  assert.equal(rootLabel('/data', roots), 'data')
+  assert.equal(rootLabel('/mnt/a/photos', roots), '/mnt/a/photos')
 })
 
 test('folders first, numbers in order', () => {
