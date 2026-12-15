@@ -89,19 +89,30 @@ sudo mkdir -p /data
 sudo chown $USER:$USER /data
 ```
 
-在 compose 的 `environment` 里加：
+在 compose 里加两行，**位置不能放错**（`...` 是原有内容，保持不动）：
 
 ```yaml
-      FILE_ROOTS: /data,/docker
+services:
+  yrm_docker:
+    ...
+    environment:
+      ...
+      FILE_ROOTS: /data,/docker      # 放在 environment 里面
+    volumes:
+      ...
+      - /data:/data:rslave           # 放在 volumes 里面
 ```
 
-在 `volumes` 里加：
+在 compose 所在目录先检查，显示 OK 再启动：
 
-```yaml
-      - /data:/data:rslave
+```bash
+sudo docker compose config --quiet && echo OK
+sudo docker compose up -d
 ```
 
-然后在 compose 所在目录执行 `sudo docker compose up -d`。
+- 报 `FILE_ROOTS false schema`：写到了 `environment:` 外面。
+- 报 `did not find expected key`：多半是 `- /data:/data:rslave` 写进了 `environment:`。
+- 两边路径必须一样（`/data:/data`），否则 Files 里找不到。
 
 - 面板上传的文件会自动沿用所在文件夹的属主，SMB 用户可以正常修改。
 - `rslave`：以后在 `/data` 下面挂载新硬盘，不用重启面板就能看到。挂在别处（例如 `/data3`）则两处各加一个：`FILE_ROOTS: /data,/docker,/data3` 和 `- /data3:/data3:rslave`。
