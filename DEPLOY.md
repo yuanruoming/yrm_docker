@@ -80,6 +80,33 @@ sudo docker ps --filter name=yrm_docker
 
 **装好后立刻完成这一步**：在完成之前，第一个打开页面的人可以创建管理员。
 
+## 5.（可选）在 Files 里管理 `/data`
+
+Files 默认只显示 `/docker`。要加入其他目录（以 `/data` 为例），先建好目录并把它交给你的用户（只改这一层，不动里面已有的文件）：
+
+```bash
+sudo mkdir -p /data
+sudo chown $USER:$USER /data
+```
+
+在 compose 的 `environment` 里加：
+
+```yaml
+      FILE_ROOTS: /data,/docker
+```
+
+在 `volumes` 里加：
+
+```yaml
+      - /data:/data:rslave
+```
+
+然后在 compose 所在目录执行 `sudo docker compose up -d`。
+
+- 面板上传的文件会自动沿用所在文件夹的属主，SMB 用户可以正常修改。
+- `rslave`：以后在 `/data` 下面挂载新硬盘，不用重启面板就能看到。
+- 没有回收站，删除后找不回来。
+
 ## 日常
 
 **更新 YRM Docker**：发布新的正式版本后，Docker › Compose › yrm_docker › ••• › **Update**，页面会自动重新连接。

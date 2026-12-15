@@ -99,6 +99,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   line-height: 1.5;
   color: var(--c-text-2);
   word-break: break-word;
+  white-space: pre-line;
 }
 .cf-actions {
   width: 100%;

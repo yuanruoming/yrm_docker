@@ -4,7 +4,7 @@ import Icon from './Icon.vue'
 import SystemTile from './SystemTile.vue'
 import { useEscape } from '../lib/escape'
 
-// Shared frame for the big app windows (Settings, Docker):
+// Shared frame for the big app windows (Files, Docker, Settings):
 // left sidebar with logo + nav, top bar with page title + actions, scrolling body.
 const props = defineProps({
   open: Boolean,

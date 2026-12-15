@@ -18,6 +18,7 @@ import (
 	"yrm_docker/internal/compose"
 	"yrm_docker/internal/db"
 	"yrm_docker/internal/docker"
+	"yrm_docker/internal/files"
 	"yrm_docker/internal/version"
 )
 
@@ -27,6 +28,7 @@ type Server struct {
 	auth     *auth.Manager
 	docker   *docker.Client
 	compose  *compose.Manager
+	files    *files.Manager
 	webFS    fs.FS
 	tasks    *taskManager
 	notifier *notifier
@@ -39,6 +41,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		auth:    authMgr,
 		docker:  dockerClient,
 		compose: composeMgr,
+		files:   files.NewManager(composeMgr.Roots),
 		webFS:   webDist,
 		tasks:   newTaskManager(),
 	}
@@ -91,6 +94,19 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Delete("/wallpapers/{name}", s.handleDeleteWallpaper)
 
 			protected.Put("/settings", s.handleUpdateSettings)
+
+			// Files
+			protected.Get("/files/roots", s.handleFileRoots)
+			protected.Get("/files/list", s.handleFileList)
+			protected.Get("/files/download", s.handleFileDownload)
+			protected.Get("/files/summary", s.handleFileSummary)
+			protected.Post("/files/mkdir", s.handleFileMkdir)
+			protected.Post("/files/rename", s.handleFileRename)
+			protected.Post("/files/delete", s.handleFileDelete)
+			protected.Post("/files/upload/start", s.handleUploadStart)
+			protected.Post("/files/upload/finish", s.handleUploadFinish)
+			protected.Put("/files/upload/{id}", s.handleUploadChunk)
+			protected.Delete("/files/upload/{id}", s.handleUploadCancel)
 
 			// Docker
 			protected.Get("/docker/overview", s.handleDockerOverview)

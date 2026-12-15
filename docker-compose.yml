@@ -19,6 +19,8 @@ services:
       TZ: Asia/Kuala_Lumpur
       DATA_DIR: /app/data
       STACK_ROOTS: /docker
+      # Optional: folders shown in Files (default: STACK_ROOTS). Mount them below as well.
+      # FILE_ROOTS: /data,/docker
       # Optional: require the one-time token printed in `docker logs yrm_docker` for initial setup.
       # REQUIRE_SETUP_TOKEN: "true"
       # Optional: proxies whose X-Forwarded-* headers are trusted (default: this host and its
@@ -29,3 +31,5 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Same path inside and outside: compose files refer to host paths.
       - /docker:/docker
+      # rslave: disks mounted under /data later on show up without a restart.
+      # - /data:/data:rslave

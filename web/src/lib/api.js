@@ -10,6 +10,10 @@ export function setCsrfToken(token) {
   csrfToken = token || ''
 }
 
+export function getCsrfToken() {
+  return csrfToken
+}
+
 export async function apiFetch(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase()
   const headers = { ...(options.headers || {}) }
@@ -36,6 +40,7 @@ export async function apiFetch(path, options = {}) {
     const msg = data.error || `Request failed (${res.status})`
     const err = new Error(msg.charAt(0).toUpperCase() + msg.slice(1))
     err.status = res.status
+    err.data = data
     throw err
   }
   return data

@@ -28,6 +28,7 @@ yrm_docker 是一个自托管的「Docker / Compose 管理面板 + 主页导航�
 
 - **后端**：Go 1.24 + chi 路由；SQLite（modernc，纯 Go，无 CGO）保存设置、分类、应用、会话。通过挂载的 `docker.sock` 直接调用 Docker Engine HTTP API（自写轻量客户端 `internal/docker/client.go`）。日志和终端走 WebSocket。Compose 操作调用镜像内的 `docker compose` CLI，项目从 `STACK_ROOTS`（默认 `/docker`）中扫描。
 - **前端**：Vue 3 + Vite，xterm.js 实现终端。构建产物通过 `go:embed` 打进二进制（`web/embed.go`）。
+- **Files**：浏览、上传、下载 `FILE_ROOTS` 里的目录（1.1.0 起）。
 - **功能**：首页是壁纸 + 头像 + Dock + Launchpad 导航；管理员解锁后可以进入 Settings（Apps / Personalize / Account）和 Docker 中心（Overview / Compose / Containers / Images / Network）。
 
 ### 目录结构
@@ -41,10 +42,12 @@ internal/api/               HTTP 处理器
   compose.go                Compose 扫描、YAML 读写、执行
   settings_apps.go          设置、应用、上传
   favicon.go                抓取网站图标
+  files.go                  Files 接口（/api/files/*）
 internal/auth/auth.go       管理员凭据、会话、限速
 internal/db/                SQLite 迁移、存取
 internal/docker/client.go   Docker Engine API 客户端
 internal/compose/manager.go Compose 目录与 CLI
+internal/files/             文件操作（os.Root 限制范围）、分块上传、属主继承、挂载点检查
 web/src/App.vue             首页、登录、Initial Setup
 web/src/components/
   DockerModal.vue           Docker 窗口外壳：侧边栏页面切换、详情页面包屑、顶栏按钮（第 7 批起只做组装）
@@ -52,6 +55,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、操作）、uploads.js（上传队列）、FileList / UploadPanel / FileDialogs；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -87,6 +91,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
 | `LISTEN_ADDR` | `:10443` | 监听地址 |
 | `DATA_DIR` | `/app/data` | SQLite、壁纸、图标目录 |
 | `STACK_ROOTS` | `/docker` | Compose 根目录（逗号分隔） |
+| `FILE_ROOTS` | 同 `STACK_ROOTS` | Files 窗口显示的目录（逗号分隔，容器内外路径要一致） |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址 |
 | `REQUIRE_SETUP_TOKEN` | 关 | 设为 `true` 时，初始化需要输入日志中打印的一次性令牌 |
 | `SETUP_TOKEN` | 空 | 直接指定初始化令牌 |
@@ -434,6 +439,20 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - `TestAddEnv` 先 `os.Chmod` 0600（WriteFile 不改已有文件的权限；Windows 上该检查跳过，Linux 上才失败）。
   - Compose 列表的 yrm-docker 卡片去掉版本号和端口（和其他行对齐）；版本改在 Settings › About 显示完整 `v1.0.x (commit)`。
   - 小版本只打 tag，不发 GitHub Release（部署只认 tag）。
+- **1.1.0：Files（文件管理）**，分 4 批，每批用户实测通过再做下一批，全部完成后打 `v1.1.0`。
+  - 起因：SMB 不稳定，下载 / 预览文件麻烦；不想多维护一个 File Browser 容器。参考 DSM / fnOS 的日常文件操作，不追求整套功能。
+  - **已定边界**：
+    - 范围：只有 `FILE_ROOTS` 列出的目录（如 `/data,/docker`），不开放 `/`；命名卷不显示，需要时把目录挂载出来。
+    - 不做：权限管理、SMB、硬盘管理（用 SSH）；分享链接；媒体库（海报墙、刮削、转码、人脸）。
+    - 属主：面板以 root 运行，新文件 / 文件夹照抄所在文件夹的属主和权限；替换文件时保留原文件的属主和权限。`/data` 本身要先 `chown` 给用户。
+    - 没有回收站：删除前确认框写清文件数、大小、正在使用它的运行中容器；删了找不回来。
+    - 隐藏文件照常显示（颜色淡）；只有上传临时文件 `.yrm-upload-*` 不显示。
+    - `/docker`：Compose 项目文件夹本身（及其上级）不能删 / 改名，里面的内容可以；`yrm_docker` 自己的文件夹只能看和下载。不能做的菜单项直接不显示。
+    - 重名：Replace / Keep Both / Skip。链接不能指到允许目录之外；删除链接不影响目标；含有其他硬盘挂载点的文件夹不能删。
+    - 缩略图（第 2 批）：只为打开过的文件夹生成，缓存在 `DATA_DIR`，上限 1 GB，自动删最久没用的，不进备份；先显示缩略图再换清晰图，并预加载前后几张。
+  - **第 1 批**（🧪 已推送，等待实测）：浏览、下载（Range 续传）、分块上传（16MB 一块，断线自动重连续传；刷新页面后重选同一个文件也会续传，未完成的临时文件 7 天后清掉）、新建文件夹、重命名、删除。键盘：↑↓ / Enter / Backspace / F2 / Delete。
+    - 已在 WSL（Linux、root）用无头 Chrome 实测：途中杀掉服务再启动、刷新页面后续传，文件哈希一致。没有 Docker 的环境测不到：容器占用提示、自身文件夹保护（有单元测试）。
+  - **第 2 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 3 批**：多选、复制 / 移动、ZIP 下载、拖放上传。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

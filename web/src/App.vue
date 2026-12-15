@@ -5,6 +5,7 @@ import AppIcon from './components/AppIcon.vue'
 import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import DockerModal from './components/DockerModal.vue'
+import FilesModal from './components/FilesModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import MenuHost from './components/MenuHost.vue'
@@ -28,6 +29,8 @@ let slideTimer = null
 const showLaunchpad = ref(false)
 const showSettings = ref(false)
 const showDocker = ref(false)
+const showFiles = ref(false)
+const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value)
 const settingsRef = ref(null)
 const desktopRef = ref(null)
 
@@ -187,19 +190,16 @@ async function launchApp(app) {
   openUrl(app, null)
 }
 
-// target: 'settings' | 'docker' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
+// target: 'files' | 'docker' | 'settings' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
 function openTarget(target) {
   if (!target) return
   const t = typeof target === 'string' ? { name: target } : target
   showLaunchpad.value = false
-  // One window at a time; the other is only hidden and keeps its state.
-  if (t.name === 'docker') {
-    showSettings.value = false
-    showDocker.value = true
-  }
+  // One window at a time; the others are only hidden and keep their state.
+  showSettings.value = t.name === 'settings'
+  showDocker.value = t.name === 'docker'
+  showFiles.value = t.name === 'files'
   if (t.name === 'settings') {
-    showDocker.value = false
-    showSettings.value = true
     nextTick(() => {
       const m = settingsRef.value
       if (!m) return
@@ -222,6 +222,7 @@ function handleLoggedOut() {
   setCsrfToken('')
   showSettings.value = false
   showDocker.value = false
+  showFiles.value = false
   showLaunchpad.value = false
   apps.value = []
   loadBootstrap()
@@ -274,6 +275,7 @@ function desktopContextMenu(ev) {
     { label: 'Add App…', icon: 'plus', action: () => openTarget({ name: 'settings', action: 'add' }) },
     { label: 'Change Wallpaper…', icon: 'image', action: () => openTarget({ name: 'settings', tab: 'personalize' }) },
     { sep: true },
+    { label: 'Files', icon: 'folder', action: () => openTarget('files') },
     { label: 'Docker', icon: 'containers', action: () => openTarget('docker') },
     { label: 'Settings', icon: 'settings', action: () => openTarget('settings') },
     { sep: true },
@@ -310,6 +312,7 @@ function toggleLaunchpad() {
   if (!showLaunchpad.value) {
     showSettings.value = false
     showDocker.value = false
+    showFiles.value = false
   }
   showLaunchpad.value = !showLaunchpad.value
 }
@@ -320,7 +323,7 @@ function onKeyDown(ev) {
   if (!authenticated.value || ev.key === 'Escape') return
   const tag = (ev.target?.tagName || '').toLowerCase()
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
-  if (!typing && !showSettings.value && !showDocker.value) {
+  if (!typing && !windowOpen.value) {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault()
       showLaunchpad.value = !showLaunchpad.value
@@ -359,7 +362,7 @@ onUnmounted(() => {
     </Transition>
     <div class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
-    <footer v-if="authenticated" class="dock-shell" :class="{ 'over-window': showSettings || showDocker }">
+    <footer v-if="authenticated" class="dock-shell" :class="{ 'over-window': windowOpen }">
       <div class="dock">
         <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
@@ -392,6 +395,11 @@ onUnmounted(() => {
         </button>
 
         <div class="dock-sep"></div>
+
+        <!-- Files -->
+        <button class="dock-btn" data-label="Files" @click="openTarget('files')">
+          <SystemTile name="files" />
+        </button>
 
         <!-- Docker -->
         <button class="dock-btn" data-label="Docker" @click="openTarget('docker')">
@@ -436,6 +444,11 @@ onUnmounted(() => {
     <DockerModal
       :open="showDocker"
       @close="showDocker = false"
+    />
+
+    <FilesModal
+      :open="showFiles"
+      @close="showFiles = false"
     />
     </template>
 
@@ -504,7 +517,7 @@ input, textarea, select, [contenteditable="true"], pre, code {
   display: flex;
   justify-content: center;
 }
-/* Above the Settings / Docker backdrop so the Dock can switch windows. */
+/* Above the window backdrop so the Dock can switch windows. */
 .dock-shell.over-window { z-index: 65; }
 .dock {
   display: flex;

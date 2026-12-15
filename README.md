@@ -14,6 +14,9 @@ Built for a single admin on a home network. It tells you what changed and leaves
 - **Networks and ports**: who is attached to what, create and delete networks.
 - **Self-update**: updates its own container through a short-lived helper.
 
+**Files**
+- Browse, upload, download, rename and delete in the folders you choose. Broken uploads and downloads continue where they stopped, and new files get the owner of the folder they are in.
+
 **Home**
 - Dock and Launchpad of your apps, with icons fetched automatically and a status dot from the linked container.
 - Wallpapers with a slideshow; each photo keeps its own position, zoom and dim.
@@ -42,6 +45,7 @@ A step-by-step guide for a fresh Debian server is in [DEPLOY.md](DEPLOY.md) (Chi
 | `LISTEN_ADDR` | `:10443` | Listen address |
 | `DATA_DIR` | `/app/data` | Database, wallpapers, icons |
 | `STACK_ROOTS` | `/docker` | Folders holding Compose projects (comma-separated, mounted at the same path) |
+| `FILE_ROOTS` | same as `STACK_ROOTS` | Folders shown in Files (comma-separated, mounted at the same path) |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine endpoint |
 | `REQUIRE_SETUP_TOKEN` | off | `true`: initial setup asks for a one-time token printed in the logs |
 | `SETUP_TOKEN` | empty | Use this setup token instead of a random one |
