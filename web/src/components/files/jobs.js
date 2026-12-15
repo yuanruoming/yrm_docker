@@ -1,12 +1,12 @@
 import { reactive, ref } from 'vue'
 import { apiFetch } from '../../lib/api'
-import { jobDone } from '../../lib/files'
+import { jobDone, joinPath } from '../../lib/files'
 import { toast } from '../../lib/toast'
 
 // Copy, move, compress and extract run on the server and go on when this page is closed.
 // This file follows them.
 export const jobs = reactive([]) // running ones, plus `speed` in bytes per second
-export const changed = ref({ dirs: [], select: '' }) // replaced whenever folders changed
+export const changed = ref({ dirs: [], select: '' }) // replaced whenever folders changed; select: path of a new item
 
 const INTERVAL = 700
 let polling = false
@@ -18,7 +18,7 @@ export function notifyChanged(dirs, select = '') {
 function finish(job) {
   if (job.state === 'error') toast.error(job.error)
   else if (job.state === 'done') toast.success(jobDone(job))
-  notifyChanged([job.source, job.dest], job.state === 'done' ? job.result : '')
+  notifyChanged([job.source, job.dest], job.state === 'done' && job.result ? joinPath(job.dest, job.result) : '')
 }
 
 function update(job, now) {

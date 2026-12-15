@@ -55,14 +55,14 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、FileList / UploadPanel / FileDialogs / DestinationDialog；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor(el, items, opts)；item 支持 sep / heading / disabled + hint / danger / status / meta；opts.search 开启搜索
-  ToastHost.vue (+ lib/toast.js) 全局 Toast（右下角）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（右上角，在窗口标题栏下方；右下角留给传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
   BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
@@ -466,6 +466,11 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 下载文件夹 / 多选：`POST /api/files/zip` 换一个 10 分钟有效的 id，再 `GET /api/files/zip/{id}` 边打包边下载（不能续传）。
     - 解压 `extract.go`：zip / tar(.gz .bz2 .xz .zst) / 7z / rar，分卷支持 `.001` 和 `.part1.rar`；**不支持** `.z01` 分卷 zip 和带密码的包。新依赖：bodgit/sevenzip、nwaples/rardecode、klauspost/compress、ulikunitz/xz、x/text。用真实压缩包测试：`YRM_ARCHIVES=<目录> go test ./internal/files -run RealArchives -v`。
   - 第 2 批实测：通过。⏳ **押后测试：SMB**（面板上传 / 复制 / 解压出来的文件，从 SMB 能否修改和删除），等用户有空再测；「移动运行中容器正在用的文件夹会提醒」也还没测到。
+  - **第 2.1 批**（🧪 已推送，等待实测）
+    - 列表去掉勾选框，选中只变色；空白处右键有 Select All。
+    - 文件夹在列表内就地展开（箭头，键盘 → / ←），展开时才读取那一层；刷新后保持展开，进入别的文件夹后收起。`useFiles.js` 的选择按完整路径记录；多选只限同一个文件夹，点到另一个文件夹就重新开始选。Upload / New Folder 仍作用于顶部路径的文件夹。
+    - 上传和后台任务的进度在右下角的卡片（`TransferPanel.vue`，可收起，关掉 Files 也在）；Toast 移到右上角。
+    - Copy / Move 弹窗：New Folder 在最下面一排左边，名字直接在列表顶部输入；Move 从位置列表开始，停在原文件夹时显示 `Already in this folder`。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

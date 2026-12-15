@@ -16,6 +16,8 @@ const MAX_CONFLICTS = 8
 export const uploads = reactive([])
 const uploading = computed(() => uploads.some((u) => ['queued', 'uploading', 'waiting'].includes(u.state)))
 
+export const batch = reactive({ total: 0, done: 0 }) // for "2 of 5"
+
 let seq = 0
 let running = false
 
@@ -36,6 +38,7 @@ async function queue(list) { // [{ dir, file, taken }]
   const answers = await askConflicts(list.map(({ file, taken }) => ({ name: file.name, taken })))
   list.forEach(({ dir, file }, i) => {
     if (answers[i] === 'skip') return
+    batch.total++
     uploads.push({
       key: ++seq, file, dir, name: file.name, size: file.size, conflict: answers[i],
       sent: 0, speed: 0, state: 'queued', error: '', id: '', canceled: false, xhr: null,
@@ -80,16 +83,17 @@ export async function addUploadTree(base, { dirs, files }) {
 async function pump() {
   if (running) return
   running = true
-  let done = 0
   for (;;) {
     const item = uploads.find((u) => u.state === 'queued')
     if (!item) break
-    if (await run(item)) done++
+    if (await run(item)) batch.done++
+    else if (item.canceled) batch.total--
   }
   running = false
   const failed = uploads.filter((u) => u.state === 'error').length
-  if (done) toast.success(`Uploaded ${plural(done, 'file')}`)
+  if (batch.done) toast.success(`Uploaded ${plural(batch.done, 'file')}`)
   if (failed) toast.error(`${plural(failed, 'upload')} failed`)
+  Object.assign(batch, { total: failed, done: 0 })
 }
 
 const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.file.lastModified, conflict: u.conflict })
@@ -179,6 +183,7 @@ async function discard(u) {
 
 export function cancelUpload(u) {
   u.canceled = true
+  if (u.state === 'queued' || u.state === 'error') batch.total-- // a running one is counted in pump()
   u.xhr?.abort()
   discard(u)
 }

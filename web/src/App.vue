@@ -8,9 +8,11 @@ import DockerModal from './components/DockerModal.vue'
 import FilesModal from './components/FilesModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
+import TransferPanel from './components/files/TransferPanel.vue'
 import MenuHost from './components/MenuHost.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import SystemTile from './components/SystemTile.vue'
+import { resumeJobs } from './components/files/jobs'
 import { toast } from './lib/toast'
 import { takeUpdateResult } from './lib/about'
 import { confirmDialog } from './lib/confirm'
@@ -20,6 +22,7 @@ import { useEscape } from './lib/escape'
 import { frameOf, frameStyle } from './lib/wallpaper'
 
 const authenticated = ref(false)
+watch(authenticated, (on) => { if (on) resumeJobs() })
 const settings = ref({})
 const apps = ref([])
 const wallpapers = ref([])
@@ -452,6 +455,7 @@ onUnmounted(() => {
     />
     </template>
 
+    <TransferPanel v-if="authenticated" />
     <ConfirmDialog />
     <MenuHost />
     <ToastHost />

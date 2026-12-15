@@ -6,12 +6,10 @@ import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 import FileList from './files/FileList.vue'
 import FileDialogs from './files/FileDialogs.vue'
-import UploadPanel from './files/UploadPanel.vue'
 import { breadcrumbs, fileSize, plural } from '../lib/files'
 import { openMenuForAnchor } from '../lib/menu'
 import { toast } from '../lib/toast'
 import { fromDrop, fromFolderInput } from './files/drop'
-import { resumeJobs } from './files/jobs'
 import { addUploads, addUploadTree } from './files/uploads'
 import {
   activeRoot, can, canBack, canForward, deleteItems, download, forgetVisited, items, labelOf, moreItems, openFolder,
@@ -42,7 +40,7 @@ const footer = computed(() => {
   const list = selection.value
   if (!list.length) return plural(items.value.length, 'item')
   const size = list.some((i) => i.dir) ? '' : ` · ${fileSize(list.reduce((sum, i) => sum + i.size, 0))}`
-  return `${list.length} of ${plural(items.value.length, 'item')} selected${size}`
+  return `${list.length} selected${size}`
 })
 
 const folderInput = ref(null)
@@ -77,7 +75,6 @@ watch(() => props.open, (on) => {
   window[listen]('drop', ignoreDrop)
   if (on) {
     refresh()
-    resumeJobs()
   } else {
     forgetVisited()
   }
@@ -125,7 +122,6 @@ async function reload() {
         <input ref="folderInput" type="file" webkitdirectory hidden @change="onFolderPicked" />
       </div>
       <FileList @upload="fileInput.click()" @upload-folder="folderInput.click()" @drop-files="onDrop" />
-      <UploadPanel />
       <div class="fm-foot">
         {{ footer }}
       </div>

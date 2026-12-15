@@ -43,7 +43,8 @@ function runAction(t) {
 .toast-stack {
   position: fixed;
   right: 18px;
-  bottom: 18px;
+  /* Below the title bar of an open window, so its buttons stay free. */
+  top: max(76px, calc((100vh - var(--dock-space) - 16px - var(--win-h)) / 2 + 78px));
   z-index: 110;
   display: flex;
   flex-direction: column;
@@ -117,6 +118,11 @@ function runAction(t) {
   border: 2px solid rgba(147, 197, 253, 0.3);
   border-top-color: #93c5fd;
   animation: tst-rot 0.8s linear infinite;
+}
+/* Wide screens: beside the window instead. */
+@media (min-width: 1800px) {
+  .toast-stack { top: 76px; }
+  .tst { max-width: min(420px, calc((100vw - var(--win-w)) / 2 - 30px)); }
 }
 @keyframes tst-rot { to { transform: rotate(360deg); } }
 

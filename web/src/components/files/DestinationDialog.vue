@@ -24,7 +24,12 @@ const title = computed(() => {
   return `${move.value ? 'Move' : 'Copy'} ${list.length === 1 ? `"${list[0].name}"` : plural(list.length, 'item')} to…`
 })
 // Folders that are being copied or moved cannot be their own destination.
-const own = computed(() => destDialog.items.filter((i) => i.dir).map((i) => joinPath(destDialog.from, i.name)))
+const own = computed(() => destDialog.items.filter((i) => i.dir).map((i) => i.path))
+const hint = computed(() => {
+  if (!dir.value || error.value) return ''
+  if (move.value && dir.value === destDialog.from) return 'Already in this folder'
+  return writable.value ? '' : 'Read-only'
+})
 const ready = computed(() => !!dir.value && writable.value && !error.value && !(move.value && dir.value === destDialog.from))
 
 async function open(path) {
@@ -75,7 +80,7 @@ async function add() {
   }
 }
 
-watch(() => destDialog.open, (on) => { if (on) open(destDialog.from) })
+watch(() => destDialog.open, (on) => { if (on) open(destDialog.kind === 'move' ? '' : destDialog.from) })
 </script>
 
 <template>
@@ -86,21 +91,21 @@ watch(() => destDialog.open, (on) => { if (on) open(destDialog.from) })
         <Icon name="chevron" :size="12" class="dd-sep" />
         <button :class="{ cur: i === crumbs.length - 1 }" @click="open(c.path)">{{ c.name }}</button>
       </template>
+      <span class="dd-hint">{{ hint }}</span>
     </div>
     <div class="dd-list">
+      <form v-if="adding" class="dd-new" @submit.prevent="add">
+        <Icon name="folder-plus" :size="16" :stroke="1.7" />
+        <input ref="inputRef" v-model="newName" class="text-in" placeholder="Folder name" autocomplete="off" spellcheck="false" @keydown.esc.stop="adding = false" />
+        <button class="btn small" :disabled="!newName.trim()">Create</button>
+      </form>
       <button v-for="f in folders" :key="f.path" class="dd-row" :disabled="own.some((o) => isWithin(f.path, o))" @click="open(f.path)">
         <Icon :name="dir ? 'folder' : 'disk'" :size="16" :stroke="1.7" /><span>{{ f.name }}</span>
       </button>
-      <p v-if="!folders.length && !error" class="dd-empty">No folders in here.</p>
+      <p v-if="!folders.length && !error && !adding" class="dd-empty">No folders in here.</p>
     </div>
-    <form class="dd-new" @submit.prevent="add">
-      <template v-if="adding">
-        <input ref="inputRef" v-model="newName" class="text-in" placeholder="Folder name" autocomplete="off" spellcheck="false" @keydown.esc.stop="adding = false" />
-        <button class="btn" :disabled="!newName.trim()">Create</button>
-      </template>
-      <button v-else type="button" class="btn" :disabled="!writable" @click="startAdding"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
-    </form>
     <template #footer>
+      <button class="btn dd-add" :disabled="!writable || adding" @click="startAdding"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
       <button class="btn" @click="destDialog.open = false">Cancel</button>
       <button class="btn primary" :disabled="!ready" @click="transfer(dir)">{{ move ? 'Move Here' : 'Copy Here' }}</button>
     </template>
@@ -153,6 +158,9 @@ watch(() => destDialog.open, (on) => { if (on) open(destDialog.from) })
 .dd-row .ico { color: #7dd3fc; }
 .dd-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dd-empty { padding: 100px 0; text-align: center; font-size: var(--fs-sm); color: var(--c-text-3); }
-.dd-new { display: flex; gap: 8px; height: 34px; }
-.dd-new .text-in { flex: 1; min-width: 0; }
+.dd-hint { margin-left: auto; font-size: var(--fs-sm); color: var(--c-text-3); }
+.dd-new { display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 10px; }
+.dd-new .ico { color: #7dd3fc; }
+.dd-new .text-in { flex: 1; min-width: 0; padding: 5px 8px; }
+.dd-add { margin-right: auto; }
 </style>
