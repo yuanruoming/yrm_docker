@@ -21,7 +21,11 @@ let zoomed = false // by hand: the window size no longer changes the scale
 let pageWidth = 0
 
 function fit() {
-  if (viewer?.pdfDocument && !zoomed) viewer.currentScale = autoScale(box.value.clientWidth, pageWidth)
+  if (!viewer?.pdfDocument || zoomed) return
+  const scale = autoScale(box.value.clientWidth, pageWidth)
+  // While the window changes size the pages are only stretched, and drawn again at the end.
+  if (ready.value) viewer.updateScale({ scaleFactor: scale / viewer.currentScale, drawingDelay: 200 })
+  else viewer.currentScale = scale
 }
 const observer = new ResizeObserver(fit)
 

@@ -80,9 +80,10 @@ onUnmounted(() => {
 /* Same size and place as the big windows. Above them and the transfer card, below confirmations and toasts. */
 .vf { position: fixed; inset: 0; z-index: 72; display: flex; align-items: center; justify-content: center; padding: 16px 20px var(--dock-space); background: var(--c-backdrop); }
 .vf.maximized { padding: 0; }
-.vf-win { position: relative; display: flex; flex-direction: column; width: var(--win-w); height: var(--win-h); border: 1px solid var(--c-border-strong); border-radius: 22px; overflow: hidden; background: #06080d; color: var(--c-text); }
+.vf-win { position: relative; display: flex; flex-direction: column; width: var(--win-w); height: var(--win-h); border: 1px solid var(--c-border-strong); border-radius: 22px; overflow: hidden; background: #06080d; color: var(--c-text); transition: width 0.15s ease, height 0.15s ease, border-radius 0.15s ease; }
 .vf.maximized .vf-win { width: 100vw; height: 100vh; }
 .vf.maximized .vf-win, .vf-win:fullscreen { border: none; border-radius: 0; }
+.vf-win:fullscreen { transition: none; }
 .vf-head { flex: none; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 14px 0 20px; transition: opacity 0.2s ease; }
 .vf-name { min-width: 0; font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vf-dim { flex: none; font-size: var(--fs-sm); color: var(--c-text-3); font-variant-numeric: tabular-nums; }
