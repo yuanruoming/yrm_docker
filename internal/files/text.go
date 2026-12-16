@@ -24,7 +24,7 @@ const MaxText = 2 << 20
 
 var (
 	ErrTooLarge = errors.New("this file is larger than 2 MB")
-	ErrNotText  = errors.New("this is not a text file")
+	ErrNotText  = errors.New("this file cannot be shown as text")
 	ErrChanged  = errors.New("the file was changed by something else")
 )
 

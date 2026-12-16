@@ -522,6 +522,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 前端 `files/TextViewer.vue` + `lib/textEdit.js`（哪些文件当文本打开、Tab 缩进，有测试）：默认只读，Edit 后 Save / Cancel，Ctrl+S；行号和自动换行二选一（txt / md / 字幕默认换行）；不认识的文件右键 `Open as Text`。未保存时关闭会先确认（`ViewerFrame` 的 `beforeClose`）。
     - `confirmDialog` 新增 `otherText`（第三个按钮，返回 `'other'`）。
     - 不做：语法高亮、Markdown 预览、大日志只看末尾（用户需要时再加）。
+  - 4A 实测：通过（用 SMB 改文件那条没测，和押后的 SMB 测试一起做）。不是文本时的提示改为 `This file cannot be shown as text.`，和照片、PDF 一致。
   - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
