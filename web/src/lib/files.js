@@ -1,4 +1,5 @@
 // Pure helpers for the Files window (paths are the server's: always "/").
+import { isText, TEXT_EXT } from './textEdit.js'
 
 export function fileSize(bytes) {
   if (bytes < 1024) return `${Math.round(bytes)} B`
@@ -50,7 +51,7 @@ const KINDS = {
   film: 'mp4 mkv mov avi webm m4v wmv flv m2ts mpg mpeg',
   music: 'mp3 flac wav ogg m4a aac opus wma',
   archive: 'zip rar 7z tar gz tgz bz2 xz zst iso',
-  logs: 'txt md log json xml yml yaml toml ini conf cfg env csv sql sh js ts py go html css pdf doc docx xls xlsx ppt pptx',
+  logs: `pdf doc docx xls xlsx ppt pptx ${TEXT_EXT}`,
 }
 const ICON_BY_EXT = {}
 for (const [icon, list] of Object.entries(KINDS)) for (const ext of list.split(' ')) ICON_BY_EXT[ext] = icon
@@ -69,12 +70,16 @@ export const isPhoto = (item) => !item.dir && !item.broken && !item.special && P
 export const pictureUrl = (kind, item) =>
   `/api/files/${kind}?path=${encodeURIComponent(item.path)}&v=${item.size}-${encodeURIComponent(item.modified)}`
 
-// How a file opens in the page: photo | video | audio | pdf, or '' for a download.
+// How a file opens in the page: photo | video | audio | pdf | text, or '' for a download.
 export function viewKind(item) {
   if (isPhoto(item)) return 'photo'
   if (item.dir || item.broken || item.special) return ''
-  return { film: 'video', music: 'audio' }[fileIcon(item)] || (/\.pdf$/i.test(item.name) ? 'pdf' : '')
+  return { film: 'video', music: 'audio' }[fileIcon(item)] || (/\.pdf$/i.test(item.name) ? 'pdf' : isText(item.name) ? 'text' : '')
 }
+
+// Unknown files, and pictures that are written as text.
+export const mayBeText = (item) =>
+  !item.dir && !item.broken && !item.special && !viewKind(item) && (fileIcon(item) === 'file' || /\.svg$/i.test(item.name))
 
 export const mediaUrl = (item) => `/api/files/media?path=${encodeURIComponent(item.path)}`
 

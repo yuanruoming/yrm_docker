@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog, noticeDialog } from '../../lib/confirm'
 import {
-  archiveName, deleteMessage, fileIcon, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage, viewKind,
+  archiveName, deleteMessage, fileIcon, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, mayBeText, sortItems, usedByMessage, viewKind,
 } from '../../lib/files'
 import { toast } from '../../lib/toast'
 import { askConflicts, namesIn } from './conflicts'
@@ -444,6 +444,7 @@ export function itemMenu(list, onUpload) {
   const into = acceptsNew(list)
   return [
     list.length === 1 && (list[0].dir || viewKind(list[0])) && { label: 'Open', icon: fileIcon(list[0]), action: () => openItem(list[0]) },
+    list.length === 1 && mayBeText(list[0]) && { label: 'Open as Text', icon: 'logs', action: () => openViewer('text', list[0], list) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
     { sep: true },
     into && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(list[0].path) },

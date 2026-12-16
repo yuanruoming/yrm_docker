@@ -7,6 +7,7 @@ export const confirmState = reactive({
   message: '',
   confirmText: 'Confirm',
   cancelText: 'Cancel',
+  otherText: '',
   danger: false,
   notice: false,
 })
@@ -14,8 +15,9 @@ export const confirmState = reactive({
 let pending = null
 
 /**
- * Show the custom confirm dialog. Resolves true on confirm, false on cancel.
- * @param {{title?: string, message?: string, confirmText?: string, cancelText?: string, danger?: boolean}} opts
+ * Show the custom confirm dialog. Resolves true on confirm, false on cancel,
+ * 'other' on the optional third button.
+ * @param {{title?: string, message?: string, confirmText?: string, cancelText?: string, otherText?: string, danger?: boolean}} opts
  */
 export function confirmDialog(opts = {}) {
   if (pending) pending(false)
@@ -24,6 +26,7 @@ export function confirmDialog(opts = {}) {
     message: opts.message || '',
     confirmText: opts.confirmText || 'Confirm',
     cancelText: opts.cancelText || 'Cancel',
+    otherText: opts.otherText || '',
     danger: !!opts.danger,
     notice: !!opts.notice,
     open: true,

@@ -10,7 +10,7 @@ function onKey(e) {
     e.preventDefault()
     e.stopPropagation()
     resolveConfirm(false)
-  } else if (e.key === 'Enter') {
+  } else if (e.key === 'Enter' && !(document.activeElement !== okRef.value && document.activeElement?.closest('.cf-actions'))) {
     e.preventDefault()
     e.stopPropagation()
     resolveConfirm(true)
@@ -43,6 +43,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
         <p v-if="confirmState.message" class="cf-msg">{{ confirmState.message }}</p>
         <div class="cf-actions">
           <button v-if="!confirmState.notice" type="button" class="btn" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</button>
+          <button v-if="confirmState.otherText" type="button" class="btn" @click="resolveConfirm('other')">{{ confirmState.otherText }}</button>
           <button
             ref="okRef"
             type="button"

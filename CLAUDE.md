@@ -56,7 +56,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer / VideoViewer / PdfViewer（PdfPages 画页面） / MusicCard；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer / VideoViewer / PdfViewer（PdfPages 画页面） / TextViewer / MusicCard；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -515,6 +515,13 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 3B.2.1：放大 / 还原加上和 Docker、Files 相同的 0.15 秒过渡；PDF 过渡期间只拉伸画面，停下后再重画。
     - Word / Excel / PPT：双击仍是下载，不做预览。
   - 第 4 批分两批做：**4A** 文本查看 + 编辑，**4B** 搜索 + 收藏位置。
+  - 3B.2、3B.2.1 实测：全部通过。
+  - **第 4A 批：文本查看 + 编辑**（🧪 已推送，等待实测）
+    - 后端 `internal/files/text.go`（`GET / PUT /api/files/text`，上限 2 MB）：编码按 BOM → UTF-8 → GBK → Windows-1252 判断，原样存回；换行（\r\n、混合）也保持，只有改动的部分用最常见的那种。保存是**写回原文件**，不替换（单独挂载进容器的文件被替换后，容器会继续读旧的）。`version` = 内容哈希，不一致返回 409 `changed`，前端弹 Cancel / Reload / Overwrite。
+    - 只读：Compose 文件和项目文件夹里的 `.env`（去 Compose 页改）、yrm_docker 自己的文件夹。
+    - 前端 `files/TextViewer.vue` + `lib/textEdit.js`（哪些文件当文本打开、Tab 缩进，有测试）：默认只读，Edit 后 Save / Cancel，Ctrl+S；行号和自动换行二选一（txt / md / 字幕默认换行）；不认识的文件右键 `Open as Text`。未保存时关闭会先确认（`ViewerFrame` 的 `beforeClose`）。
+    - `confirmDialog` 新增 `otherText`（第三个按钮，返回 `'other'`）。
+    - 不做：语法高亮、Markdown 预览、大日志只看末尾（用户需要时再加）。
   - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

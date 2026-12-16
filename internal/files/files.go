@@ -35,6 +35,8 @@ type Manager struct {
 	uploadMu sync.Mutex
 	uploads  map[string]bool // upload IDs with a chunk being written
 
+	textMu sync.Mutex // one save at a time
+
 	FreeSpace func(dir string) int64 // negative when unknown; optional
 	StateFile string                 // remembers unfinished results; optional
 

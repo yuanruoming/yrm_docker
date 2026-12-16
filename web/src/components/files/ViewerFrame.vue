@@ -10,6 +10,7 @@ const props = defineProps({
   kind: { type: String, required: true },
   keys: { type: Function, default: () => null }, // (event) => action or null
   count: { type: String, default: null }, // replaces the position in the folder
+  beforeClose: { type: Function, default: null }, // resolves to false to stay open
   overlay: Boolean, // the title bar lies on the content
   idle: Boolean, // hides the title bar and the mouse
 })
@@ -27,7 +28,8 @@ function toggleSize() {
   if (!full.value) maximized.value = !maximized.value
 }
 
-function close() {
+async function close() {
+  if (props.beforeClose && !(await props.beforeClose())) return
   if (document.fullscreenElement) document.exitFullscreen()
   // The list continues at the file you were looking at.
   if (item.value) {

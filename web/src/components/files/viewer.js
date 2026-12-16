@@ -1,6 +1,6 @@
 import { reactive, ref, watch } from 'vue'
 
-// What is open above the window: 'photo' | 'video' | 'pdf', or '' for nothing.
+// What is open above the window: 'photo' | 'video' | 'pdf' | 'text', or '' for nothing.
 // list: the files of that kind in the same folder, in the order of the list.
 export const viewer = reactive({ kind: '', list: [], index: 0 })
 
