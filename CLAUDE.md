@@ -48,6 +48,7 @@ internal/db/                SQLite 迁移、存取
 internal/docker/client.go   Docker Engine API 客户端
 internal/compose/manager.go Compose 目录与 CLI
 internal/files/             文件操作（os.Root 限制范围）、分块上传、属主继承、挂载点检查、后台任务（jobs.go）、压缩解压（archive.go / extract.go）
+internal/thumbs/             照片缩略图和磁盘缓存
 web/src/App.vue             首页、登录、Initial Setup
 web/src/components/
   DockerModal.vue           Docker 窗口外壳：侧边栏页面切换、详情页面包屑、顶栏按钮（第 7 批起只做组装）
@@ -55,7 +56,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -486,7 +487,15 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 2.7 批**（🧪 已推送，等待实测）：Toast 文字全部改短，成功固定一行（Compose 任务的词在 `COMPOSE_TASKS` 的 `say`）。
   - 2.7 实测：Toast 通过。
   - **第 2.8 批**（🧪 已推送，等待实测）：确认弹窗和 BaseModal 的标题遇到超长名字时换行，不再冲出弹窗。
-  - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
+  - 2.8 实测：通过。
+  - **第 3A 批：照片**（🧪 已推送，等待实测）
+    - 工具栏右侧切换列表 / 网格（`layout`，记在 localStorage）。网格只显示当前文件夹，不展开；选择、右键、拖放、排序和列表共用 `FileList.vue`。
+    - 缩略图 `internal/thumbs`：最长边 480，存 `DATA_DIR/thumbs`，上限 1 GB（按最近看过的时间清理），不进备份；同时最多做 2 张，2400 万像素以上一次一张；按 EXIF 转正。JPEG 超过 1.1 亿像素、其他格式超过 5000 万像素不做（仍可打开原图）。读不了的不缓存。
+    - 接口 `internal/api/pictures.go`：`/api/files/thumb`、`/view`（原图）、`/picture`（宽高）。按文件内容判断类型，只放行 JPEG / PNG / GIF / WebP / BMP，不放行 SVG。URL 带大小和时间，文件变了地址就变。
+    - 查看器 `files/PhotoViewer.vue`（状态 `viewer.js`，计算 `lib/photo.js`）：先缩略图后原图，预加载前后几张；← → Home End、滚轮、双击、拖动、Esc；关闭后列表选中最后看的那张。
+    - 已定不做：HEIC（用户没有）、视频封面（不加 FFmpeg）。
+  - **第 3B 批**：视频 / 音频 / PDF。播放栏自己设计（不用浏览器原生控件，全屏也是自己的；空格、← →、↑ ↓、F；几秒不动自动隐藏；倍速），不转码，播不了时说明原因并给下载；PDF 用浏览器自带阅读器。
+  - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

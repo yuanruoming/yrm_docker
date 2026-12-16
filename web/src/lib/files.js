@@ -46,7 +46,7 @@ export function breadcrumbs(path, root, label) {
 }
 
 const KINDS = {
-  image: 'jpg jpeg png gif webp bmp svg heic heif avif tif tiff raw dng cr2 nef arw',
+  image: 'jpg jpeg jfif png gif webp bmp svg heic heif avif tif tiff raw dng cr2 nef arw',
   film: 'mp4 mkv mov avi webm m4v wmv flv m2ts mpg mpeg',
   music: 'mp3 flac wav ogg m4a aac opus wma',
   archive: 'zip rar 7z tar gz tgz bz2 xz zst iso',
@@ -60,6 +60,14 @@ export function fileIcon(item) {
   const dot = item.name.lastIndexOf('.')
   return (dot >= 0 && ICON_BY_EXT[item.name.slice(dot + 1).toLowerCase()]) || 'file'
 }
+
+// Pictures the server can make a thumbnail of and the browser can show.
+const PHOTO = /\.(jpe?g|jfif|png|gif|webp|bmp)$/i
+export const isPhoto = (item) => !item.dir && !item.broken && !item.special && PHOTO.test(item.name)
+
+// kind: thumb | view | picture (its size). A changed file gets a new URL, so the browser may keep the old one.
+export const pictureUrl = (kind, item) =>
+  `/api/files/${kind}?path=${encodeURIComponent(item.path)}&v=${item.size}-${encodeURIComponent(item.modified)}`
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const SORTS = {

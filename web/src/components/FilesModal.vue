@@ -6,18 +6,21 @@ import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 import FileList from './files/FileList.vue'
 import FileDialogs from './files/FileDialogs.vue'
+import PhotoViewer from './files/PhotoViewer.vue'
 import { breadcrumbs, fileSize, plural } from '../lib/files'
 import { openMenuForAnchor } from '../lib/menu'
 import { toast } from '../lib/toast'
 import { fromDrop, fromFolderInput } from './files/drop'
 import { addUploads, addUploadTree } from './files/uploads'
 import {
-  activeRoot, can, canBack, canForward, deleteItems, download, expand, forgetVisited, isExpanded, items, labelOf, moreItems, openFolder,
-  openNewFolder, path, refresh, roots, selection, step, writable,
+  activeRoot, can, canBack, canForward, deleteItems, download, expand, forgetVisited, isExpanded, items, labelOf, layout, moreItems, openFolder,
+  openNewFolder, path, refresh, roots, selection, setLayout, step, writable,
 } from './files/useFiles'
 
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close'])
+
+const VIEWS = [{ name: 'list', icon: 'list' }, { name: 'grid', icon: 'apps' }]
 
 const nav = computed(() => roots.value.map((r) => ({ key: r.path, label: labelOf(r.path), icon: 'disk' })))
 
@@ -126,6 +129,9 @@ async function reload() {
         <button class="btn small" :disabled="!can.download(selection)" @click="download(selection)"><Icon name="pull" :size="13" /><span>Download</span></button>
         <button class="btn small" :disabled="!can.remove(selection)" @click="deleteItems(selection)"><Icon name="trash" :size="13" /><span>Delete</span></button>
         <ActionMenu :items="moreMenu" :disabled="!moreMenu.some((i) => i && !i.sep)" />
+        <span class="fm-views">
+          <button v-for="v in VIEWS" :key="v.name" :class="{ on: layout === v.name }" @click="setLayout(v.name)"><Icon :name="v.icon" :size="14" /></button>
+        </span>
         <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
         <input ref="folderInput" type="file" webkitdirectory hidden @change="onFolderPicked" />
       </div>
@@ -137,12 +143,17 @@ async function reload() {
   </WindowShell>
 
   <FileDialogs />
+  <PhotoViewer />
 </template>
 
 <style scoped>
 .fm { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .fm-tools { flex: none; display: flex; align-items: center; gap: 8px; }
 .fm-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
+.fm-views { margin-left: auto; display: flex; padding: 2px; border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.fm-views button { display: grid; place-items: center; width: 32px; height: 24px; border: none; border-radius: 7px; background: none; color: var(--c-text-3); cursor: pointer; }
+.fm-views button:hover { color: var(--c-text); }
+.fm-views button.on { background: var(--c-surface-2); color: var(--c-text); }
 .fm-foot { flex: none; height: 16px; font-size: 12px; color: var(--c-text-3); padding: 0 4px; }
 .nav-btns { display: flex; flex: none; gap: 2px; margin-left: -6px; }
 .nav-btns .icon-btn:disabled { opacity: 0.35; cursor: default; }

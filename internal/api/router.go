@@ -19,6 +19,7 @@ import (
 	"yrm_docker/internal/db"
 	"yrm_docker/internal/docker"
 	"yrm_docker/internal/files"
+	"yrm_docker/internal/thumbs"
 	"yrm_docker/internal/version"
 )
 
@@ -29,6 +30,7 @@ type Server struct {
 	docker   *docker.Client
 	compose  *compose.Manager
 	files    *files.Manager
+	thumbs   *thumbs.Cache
 	zips     zipTickets
 	webFS    fs.FS
 	tasks    *taskManager
@@ -43,6 +45,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		docker:  dockerClient,
 		compose: composeMgr,
 		files:   files.NewManager(composeMgr.Roots),
+		thumbs:  thumbs.New(filepath.Join(store.DataDir, "thumbs"), 1<<30),
 		webFS:   webDist,
 		tasks:   newTaskManager(),
 	}
@@ -109,6 +112,9 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/files/roots", s.handleFileRoots)
 			protected.Get("/files/list", s.handleFileList)
 			protected.Get("/files/download", s.handleFileDownload)
+			protected.Get("/files/view", s.handleFileView)
+			protected.Get("/files/thumb", s.handleFileThumb)
+			protected.Get("/files/picture", s.handleFilePicture)
 			protected.Post("/files/summary", s.handleFileSummary)
 			protected.Post("/files/zip", s.handleZipPrepare)
 			protected.Get("/files/zip/{id}", s.handleZipDownload)

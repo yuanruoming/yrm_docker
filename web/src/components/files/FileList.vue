@@ -2,9 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { openContextMenu } from '../../lib/menu'
-import { fileIcon, fileSize, fileTime } from '../../lib/files'
+import { fileIcon, fileSize, fileTime, isPhoto, pictureUrl } from '../../lib/files'
 import {
-  can, collapse, cursor, deleteItems, expand, goUp, isExpanded, itemMenu, items, listError, loaded, openItem,
+  can, collapse, cursor, deleteItems, expand, goUp, isExpanded, itemMenu, items, layout, listError, loaded, openItem,
   openNewFolder, openRename, path, refresh, reveal, rows, select, selectAll, selected, selection, selectTo, sort, sortBy,
   toggle, writable,
 } from './useFiles'
@@ -22,7 +22,11 @@ function onScroll(e) {
   if (limit.value < rows.value.length && el.scrollTop + el.clientHeight > el.scrollHeight - 600) limit.value += PAGE
 }
 
-watch(path, () => {
+const grid = computed(() => layout.value === 'grid')
+const noThumb = ref(new Set()) // addresses of pictures that could not be read
+
+watch([path, layout], () => {
+  noThumb.value = new Set()
   limit.value = PAGE
   if (bodyRef.value) bodyRef.value.scrollTop = 0
 })
@@ -32,7 +36,7 @@ watch(reveal, async ({ path: target }) => {
   if (i < 0) return
   if (i >= limit.value) limit.value = i + PAGE
   await nextTick()
-  bodyRef.value?.querySelector('.fl-row.cursor')?.scrollIntoView({ block: 'nearest' })
+  bodyRef.value?.querySelector('.cursor')?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 
 const current = () => rows.value.find((it) => it.path === cursor.value)
@@ -49,6 +53,13 @@ function move(by, extend) {
   // Shift stays within one folder and skips what is expanded in between.
   const list = at && extend ? rows.value.filter((it) => it.parent === at.parent) : rows.value
   go(list[at ? Math.min(list.length - 1, Math.max(0, list.indexOf(at) + by)) : 0], at && extend)
+}
+
+function moveLine(dir, extend) {
+  if (!grid.value) return move(dir, extend)
+  const columns = getComputedStyle(bodyRef.value).gridTemplateColumns.split(' ').length
+  if (dir < 0 && rows.value.indexOf(current()) < columns) return
+  move(dir * columns, extend)
 }
 
 function right() {
@@ -70,10 +81,10 @@ function onKey(e) {
   const ctrl = e.ctrlKey || e.metaKey
   const list = selection.value
   const run = (ctrl ? { a: selectAll } : {
-    ArrowDown: () => move(1, e.shiftKey),
-    ArrowUp: () => move(-1, e.shiftKey),
-    ArrowRight: right,
-    ArrowLeft: left,
+    ArrowDown: () => moveLine(1, e.shiftKey),
+    ArrowUp: () => moveLine(-1, e.shiftKey),
+    ArrowRight: () => (grid.value ? move(1, e.shiftKey) : right()),
+    ArrowLeft: () => (grid.value ? move(-1, e.shiftKey) : left()),
     Backspace: goUp,
     Enter: () => list.length === 1 && openItem(list[0]),
     F2: () => can.rename(list) && openRename(list[0]),
@@ -140,23 +151,39 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
     <div class="fl-head">
       <button v-for="c in COLS" :key="c.key" :class="[c.key, { on: sort.key === c.key }]" @click="sortBy(c.key)">{{ c.label }}</button>
     </div>
-    <div ref="bodyRef" class="fl-body" tabindex="0" @scroll="onScroll" @keydown="onKey" @contextmenu="blankContext" @click.self="select()">
+    <div ref="bodyRef" class="fl-body" :class="{ grid }" tabindex="0" @scroll="onScroll" @keydown="onKey" @contextmenu="blankContext" @click.self="select()">
       <div
         v-for="it in shown"
         :key="it.path"
-        class="fl-row"
-        :class="{ on: selected.has(it.path), cursor: cursor === it.path, dim: it.name.startsWith('.') || it.broken }"
+        :class="[grid ? 'fl-tile' : 'fl-row', { on: selected.has(it.path), cursor: cursor === it.path, dim: it.name.startsWith('.') || it.broken }]"
         @click="onRowClick($event, it)"
         @dblclick="openItem(it)"
         @contextmenu="rowContext($event, it)"
       >
-        <span class="fl-name" :style="{ paddingLeft: `${it.depth * 22}px` }">
-          <button v-if="it.dir && !it.broken" class="fl-arrow" :class="{ open: isExpanded(it.path) }" tabindex="-1" @mousedown.prevent @click.stop="flip(it)" @dblclick.stop><Icon name="chevron" :size="14" /></button>
-          <i v-else class="fl-arrow"></i>
-          <Icon :name="fileIcon(it)" :size="17" :stroke="1.7" :class="{ dir: it.dir }" /><span>{{ it.name }}</span>
-        </span>
-        <span class="fl-dim">{{ fileTime(it.modified) }}</span>
-        <span class="fl-dim fl-size">{{ it.dir || it.broken ? '—' : fileSize(it.size) }}</span>
+        <template v-if="grid">
+          <span class="fl-thumb">
+            <img
+              v-if="isPhoto(it) && !noThumb.has(pictureUrl('thumb', it))"
+              :src="pictureUrl('thumb', it)"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable="false"
+              @error="noThumb.add(pictureUrl('thumb', it))"
+            />
+            <Icon v-else :name="fileIcon(it)" :size="it.dir ? 46 : 38" :stroke="1.3" :class="{ dir: it.dir }" />
+          </span>
+          <span class="fl-label">{{ it.name }}</span>
+        </template>
+        <template v-else>
+          <span class="fl-name" :style="{ paddingLeft: `${it.depth * 22}px` }">
+            <button v-if="it.dir && !it.broken" class="fl-arrow" :class="{ open: isExpanded(it.path) }" tabindex="-1" @mousedown.prevent @click.stop="flip(it)" @dblclick.stop><Icon name="chevron" :size="14" /></button>
+            <i v-else class="fl-arrow"></i>
+            <Icon :name="fileIcon(it)" :size="17" :stroke="1.7" :class="{ dir: it.dir }" /><span>{{ it.name }}</span>
+          </span>
+          <span class="fl-dim">{{ fileTime(it.modified) }}</span>
+          <span class="fl-dim fl-size">{{ it.dir || it.broken ? '—' : fileSize(it.size) }}</span>
+        </template>
       </div>
       <div v-if="listError" class="fl-empty">{{ listError }}</div>
       <div v-else-if="loaded && !rows.length" class="fl-empty">This folder is empty.</div>
@@ -207,6 +234,22 @@ button.fl-arrow:hover { background: var(--c-hover); color: var(--c-text); }
 .fl-name .ico.dir { color: #7dd3fc; }
 .fl-dim { font-size: var(--fs-sm); color: var(--c-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fl-size { text-align: right; }
+.fl-body.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  align-content: start;
+  gap: 6px;
+  padding: 10px 4px 24px 10px;
+}
+.fl-tile { min-width: 0; padding: 6px 6px 8px; border-radius: var(--r-md); cursor: default; }
+.fl-tile:hover { background: var(--c-hover); }
+.fl-tile.on { background: var(--c-accent-soft); }
+.fl-tile.dim { opacity: 0.55; }
+.fl-thumb { display: grid; place-items: center; height: 112px; border-radius: 8px; overflow: hidden; color: var(--c-text-3); }
+.fl-thumb img { width: 100%; height: 100%; object-fit: cover; background: var(--c-surface); }
+.fl-thumb .dir { color: #7dd3fc; }
+.fl-label { display: block; margin-top: 7px; font-size: var(--fs-sm); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid .fl-empty { grid-column: 1 / -1; }
 .fl-empty { padding: 60px 20px; text-align: center; font-size: var(--fs-md); color: var(--c-text-3); }
 .fl-drop {
   position: absolute;

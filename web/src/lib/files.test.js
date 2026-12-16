@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage } from './files.js'
+import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, isPhoto, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -58,4 +58,11 @@ test('delete message names running containers', () => {
   assert.equal(usedByMessage(['sqlserver']), 'sqlserver is using this. Stop it first.')
   assert.equal(usedByMessage(['a', 'b']), 'a, b are using this. Stop them first.')
   assert.match(deleteMessage({ ...s, complete: false }), /^More than /)
+})
+
+test('isPhoto', () => {
+  assert.ok(isPhoto({ name: 'IMG_1.JPG' }))
+  assert.ok(!isPhoto({ name: 'a.svg' }))
+  assert.ok(!isPhoto({ name: 'a.heic' }))
+  assert.ok(!isPhoto({ name: 'album.jpg', dir: true }))
 })

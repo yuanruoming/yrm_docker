@@ -2,17 +2,27 @@ import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog, noticeDialog } from '../../lib/confirm'
 import {
-  archiveName, deleteMessage, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage,
+  archiveName, deleteMessage, isArchive, isPhoto, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage,
 } from '../../lib/files'
 import { toast } from '../../lib/toast'
 import { askConflicts, namesIn } from './conflicts'
 import { changed, startJob } from './jobs'
+import { openPhoto } from './viewer'
 
 export const roots = ref([]) // [{ path, available }]
 export const path = ref('') // the folder that is open
 export const loaded = ref(false)
 export const listError = ref('')
 export const sort = reactive({ key: 'name', desc: false })
+
+const VIEW_KEY = 'yrm_files_view'
+export const layout = ref(localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list')
+
+export function setLayout(name) {
+  layout.value = name
+  localStorage.setItem(VIEW_KEY, name)
+  keepVisibleSelection()
+}
 
 // The open folder and the ones expanded in it: path → { items, writable }.
 // Items carry their own `path` and `parent`.
@@ -21,13 +31,13 @@ export const isExpanded = (dir) => folders.value.has(dir)
 export const items = computed(() => folders.value.get(path.value)?.items || [])
 export const writable = computed(() => !!folders.value.get(path.value)?.writable)
 
-// What the list shows, top to bottom; `depth` is the indentation.
+// What is shown, top to bottom; `depth` is the indentation. The grid shows only the open folder.
 export const rows = computed(() => {
   const out = []
   const add = (dir, depth) => {
     for (const item of sortItems(folders.value.get(dir).items, sort.key, sort.desc)) {
       out.push({ ...item, depth })
-      if (item.dir && folders.value.has(item.path)) add(item.path, depth + 1)
+      if (layout.value === 'list' && item.dir && folders.value.has(item.path)) add(item.path, depth + 1)
     }
   }
   if (folders.value.has(path.value)) add(path.value, 0)
@@ -54,6 +64,12 @@ let touched = false // selected something since the last job was started
 export const selection = computed(() => rows.value.filter((i) => selected.value.has(i.path)))
 
 const siblings = (item) => rows.value.filter((i) => i.parent === item.parent)
+
+// What is not shown must not stay selected.
+function keepVisibleSelection() {
+  const there = new Set(rows.value.map((i) => i.path))
+  selected.value = new Set([...selected.value].filter((p) => there.has(p)))
+}
 
 function choose(target) {
   selected.value = new Set(target ? [target] : [])
@@ -150,8 +166,7 @@ export async function openFolder(dir, target = '') {
     if (target || moved) {
       choose(target)
     } else {
-      const there = new Set(rows.value.map((i) => i.path))
-      selected.value = new Set([...selected.value].filter((p) => there.has(p)))
+      keepVisibleSelection()
     }
   } catch (e) {
     if (mine !== request) return
@@ -247,6 +262,7 @@ export async function download(list) {
 export function openItem(item) {
   if (item.broken) return
   if (item.dir) openFolder(item.path)
+  else if (isPhoto(item)) openPhoto(item, siblings(item).filter(isPhoto))
   else if (isFile(item)) download([item])
 }
 
@@ -301,12 +317,13 @@ export const openCompress = (list) => openNameDialog('compress', list, archiveNa
 
 // Expands the folders down to a new item, or goes there when it is outside the open folder.
 function showItem(dir, name) {
-  if (isWithin(dir, path.value)) {
+  const here = dir === path.value || (layout.value === 'list' && isWithin(dir, path.value))
+  if (here) {
     const next = new Map(folders.value)
     for (let p = dir; !next.has(p); p = parentPath(p)) next.set(p, { items: [], writable: true })
     folders.value = next
   }
-  openFolder(isWithin(dir, path.value) ? path.value : dir, joinPath(dir, name))
+  openFolder(here ? path.value : dir, joinPath(dir, name))
 }
 
 export async function submitName() {
@@ -425,7 +442,7 @@ export function moreItems(list) {
 export function itemMenu(list, onUpload) {
   const into = acceptsNew(list)
   return [
-    list.length === 1 && list[0].dir && { label: 'Open', icon: 'folder', action: () => openItem(list[0]) },
+    list.length === 1 && (list[0].dir || isPhoto(list[0])) && { label: 'Open', icon: list[0].dir ? 'folder' : 'image', action: () => openItem(list[0]) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
     { sep: true },
     into && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(list[0].path) },
