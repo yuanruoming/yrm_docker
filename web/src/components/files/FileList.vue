@@ -148,7 +148,8 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
 
 <template>
   <div class="fl" @dragenter="onDragEnter" @dragleave="onDragLeave" @dragover="onDragOver" @drop="onDrop">
-    <div class="fl-head">
+    <div class="fl-head" :class="{ grid }">
+      <span v-if="grid">Sort by</span>
       <button v-for="c in COLS" :key="c.key" :class="[c.key, { on: sort.key === c.key }]" @click="sortBy(c.key)">{{ c.label }}</button>
     </div>
     <div ref="bodyRef" class="fl-body" :class="{ grid }" tabindex="0" @scroll="onScroll" @keydown="onKey" @contextmenu="blankContext" @click.self="select()">
@@ -218,6 +219,9 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
 .fl-head button.on { color: var(--c-accent-text); }
 .fl-head button.size { text-align: right; }
 .fl-head button.name { padding-left: 24px; }
+/* No columns in the grid: the same buttons, side by side. */
+.fl-head.grid { display: flex; gap: 16px; padding-left: 16px; font-size: 12px; color: var(--c-text-3); }
+.fl-head.grid button.name { padding-left: 0; }
 .fl-arrow { flex: none; display: grid; place-items: center; width: 20px; height: 24px; margin-right: -6px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--c-text-3); }
 button.fl-arrow { cursor: pointer; }
 button.fl-arrow:hover { background: var(--c-hover); color: var(--c-text); }
