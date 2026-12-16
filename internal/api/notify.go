@@ -39,11 +39,22 @@ type notifier struct {
 	cfg     notifyConfig
 	tracker *notify.Tracker
 	disk    notify.DiskWatch
-	wake    chan struct{}
+}
+
+func newStops(store *db.Store) *notify.Stops {
+	ids, err := store.StoppedContainers()
+	if err != nil {
+		log.Printf("[docker] stopped containers not loaded: %v", err)
+	}
+	return notify.NewStops(ids, func(id string, stopped bool) {
+		if err := store.SetContainerStopped(id, stopped); err != nil {
+			log.Printf("[docker] stopped container not saved: %v", err)
+		}
+	})
 }
 
 func newNotifier(s *Server) *notifier {
-	n := &notifier{s: s, tracker: notify.NewTracker(), wake: make(chan struct{}, 1)}
+	n := &notifier{s: s, tracker: notify.NewTracker()}
 	n.cfg = loadNotifyConfig(s.store)
 	return n
 }
@@ -67,10 +78,6 @@ func (n *notifier) setConfig(cfg notifyConfig) {
 	n.mu.Lock()
 	n.cfg = cfg
 	n.mu.Unlock()
-	select {
-	case n.wake <- struct{}{}:
-	default:
-	}
 }
 
 func (n *notifier) send(msgs ...notify.Message) {
@@ -96,47 +103,25 @@ func (n *notifier) run() {
 	go n.periodic()
 }
 
-// watchEvents follows Docker events while notifications are on; switching them off
-// closes the stream.
+// watchEvents always follows Docker events, to know which containers were stopped
+// on purpose; messages are only sent while notifications are on.
 func (n *notifier) watchEvents() {
 	failing := false
 	for {
-		if !n.config().enabled() {
-			select {
-			case <-n.wake:
-			case <-time.After(time.Minute):
-			}
-			continue
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if list, err := n.s.docker.ListContainers(ctx); err == nil {
+			n.s.stops.Sync(list)
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		go func() {
-			for ctx.Err() == nil {
-				select {
-				case <-ctx.Done():
-				case <-n.wake:
-				case <-time.After(30 * time.Second):
-				}
-				if !n.config().enabled() {
-					cancel()
-				}
-			}
-		}()
-		err := n.s.docker.StreamEvents(ctx, func(ev docker.Event) {
-			cfg := n.config()
-			if !cfg.enabled() {
-				return
-			}
-			if msgs := n.tracker.Event(ev, time.Now(), cfg.Events); len(msgs) > 0 {
-				n.send(msgs...)
+		cancel()
+		err := n.s.docker.StreamEvents(context.Background(), func(ev docker.Event) {
+			now := time.Now()
+			n.s.stops.Event(ev, now)
+			if cfg := n.config(); cfg.enabled() {
+				n.send(n.tracker.Event(ev, now, cfg.Events)...)
 			}
 		})
-		stopped := ctx.Err() != nil
-		cancel()
-		if stopped {
-			continue // switched off
-		}
 		if err != nil && !failing {
-			log.Printf("[notify] docker events unavailable, retrying: %v", err)
+			log.Printf("[docker] events unavailable, retrying: %v", err)
 		}
 		failing = err != nil
 		time.Sleep(10 * time.Second)

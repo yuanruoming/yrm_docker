@@ -19,6 +19,7 @@ import (
 	"yrm_docker/internal/db"
 	"yrm_docker/internal/docker"
 	"yrm_docker/internal/files"
+	"yrm_docker/internal/notify"
 	"yrm_docker/internal/thumbs"
 	"yrm_docker/internal/version"
 )
@@ -35,6 +36,7 @@ type Server struct {
 	webFS    fs.FS
 	tasks    *taskManager
 	notifier *notifier
+	stops    *notify.Stops
 }
 
 // NewRouter constructs the Chi router with API routes and embedded SPA fallback.
@@ -58,6 +60,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		return int64(free)
 	}
 	s.files.RemoveLeftovers()
+	s.stops = newStops(store)
 	s.notifier = newNotifier(s)
 	go s.notifier.run()
 	go s.cleanupAfterSelfUpdate()

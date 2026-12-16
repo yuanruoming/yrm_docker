@@ -501,6 +501,12 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 视频 `VideoViewer.vue`：自己的播放栏（`usePlayer.js` 管状态，`SlideBar.vue` 用于进度和音量）。空格、← → 5 秒、↑ ↓ 音量、M、F；2.5 秒不动隐藏；全屏的是整个外框。有声音没画面（常见于 H.265）时直接说明原因。
     - 音频 `MusicCard.vue`（挂在 App.vue）：左下角小卡片，关掉 Files 也继续放，自动下一首；打开视频时暂停。音量记在 localStorage。
     - 不转码、没有字幕、没有视频封面。
+  - 3B 实测：视频、音乐通过。反馈 → 3B.1。
+  - **第 3B.1 批**（🧪 已推送，等待实测）
+    - Overview 横幅只列崩溃、unhealthy、不断重启（红）和 `Created, never started`（橙）；主动停止和退出码 0 不算问题（`web/src/lib/health.js`，有测试）。
+    - 主动停止的判断：`internal/notify/stops.go` 看 Docker 事件（die 前 60 秒内有 kill，或有 stop），存在表 `stopped_containers`，接口字段 `manualStop`。事件监听一直运行，与通知开关无关。更新前就停着的容器没有记录，要 Start 再 Stop 一次。
+    - PDF 只做查看：iframe 地址带 `#toolbar=0&navpanes=0` 隐藏浏览器工具栏（Chrome、Edge 有效，Firefox 会忽略）；新标签页打开仍是完整阅读器。不内置 PDF.js。
+  - 第 4 批分两批做：**4A** 文本查看 + 编辑，**4B** 搜索 + 收藏位置。
   - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

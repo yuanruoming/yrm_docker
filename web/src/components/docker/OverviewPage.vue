@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import LiveChart from '../LiveChart.vue'
 import { openMenuForAnchor } from '../../lib/menu'
+import { isAbnormal, issueText, summarize } from '../../lib/health'
 import { useLiveStats, statsById, hostNow, hostCpu, hostMem, HOST_WINDOW } from './liveStats'
 import {
   overview, containers, composeProjects, images, loading, defaultComposeRoot,
@@ -15,38 +16,8 @@ const props = defineProps({ active: Boolean })
 const emit = defineEmits(['go'])
 
 // ---- Health ----
-function exitCode(c) {
-  const m = /Exited \((-?\d+)\)/.exec(c.status || '')
-  return m ? Number(m[1]) : null
-}
-
-function isAbnormal(c) {
-  if (c.state === 'dead' || c.state === 'restarting') return true
-  if (/\(unhealthy\)/.test(c.status || '')) return true
-  return c.state === 'exited' && (exitCode(c) ?? 0) !== 0
-}
-
-const health = computed(() => {
-  const list = containers.value
-  const abnormal = list.filter(isAbnormal)
-  const stopped = list.filter((c) => c.state !== 'running' && !isAbnormal(c))
-  const running = list.filter((c) => c.state === 'running').length
-  let level = 'ok'
-  let title = 'Healthy'
-  let detail = list.length ? 'All containers are running.' : 'No containers yet.'
-  if (abnormal.length) {
-    level = 'bad'
-    title = 'Needs attention'
-    detail = `${abnormal.length} container${abnormal.length > 1 ? 's' : ''} crashed or unhealthy.`
-  } else if (stopped.length) {
-    level = 'warn'
-    title = 'Mostly healthy'
-    detail = `${stopped.length} container${stopped.length > 1 ? 's are' : ' is'} stopped.`
-  }
-  return { level, title, detail, abnormal, stopped, running, total: list.length }
-})
-
-const healthIssues = computed(() => [...health.value.abnormal, ...health.value.stopped])
+const health = computed(() => summarize(containers.value))
+const healthIssues = computed(() => health.value.issues)
 
 // Several problems: list them in a menu so the banner keeps one fixed height.
 const viewBtn = ref(null)
@@ -55,19 +26,9 @@ function openIssues() {
   for (const c of healthIssues.value) {
     items.push({ label: `${c.name} — ${issueText(c)}`, icon: isAbnormal(c) ? 'alert' : 'stop', action: () => openContainer(c, 'logs') })
   }
-  const stopped = healthIssues.value
-  items.push({ sep: true }, { label: 'Start All', icon: 'play', action: () => stopped.forEach((c) => runContainerAction(c, 'start')) })
+  const list = healthIssues.value
+  items.push({ sep: true }, { label: 'Start All', icon: 'play', action: () => list.forEach((c) => runContainerAction(c, 'start')) })
   openMenuForAnchor(viewBtn.value, items)
-}
-
-function issueText(c) {
-  if (/\(unhealthy\)/.test(c.status || '')) return 'Unhealthy'
-  if (c.state === 'restarting') return 'Restarting repeatedly'
-  if (c.state === 'dead') return 'Dead'
-  const code = exitCode(c)
-  if (code !== null && code !== 0) return `Crashed (exit code ${code})`
-  if (c.state === 'created') return 'Created, never started'
-  return 'Stopped'
 }
 
 const projectSummary = computed(() => {

@@ -256,12 +256,14 @@ func (s *Server) annotateImages(ctx context.Context, images []docker.ImageSummar
 
 // annotateContainers marks containers whose image has a newer version: either the
 // last check found one, or a newer image was already pulled and the tag moved on
-// (Docker then shows the container's image as a bare sha256 ID).
+// (Docker then shows the container's image as a bare sha256 ID). It also marks the
+// ones that were stopped on purpose.
 func (s *Server) annotateContainers(ctx context.Context, list []docker.ContainerSummary) {
 	results, _ := s.store.ListImageUpdates()
 	var byID map[string]docker.ImageSummary
 	for i := range list {
 		c := &list[i]
+		c.ManualStop = s.stops.Has(c.ID)
 		if strings.HasPrefix(c.Image, "sha256:") {
 			c.UpdateAvailable = true
 			continue

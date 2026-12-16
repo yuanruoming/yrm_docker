@@ -95,6 +95,11 @@ CREATE TABLE IF NOT EXISTS image_updates (
 	error TEXT NOT NULL DEFAULT '',
 	local_id TEXT NOT NULL DEFAULT ''
 );
+
+-- Containers that were stopped on purpose, so their exit code is not a crash.
+CREATE TABLE IF NOT EXISTS stopped_containers (
+	id TEXT PRIMARY KEY
+);
 `
 	if _, err := s.DB.Exec(schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)

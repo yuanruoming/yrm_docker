@@ -171,6 +171,8 @@ type ContainerSummary struct {
 	Mounts []ContainerMount `json:"mounts"`
 	// A newer image exists for this container (from the last manual check, or already pulled).
 	UpdateAvailable bool `json:"updateAvailable,omitempty"`
+	// It was stopped on purpose: a non-zero exit code is not a crash.
+	ManualStop bool `json:"manualStop,omitempty"`
 }
 
 // ContainerMount is one bind mount or volume of a container.
