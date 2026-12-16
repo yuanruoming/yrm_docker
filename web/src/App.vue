@@ -9,6 +9,7 @@ import FilesModal from './components/FilesModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import TransferPanel from './components/files/TransferPanel.vue'
+import MusicCard from './components/files/MusicCard.vue'
 import MenuHost from './components/MenuHost.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import SystemTile from './components/SystemTile.vue'
@@ -455,6 +456,7 @@ onUnmounted(() => {
     </template>
 
     <TransferPanel v-if="authenticated" />
+    <MusicCard v-if="authenticated" />
     <ConfirmDialog />
     <MenuHost />
     <ToastHost />

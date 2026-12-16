@@ -56,7 +56,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer / VideoViewer / PdfViewer / MusicCard；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -495,7 +495,12 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 查看器 `files/PhotoViewer.vue`（状态 `viewer.js`，计算 `lib/photo.js`）：先缩略图后原图，预加载前后几张；← → Home End、滚轮、双击、拖动、Esc；关闭后列表选中最后看的那张。
     - 已定不做：HEIC（用户没有）、视频封面（不加 FFmpeg）。
   - 3A 实测：通过。3A.1（🧪 已推送）：网格的表头改为 `Sort by` + 三个排序按钮靠左。窗口随浏览器高度缩小（例如开 F12）保持现状。
-  - **第 3B 批**：视频 / 音频 / PDF。播放栏自己设计（不用浏览器原生控件，全屏也是自己的；空格、← →、↑ ↓、F；几秒不动自动隐藏；倍速），不转码，播不了时说明原因并给下载；PDF 用浏览器自带阅读器。
+  - **第 3B 批：视频 / 音频 / PDF**（🧪 已推送，等待实测；全屏在无头浏览器里测不了）
+    - `GET /api/files/media`（`internal/api/media.go`）：类型只按扩展名白名单决定，支持 Range；响应 CSP 只留 `frame-ancestors`（否则 Chrome 的 PDF 阅读器会被挡）。
+    - 双击打开哪种查看器由 `lib/files.js` 的 `viewKind` 决定，其他文件仍是下载。照片 / 视频 / PDF 共用外框 `files/ViewerFrame.vue`（标题栏、Esc、键盘），打不开时用 `CannotShow.vue`。
+    - 视频 `VideoViewer.vue`：自己的播放栏（`usePlayer.js` 管状态，`SlideBar.vue` 用于进度和音量）。空格、← → 5 秒、↑ ↓ 音量、M、F；2.5 秒不动隐藏；全屏的是整个外框。有声音没画面（常见于 H.265）时直接说明原因。
+    - 音频 `MusicCard.vue`（挂在 App.vue）：左下角小卡片，关掉 Files 也继续放，自动下一首；打开视频时暂停。音量记在 localStorage。
+    - 不转码、没有字幕、没有视频封面。
   - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

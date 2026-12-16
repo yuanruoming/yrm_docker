@@ -4,13 +4,13 @@
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { apiFetch } from '../../lib/api'
-import { useEscape } from '../../lib/escape'
 import { pictureUrl } from '../../lib/files'
 import { clampPan, fitSize, zoomAt } from '../../lib/photo'
+import ViewerFrame from './ViewerFrame.vue'
+import CannotShow from './CannotShow.vue'
 import { viewer } from './viewer'
-import { download, reveal, select } from './useFiles'
 
-const item = computed(() => viewer.list[viewer.index])
+const item = computed(() => (viewer.kind === 'photo' ? viewer.list[viewer.index] : null))
 const shown = shallowRef(null) // { item, width, height }; the last picture stays until the next one is known
 const fullUrl = ref('')
 const loaded = ref(false)
@@ -53,14 +53,14 @@ function preload() {
 }
 
 let timer = 0
-watch(() => viewer.open && item.value, async (it) => {
+watch(item, async (it) => {
   clearTimeout(timer)
-  if (!it) return
+  if (!it) return forget()
   let size = null
   try {
     size = await sizeOf(it)
   } catch { /* shown as failed */ }
-  if (!viewer.open || item.value !== it) return
+  if (item.value !== it) return
   Object.assign(view, { scale: 1, x: 0, y: 0 })
   shown.value = { item: it, ...(size || { width: 0, height: 0 }) }
   failed.value = !size
@@ -80,7 +80,6 @@ function onFailed() {
   preload()
 }
 
-// ---- Open / close ----
 const observer = new ResizeObserver(([entry]) => {
   Object.assign(area, { w: entry.contentRect.width, h: entry.contentRect.height })
   Object.assign(view, clampPan(view, box.value, area))
@@ -90,48 +89,29 @@ watch(stage, (el, old) => {
   if (el) observer.observe(el)
 })
 
-function close() {
-  // The list continues at the photo you were looking at.
-  if (item.value) {
-    select(item.value)
-    reveal.value = { path: item.value.path }
-  }
-  viewer.open = false
+function forget() {
   shown.value = null
   fullUrl.value = ''
   sizes.clear()
   for (const img of ahead.values()) img.src = ''
   ahead.clear()
 }
-useEscape(() => viewer.open, close)
 
 const canGo = (by) => !!viewer.list[viewer.index + by]
 function go(by) {
   if (canGo(by)) viewer.index += by
 }
 
-// Capture: the file list behind has the focus and uses the same keys.
-function onKey(e) {
-  if (e.key === 'Escape' || e.altKey || e.ctrlKey || e.metaKey) return
-  const run = {
-    ArrowLeft: () => go(-1),
-    ArrowRight: () => go(1),
-    Home: () => { viewer.index = 0 },
-    End: () => { viewer.index = viewer.list.length - 1 },
-    '+': () => zoom(1.4),
-    '=': () => zoom(1.4),
-    '-': () => zoom(1 / 1.4),
-  }[e.key]
-  e.stopPropagation()
-  if (!run) return
-  e.preventDefault()
-  run()
-}
-watch(() => viewer.open, (on) => window[on ? 'addEventListener' : 'removeEventListener']('keydown', onKey, true), { immediate: true })
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKey, true)
-  observer.disconnect()
-})
+const keys = (e) => ({
+  ArrowLeft: () => go(-1),
+  ArrowRight: () => go(1),
+  Home: () => { viewer.index = 0 },
+  End: () => { viewer.index = viewer.list.length - 1 },
+  '+': () => zoom(1.4),
+  '=': () => zoom(1.4),
+  '-': () => zoom(1 / 1.4),
+}[e.key])
+onUnmounted(() => observer.disconnect())
 
 // ---- Zoom and move ----
 const fromCenter = (e) => {
@@ -165,58 +145,35 @@ const boxStyle = computed(() => ({
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="pv">
-      <div v-if="viewer.open" class="pv" role="dialog" aria-modal="true">
-        <header class="pv-head">
-          <span class="pv-name">{{ item?.name }}</span>
-          <span class="pv-dim">{{ viewer.index + 1 }} / {{ viewer.list.length }}</span>
-          <span class="pv-space"></span>
-          <button class="icon-btn" @click="download([item])"><Icon name="pull" :size="16" /></button>
-          <button class="icon-btn" @click="close"><Icon name="x" :size="18" /></button>
-        </header>
-        <div
-          ref="stage"
-          class="pv-stage"
-          :class="{ zoomed: view.scale > 1, dragging: drag }"
-          @wheel.prevent="onWheel"
-          @dblclick="onDouble"
-          @pointerdown="onDown"
-          @pointermove="onMove"
-          @pointerup="drag = null"
-          @pointercancel="drag = null"
-        >
-          <div v-if="failed" class="pv-failed">
-            <Icon name="image" :size="40" :stroke="1.4" />
-            <p>This picture cannot be shown here.</p>
-            <button class="btn" @click="download([item])"><Icon name="pull" :size="14" /><span>Download</span></button>
-          </div>
-          <div v-else-if="shown" :key="shown.item.path" class="pv-box" :style="boxStyle">
-            <img v-if="!loaded" :src="pictureUrl('thumb', shown.item)" alt="" draggable="false" @error="(e) => (e.target.style.display = 'none')" />
-            <img v-if="fullUrl" v-show="loaded" :src="fullUrl" :alt="shown.item.name" draggable="false" @load="onLoaded" @error="onFailed" />
-          </div>
-        </div>
-        <button v-if="canGo(-1)" class="pv-go prev" @click="go(-1)"><Icon name="chevron" :size="24" /></button>
-        <button v-if="canGo(1)" class="pv-go next" @click="go(1)"><Icon name="chevron" :size="24" /></button>
+  <ViewerFrame kind="photo" :keys="keys">
+    <div
+      ref="stage"
+      class="pv-stage"
+      :class="{ zoomed: view.scale > 1, dragging: drag }"
+      @wheel.prevent="onWheel"
+      @dblclick="onDouble"
+      @pointerdown="onDown"
+      @pointermove="onMove"
+      @pointerup="drag = null"
+      @pointercancel="drag = null"
+    >
+      <CannotShow v-if="failed && item" :item="item" icon="image" text="This picture cannot be shown here." />
+      <div v-else-if="shown" :key="shown.item.path" class="pv-box" :style="boxStyle">
+        <img v-if="!loaded" :src="pictureUrl('thumb', shown.item)" alt="" draggable="false" @error="(e) => (e.target.style.display = 'none')" />
+        <img v-if="fullUrl" v-show="loaded" :src="fullUrl" :alt="shown.item.name" draggable="false" @load="onLoaded" @error="onFailed" />
       </div>
-    </Transition>
-  </Teleport>
+    </div>
+    <button v-if="canGo(-1)" class="pv-go prev" tabindex="-1" @click="go(-1)"><Icon name="chevron" :size="24" /></button>
+    <button v-if="canGo(1)" class="pv-go next" tabindex="-1" @click="go(1)"><Icon name="chevron" :size="24" /></button>
+  </ViewerFrame>
 </template>
 
 <style scoped>
-/* Above windows and the transfer card, below confirmations and toasts. */
-.pv { position: fixed; inset: 0; z-index: 72; display: flex; flex-direction: column; background: #06080d; color: var(--c-text); }
-.pv-head { flex: none; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 14px 0 20px; }
-.pv-name { min-width: 0; font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pv-dim { flex: none; font-size: var(--fs-sm); color: var(--c-text-3); font-variant-numeric: tabular-nums; }
-.pv-space { flex: 1; }
-.pv-head .icon-btn { flex: none; }
 .pv-stage { flex: 1; min-height: 0; margin-bottom: 14px; display: grid; place-items: center; overflow: hidden; touch-action: none; }
 .pv-stage.zoomed { cursor: grab; }
 .pv-stage.dragging { cursor: grabbing; }
 .pv-box { position: relative; flex: none; }
 .pv-box img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.pv-failed { display: flex; flex-direction: column; align-items: center; gap: 14px; color: var(--c-text-3); font-size: var(--fs-md); }
 .pv-go {
   position: absolute;
   top: 50%;
@@ -237,6 +194,4 @@ const boxStyle = computed(() => ({
 .pv-go.next { right: 18px; }
 .prev .ico { transform: rotate(90deg); }
 .next .ico { transform: rotate(-90deg); }
-.pv-enter-active, .pv-leave-active { transition: opacity 0.14s ease; }
-.pv-enter-from, .pv-leave-to { opacity: 0; }
 </style>

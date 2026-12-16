@@ -115,6 +115,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/files/view", s.handleFileView)
 			protected.Get("/files/thumb", s.handleFileThumb)
 			protected.Get("/files/picture", s.handleFilePicture)
+			protected.Get("/files/media", s.handleFileMedia)
 			protected.Post("/files/summary", s.handleFileSummary)
 			protected.Post("/files/zip", s.handleZipPrepare)
 			protected.Get("/files/zip/{id}", s.handleZipDownload)

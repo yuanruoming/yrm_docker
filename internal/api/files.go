@@ -110,11 +110,13 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-func attachment(name string) string {
-	if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+func attachment(name string) string { return contentDisposition("attachment", name) }
+
+func contentDisposition(how, name string) string {
+	if v := mime.FormatMediaType(how, map[string]string{"filename": name}); v != "" {
 		return v
 	}
-	return "attachment"
+	return how
 }
 
 // handleFileSummary tells what is affected and who is using it, before anything is changed.

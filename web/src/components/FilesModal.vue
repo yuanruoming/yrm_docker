@@ -7,6 +7,8 @@ import Icon from './Icon.vue'
 import FileList from './files/FileList.vue'
 import FileDialogs from './files/FileDialogs.vue'
 import PhotoViewer from './files/PhotoViewer.vue'
+import VideoViewer from './files/VideoViewer.vue'
+import PdfViewer from './files/PdfViewer.vue'
 import { breadcrumbs, fileSize, plural } from '../lib/files'
 import { openMenuForAnchor } from '../lib/menu'
 import { toast } from '../lib/toast'
@@ -144,6 +146,8 @@ async function reload() {
 
   <FileDialogs />
   <PhotoViewer />
+  <VideoViewer />
+  <PdfViewer />
 </template>
 
 <style scoped>

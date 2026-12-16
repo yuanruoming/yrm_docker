@@ -5,6 +5,13 @@ import { computed } from 'vue'
 const ICONS = {
   play: ['M6 4l14 8-14 8z'],
   stop: ['M6 6h12v12H6z'],
+  pause: ['M7 5h3v14H7z', 'M14 5h3v14h-3z'],
+  previous: ['M19 5v14L9 12z', 'M5 5v14'],
+  next: ['M5 5v14l10-7z', 'M19 5v14'],
+  volume: ['M11 5 6 9H2v6h4l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
+  'volume-off': ['M11 5 6 9H2v6h4l5 4z', 'M22 9l-6 6', 'M16 9l6 6'],
+  expand: ['M8 3H3v5', 'M16 3h5v5', 'M8 21H3v-5', 'M16 21h5v-5'],
+  shrink: ['M3 8h5V3', 'M21 8h-5V3', 'M3 16h5v5', 'M21 16h-5v5'],
   restart: ['M23 4v6h-6', 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10'],
   logs: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M16 13H8', 'M16 17H8', 'M10 9H8'],
   terminal: ['M4 17l6-6-6-6', 'M12 19h8'],
@@ -58,6 +65,8 @@ const ICONS = {
   user: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
 }
 
+const FILLED = new Set(['play', 'stop', 'pause', 'previous', 'next'])
+
 const props = defineProps({
   name: { type: String, required: true },
   size: { type: [Number, String], default: 15 },
@@ -65,7 +74,7 @@ const props = defineProps({
 })
 
 const paths = computed(() => ICONS[props.name] || [])
-const fill = computed(() => (props.name === 'play' || props.name === 'stop' ? 'currentColor' : 'none'))
+const fill = computed(() => (FILLED.has(props.name) ? 'currentColor' : 'none'))
 const strokeWidth = computed(() => (props.name === 'more' ? 3.2 : props.stroke))
 </script>
 

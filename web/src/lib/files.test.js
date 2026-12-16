@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, isPhoto, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage } from './files.js'
+import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, isPhoto, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage, viewKind } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -65,4 +65,11 @@ test('isPhoto', () => {
   assert.ok(!isPhoto({ name: 'a.svg' }))
   assert.ok(!isPhoto({ name: 'a.heic' }))
   assert.ok(!isPhoto({ name: 'album.jpg', dir: true }))
+})
+
+test('viewKind', () => {
+  const kind = (name, more) => viewKind({ name, ...more })
+  assert.deepEqual(['a.png', 'a.MKV', 'a.flac', 'a.PDF', 'a.zip', 'pdf'].map((n) => kind(n)), ['photo', 'video', 'audio', 'pdf', '', ''])
+  assert.equal(kind('a.pdf', { dir: true }), '')
+  assert.equal(kind('a.mp4', { broken: true }), '')
 })

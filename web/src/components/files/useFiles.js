@@ -2,12 +2,12 @@ import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog, noticeDialog } from '../../lib/confirm'
 import {
-  archiveName, deleteMessage, isArchive, isPhoto, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage,
+  archiveName, deleteMessage, fileIcon, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage, viewKind,
 } from '../../lib/files'
 import { toast } from '../../lib/toast'
 import { askConflicts, namesIn } from './conflicts'
 import { changed, startJob } from './jobs'
-import { openPhoto } from './viewer'
+import { openViewer } from './viewer'
 
 export const roots = ref([]) // [{ path, available }]
 export const path = ref('') // the folder that is open
@@ -261,8 +261,9 @@ export async function download(list) {
 
 export function openItem(item) {
   if (item.broken) return
+  const kind = viewKind(item)
   if (item.dir) openFolder(item.path)
-  else if (isPhoto(item)) openPhoto(item, siblings(item).filter(isPhoto))
+  else if (kind) openViewer(kind, item, siblings(item).filter((i) => viewKind(i) === kind))
   else if (isFile(item)) download([item])
 }
 
@@ -442,7 +443,7 @@ export function moreItems(list) {
 export function itemMenu(list, onUpload) {
   const into = acceptsNew(list)
   return [
-    list.length === 1 && (list[0].dir || isPhoto(list[0])) && { label: 'Open', icon: list[0].dir ? 'folder' : 'image', action: () => openItem(list[0]) },
+    list.length === 1 && (list[0].dir || viewKind(list[0])) && { label: 'Open', icon: fileIcon(list[0]), action: () => openItem(list[0]) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
     { sep: true },
     into && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(list[0].path) },

@@ -69,6 +69,15 @@ export const isPhoto = (item) => !item.dir && !item.broken && !item.special && P
 export const pictureUrl = (kind, item) =>
   `/api/files/${kind}?path=${encodeURIComponent(item.path)}&v=${item.size}-${encodeURIComponent(item.modified)}`
 
+// How a file opens in the page: photo | video | audio | pdf, or '' for a download.
+export function viewKind(item) {
+  if (isPhoto(item)) return 'photo'
+  if (item.dir || item.broken || item.special) return ''
+  return { film: 'video', music: 'audio' }[fileIcon(item)] || (/\.pdf$/i.test(item.name) ? 'pdf' : '')
+}
+
+export const mediaUrl = (item) => `/api/files/media?path=${encodeURIComponent(item.path)}`
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const SORTS = {
   name: (a, b) => collator.compare(a.name, b.name),
