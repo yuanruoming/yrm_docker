@@ -24,7 +24,7 @@ const maximized = ref(false)
 
 <template>
   <!-- v-show, not v-if: hiding keeps page, scroll and search state for the next open. -->
-  <div v-show="open" class="ws-backdrop" :class="{ maximized }">
+  <div v-show="open" class="ws-backdrop" :class="{ open, maximized }">
     <div class="ws-window" :class="{ maximized }">
       <aside class="ws-sidebar">
         <div class="ws-brand">

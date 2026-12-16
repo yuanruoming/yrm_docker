@@ -62,7 +62,7 @@ web/src/components/
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor(el, items, opts)；item 支持 sep / heading / disabled + hint / danger / status / meta；opts.search 开启搜索
-  ToastHost.vue (+ lib/toast.js) 全局 Toast（右上角，在窗口标题栏下方；右下角留给传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（右上角，固定 340×60，最多两行，悬停显示全文；有窗口挡着时移到标题栏下方；右下角留给传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
   BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
@@ -475,6 +475,8 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 2.2 批**（🧪 已推送，等待实测）
     - 右键文件夹有 `New Folder…` / `Upload Here…`（建 / 传到这个文件夹并自动展开）；弹窗标题写明位置 `New Folder in xxx`。顶部按钮仍作用于当前路径。自身项目文件夹不显示这两项（列表项 `readOnly`）。
     - 运行中（含 paused / restarting）的容器挂载的路径：移动、改名、删除一律拒绝，前端只有 OK 的提示（`noticeDialog`），后端 `refuseInUse` 再查一次（409）。复制、下载、压缩不限制。`/docker` 里的挂载连里面的文件也算；其他位置只有挂载的文件夹本身（及其上级）算，里面的照样能动（`mountUsers`）。连不上 Docker 时不拦。
+  - 2.2 实测：上传、使用中保护通过；New Folder 用户说「不理解」，待问清楚。
+  - **第 2.3 批**（🧪 已推送，等待实测）：Toast 固定大小；没有窗口挡着时贴顶部（18px），宽屏（≥1908px）有窗口时也贴顶部。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

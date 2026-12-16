@@ -43,8 +43,7 @@ function runAction(t) {
 .toast-stack {
   position: fixed;
   right: 18px;
-  /* Below the title bar of an open window, so its buttons stay free. */
-  top: max(76px, calc((100vh - var(--dock-space) - 16px - var(--win-h)) / 2 + 78px));
+  top: 18px;
   z-index: 110;
   display: flex;
   flex-direction: column;
@@ -57,8 +56,9 @@ function runAction(t) {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 240px;
-  max-width: min(420px, calc(100vw - 36px));
+  /* One size for every toast: room for two lines. Hovering shows the rest of a longer text. */
+  width: min(340px, calc(100vw - 36px));
+  min-height: 60px;
   padding: 10px 10px 10px 12px;
   border-radius: 14px;
   background: rgba(22, 27, 40, 0.96);
@@ -85,7 +85,16 @@ function runAction(t) {
 .tst.success .tst-ic { background: rgba(34, 197, 94, 0.2); color: #86efac; }
 .tst.error .tst-ic { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
 .tst.error { border-color: rgba(248, 113, 113, 0.35); }
-.tst-msg { flex: 1; min-width: 0; word-break: break-word; }
+.tst-msg {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tst:hover .tst-msg { -webkit-line-clamp: none; }
 .tst-act {
   flex: none;
   padding: 4px 10px;
@@ -119,13 +128,19 @@ function runAction(t) {
   border-top-color: #93c5fd;
   animation: tst-rot 0.8s linear infinite;
 }
-/* Wide screens: beside the window instead. */
-@media (min-width: 1800px) {
-  .toast-stack { top: 76px; }
-  .tst { max-width: min(420px, calc((100vw - var(--win-w)) / 2 - 30px)); }
-}
 @keyframes tst-rot { to { transform: rotate(360deg); } }
 
 .tst-enter-active, .tst-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
 .tst-enter-from, .tst-leave-to { opacity: 0; transform: translateX(16px); }
+</style>
+
+<!-- Not scoped: the position depends on the open window (WindowShell). -->
+<style>
+/* Below the window's title bar, so its buttons stay free. */
+body:has(.ws-backdrop.maximized.open) .toast-stack { top: 64px; }
+@media (max-width: 1907px) { /* from 1908px on, a toast fits beside the window */
+  body:has(.ws-backdrop.open:not(.maximized)) .toast-stack {
+    top: calc((100vh - var(--dock-space) - 16px - var(--win-h)) / 2 + 80px);
+  }
+}
 </style>
