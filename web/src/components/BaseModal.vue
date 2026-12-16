@@ -79,7 +79,8 @@ useEscape(() => props.open, () => emit('close'))
   gap: 12px;
   padding: 16px 16px 4px 20px;
 }
-.bm-title { font-size: var(--fs-lg); font-weight: 600; }
+.bm-title { min-width: 0; font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
+.bm-head .icon-btn { flex: none; }
 .bm-body {
   padding: 12px 20px 4px;
   display: flex;

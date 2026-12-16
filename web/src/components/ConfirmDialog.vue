@@ -93,12 +93,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   color: var(--c-accent-text);
 }
 .cf-icon.danger { background: var(--c-danger-soft); color: var(--c-danger-text); }
-.cf-title { font-size: var(--fs-lg); font-weight: 600; }
+/* Long names wrap and are never cut: you must see what you confirm. */
+.cf-title { max-width: 100%; font-size: var(--fs-lg); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .cf-msg {
   font-size: 13px;
   line-height: 1.5;
   color: var(--c-text-2);
-  word-break: break-word;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 .cf-actions {
