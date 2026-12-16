@@ -101,7 +101,7 @@ function rowContext(ev, item) {
 
 function blankContext(ev) {
   openContextMenu(ev, [
-    writable.value && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder() },
+    writable.value && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(path.value) },
     writable.value && { label: 'Upload…', icon: 'upload', action: () => emit('upload') },
     writable.value && { label: 'Upload Folder…', icon: 'upload', action: () => emit('upload-folder') },
     { sep: true },

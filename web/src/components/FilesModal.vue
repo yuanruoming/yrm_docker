@@ -121,7 +121,7 @@ async function reload() {
     <div class="fm">
       <div class="fm-tools">
         <button class="btn primary small" :disabled="!writable" @click="pickFiles()"><Icon name="upload" :size="13" /><span>Upload</span></button>
-        <button class="btn small" :disabled="!writable" @click="openNewFolder()"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
+        <button class="btn small" :disabled="!roots.some((r) => r.available)" @click="openNewFolder()"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
         <span class="fm-sep"></span>
         <button class="btn small" :disabled="!can.download(selection)" @click="download(selection)"><Icon name="pull" :size="13" /><span>Download</span></button>
         <button class="btn small" :disabled="!can.remove(selection)" @click="deleteItems(selection)"><Icon name="trash" :size="13" /><span>Delete</span></button>

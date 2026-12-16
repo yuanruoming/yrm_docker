@@ -282,16 +282,32 @@ async function inUse(list) {
 }
 
 // ---- New folder / rename / compress (same dialog) ----
-export const nameDialog = reactive({ open: false, mode: 'folder', items: [], dir: '', where: '', name: '', busy: false, error: '' })
+export const nameDialog = reactive({ open: false, mode: 'folder', items: [], dir: '', readOnly: false, name: '', busy: false, error: '' })
 
 function openNameDialog(mode, list, name, dir = list[0]?.parent) {
-  Object.assign(nameDialog, { open: true, mode, items: list, dir, where: nameOf(dir), name, busy: false, error: '' })
+  Object.assign(nameDialog, { open: true, mode, items: list, dir, readOnly: false, name, busy: false, error: '' })
 }
-export const openNewFolder = (dir = path.value) => openNameDialog('folder', [], '', dir)
+const acceptsNew = (list) => list.length === 1 && list[0].dir && !list[0].broken && !list[0].readOnly
+
+// dir is only where the dialog starts: another folder can be chosen in it.
+export function openNewFolder(dir) {
+  const list = selection.value
+  openNameDialog('folder', [], '', dir || (acceptsNew(list) ? list[0].path : path.value))
+}
 export async function openRename(item) {
   if (!(await inUse([item]))) openNameDialog('rename', [item], item.name)
 }
 export const openCompress = (list) => openNameDialog('compress', list, archiveName(list, nameOf(list[0].parent)))
+
+// Expands the folders down to a new item, or goes there when it is outside the open folder.
+function showItem(dir, name) {
+  if (isWithin(dir, path.value)) {
+    const next = new Map(folders.value)
+    for (let p = dir; !next.has(p); p = parentPath(p)) next.set(p, { items: [], writable: true })
+    folders.value = next
+  }
+  openFolder(isWithin(dir, path.value) ? path.value : dir, joinPath(dir, name))
+}
 
 export async function submitName() {
   const d = nameDialog
@@ -315,11 +331,7 @@ export async function submitName() {
       : ['/api/files/mkdir', { dir: d.dir, name }]
     await apiFetch(url, { method: 'POST', body: JSON.stringify(body) })
     d.open = false
-    // Created in a folder that is closed: open it, so the new one is seen.
-    if (!folders.value.has(d.dir) && folders.value.has(parentPath(d.dir))) {
-      folders.value = new Map(folders.value).set(d.dir, { items: [], writable: true })
-    }
-    if (folders.value.has(d.dir)) refresh(joinPath(d.dir, name))
+    showItem(d.dir, name)
   } catch (e) {
     d.error = e.message
   } finally {
@@ -412,7 +424,7 @@ export function moreItems(list) {
 
 // onUpload(folder) chooses files on the computer.
 export function itemMenu(list, onUpload) {
-  const into = list.length === 1 && list[0].dir && !list[0].broken && !list[0].readOnly
+  const into = acceptsNew(list)
   return [
     list.length === 1 && list[0].dir && { label: 'Open', icon: 'folder', action: () => openItem(list[0]) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },

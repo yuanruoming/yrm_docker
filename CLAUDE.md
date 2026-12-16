@@ -55,7 +55,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -475,8 +475,9 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 2.2 批**（🧪 已推送，等待实测）
     - 右键文件夹有 `New Folder…` / `Upload Here…`（建 / 传到这个文件夹并自动展开）；弹窗标题写明位置 `New Folder in xxx`。顶部按钮仍作用于当前路径。自身项目文件夹不显示这两项（列表项 `readOnly`）。
     - 运行中（含 paused / restarting）的容器挂载的路径：移动、改名、删除一律拒绝，前端只有 OK 的提示（`noticeDialog`），后端 `refuseInUse` 再查一次（409）。复制、下载、压缩不限制。`/docker` 里的挂载连里面的文件也算；其他位置只有挂载的文件夹本身（及其上级）算，里面的照样能动（`mountUsers`）。连不上 Docker 时不拦。
-  - 2.2 实测：上传、使用中保护通过；New Folder 用户说「不理解」，待问清楚。
+  - 2.2 实测：上传、使用中保护通过；New Folder 希望在弹窗里选建在哪个文件夹 → 2.4。
   - **第 2.3 批**（🧪 已推送，等待实测）：Toast 固定大小；没有窗口挡着时贴顶部（18px），宽屏（≥1908px）有窗口时也贴顶部。
+  - **第 2.4 批**（🧪 已推送，等待实测）：New Folder 弹窗里直接选位置（`files/FolderTree.vue`：所有位置的可展开文件夹树，点一行 = 选中并展开）。一开始选中列表里选中的那个文件夹，没选时是当前文件夹；建好后列表展开到新文件夹并选中，建在别处则跳过去。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
