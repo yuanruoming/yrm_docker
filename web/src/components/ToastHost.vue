@@ -42,12 +42,13 @@ function runAction(t) {
 <style scoped>
 .toast-stack {
   position: fixed;
-  right: 18px;
+  /* Centered: the top right corner holds the buttons of the windows. */
+  left: 50%;
   top: 18px;
+  transform: translateX(-50%);
   z-index: 110;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
 }
@@ -56,10 +57,10 @@ function runAction(t) {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* One size for every toast: room for two lines. Hovering shows the rest of a longer text. */
+  /* Same width for every toast, at most two lines. Hovering shows the rest of a longer text. */
   width: min(340px, calc(100vw - 36px));
-  min-height: 60px;
-  padding: 10px 10px 10px 12px;
+  min-height: 44px;
+  padding: 8px 10px 8px 12px;
   border-radius: 14px;
   background: rgba(22, 27, 40, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -131,16 +132,5 @@ function runAction(t) {
 @keyframes tst-rot { to { transform: rotate(360deg); } }
 
 .tst-enter-active, .tst-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
-.tst-enter-from, .tst-leave-to { opacity: 0; transform: translateX(16px); }
-</style>
-
-<!-- Not scoped: the position depends on the open window (WindowShell). -->
-<style>
-/* Below the window's title bar, so its buttons stay free. */
-body:has(.ws-backdrop.maximized.open) .toast-stack { top: 64px; }
-@media (max-width: 1907px) { /* from 1908px on, a toast fits beside the window */
-  body:has(.ws-backdrop.open:not(.maximized)) .toast-stack {
-    top: calc((100vh - var(--dock-space) - 16px - var(--win-h)) / 2 + 80px);
-  }
-}
+.tst-enter-from, .tst-leave-to { opacity: 0; transform: translateY(-12px); }
 </style>
