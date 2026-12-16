@@ -381,7 +381,7 @@ export async function deleteItems(list) {
   const one = list.length === 1
   const what = one ? list[0].name : plural(list.length, 'item')
   let pending = 0
-  const slow = setTimeout(() => { pending = toast.progress(`Checking ${what}…`) }, 400)
+  const slow = setTimeout(() => { pending = toast.progress(`Checking ${what}…`, { name: what }) }, 400)
   try {
     const { summary, usedBy } = await summarize(paths)
     clearTimeout(slow)
@@ -396,9 +396,9 @@ export async function deleteItems(list) {
       confirmText: 'Delete',
       danger: true,
     }))) return
-    pending = toast.progress(`Deleting ${what}…`)
+    pending = toast.progress(`Deleting ${what}…`, { name: what })
     await apiFetch('/api/files/delete', { method: 'POST', body: JSON.stringify({ paths }) })
-    toast.success(`${what} deleted`, { replace: pending })
+    toast.success(`${what} deleted`, { replace: pending, name: what })
   } catch (e) {
     toast.error(`Could not delete ${what}: ${e.message}`, { replace: pending })
   } finally {

@@ -231,7 +231,7 @@ export async function runContainerAction(c, action) {
   try {
     await apiFetch(`/api/docker/containers/${encodeURIComponent(c.id)}/${action}`, { method: 'POST' })
     const done = { start: 'started', stop: 'stopped', restart: 'restarted', remove: 'deleted' }[action] || 'done'
-    toast.success(`${c.name} ${done}`)
+    toast.success(`${c.name} ${done}`, { name: c.name })
     if (action === 'remove' && view.value?.kind === 'container' && view.value.id === c.id) closeDetail()
     await loadData()
   } catch (e) {
@@ -282,40 +282,40 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ad
 }
 
 // ---------------------------------------------------------------- task runner (progress modal)
+// say: the words of the toasts — "Starting x…", "x started", "Could not start x".
 const COMPOSE_TASKS = {
   up: {
+    say: ['Starting', 'started', 'start'],
     title: 'Start project',
     steps: [{ label: 'Preparing images', match: /Pull|Build/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
-    done: 'Project is up and running.',
   },
   build: {
+    say: ['Building', 'built and started', 'build'],
     title: 'Build project',
     steps: [{ label: 'Building images', match: /Build|#\d/i }, { label: 'Starting containers', match: /Creat|Start|Running|Recreat/i }],
-    done: 'Images built and containers started.',
   },
-  stop: { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
-  restart: { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
-  'svc-up': { title: 'Start service', steps: [{ label: 'Starting service' }], done: 'Service is running.' },
-  'svc-stop': { title: 'Stop service', steps: [{ label: 'Stopping service' }], done: 'Service stopped.' },
-  'svc-restart': { title: 'Restart service', steps: [{ label: 'Restarting service' }], done: 'Service restarted.' },
-  pull: { title: 'Pull images', steps: [{ label: 'Pulling images' }], done: null },
+  stop: { say: ['Stopping', 'stopped', 'stop'], title: 'Stop project', steps: [{ label: 'Stopping containers' }] },
+  restart: { say: ['Restarting', 'restarted', 'restart'], title: 'Restart project', steps: [{ label: 'Restarting containers' }] },
+  'svc-up': { say: ['Starting', 'started', 'start'], title: 'Start service', steps: [{ label: 'Starting service' }] },
+  'svc-stop': { say: ['Stopping', 'stopped', 'stop'], title: 'Stop service', steps: [{ label: 'Stopping service' }] },
+  'svc-restart': { say: ['Restarting', 'restarted', 'restart'], title: 'Restart service', steps: [{ label: 'Restarting service' }] },
   update: {
+    say: ['Updating', '', 'update'],
     title: 'Update project',
     steps: [{ label: 'Pulling new images' }, { label: 'Recreating containers', match: /\$ docker compose up/ }],
-    done: null,
   },
-  'ext-start': { title: 'Start project', steps: [{ label: 'Starting containers' }], done: 'All containers started.' },
-  'ext-stop': { title: 'Stop project', steps: [{ label: 'Stopping containers' }], done: 'All containers stopped.' },
-  'ext-restart': { title: 'Restart project', steps: [{ label: 'Restarting containers' }], done: 'All containers restarted.' },
+  'ext-start': { say: ['Starting', 'started', 'start'], title: 'Start project', steps: [{ label: 'Starting containers' }] },
+  'ext-stop': { say: ['Stopping', 'stopped', 'stop'], title: 'Stop project', steps: [{ label: 'Stopping containers' }] },
+  'ext-restart': { say: ['Restarting', 'restarted', 'restart'], title: 'Restart project', steps: [{ label: 'Restarting containers' }] },
   delete: {
+    say: ['Deleting', 'deleted', 'delete'],
     title: 'Delete project',
     steps: [{ label: 'Removing containers & networks' }, { label: 'Deleting project folder', match: /\$ rm -rf/ }],
-    done: 'Project deleted.',
   },
   down: {
+    say: ['Shutting down', 'shut down', 'shut down'],
     title: 'Shut down project',
     steps: [{ label: 'Stopping containers', match: /Stop/i }, { label: 'Removing containers & networks', match: /Remov/i }],
-    done: 'Project stopped and removed.',
   },
 }
 
@@ -323,8 +323,11 @@ const COMPOSE_TASKS = {
 const IDLE_TASK = { open: false, title: '', subtitle: '', steps: [], running: false, ok: null, summary: '', output: '' }
 export const task = shallowRef(IDLE_TASK)
 
-function taskLabel(t) {
-  return t.subtitle ? `${t.title} · ${t.subtitle}` : t.title
+// Short name for toasts: the service of "project › service", the folder of a path.
+const taskName = (t) => t.name || t.subtitle.split(/ › |\//).pop()
+
+function progressToast(t) {
+  return toast.progress(`${t.say[0]} ${taskName(t)}…`, { name: taskName(t), onClick: () => showTask(t) })
 }
 
 function newTask(fields) {
@@ -340,7 +343,7 @@ export function hideTask() {
   const t = task.value
   t.open = false
   if (t.running && !t.progressToast) {
-    t.progressToast = toast.progress(`${taskLabel(t)}…`, { onClick: () => showTask(t) })
+    t.progressToast = progressToast(t)
   }
 }
 
@@ -358,8 +361,8 @@ function finishTask(t) {
   // The outcome is always a toast; "View details" only when the window is hidden.
   const visible = t.open && task.value === t
   const first = (t.summary || '').split('\n')[0]
-  if (t.ok) toast.success(`${taskLabel(t)}: ${first}`, { replace })
-  else toast.error(`${taskLabel(t)} failed. ${first}`, visible ? {} : { replace, action: { label: 'View details', fn: () => showTask(t) } })
+  if (t.ok) toast.success(`${taskName(t)} ${first}`, { replace, name: taskName(t) })
+  else toast.error(`Could not ${t.say[2]} ${taskName(t)}: ${first}`, visible ? {} : { replace, action: { label: 'View details', fn: () => showTask(t) } })
 }
 
 function summarizeError(out) {
@@ -370,15 +373,8 @@ function summarizeError(out) {
   return pick.join('\n') || 'The command failed.'
 }
 
-function summarizePull(out) {
-  return /Download complete|Pull complete|Downloaded newer/i.test(out)
-    ? 'New images downloaded. Stop and start the project to use them.'
-    : 'All images are already up to date.'
-}
-
 function summarizeUpdate(out) {
-  const m = /\[result\] updated: (.+)/.exec(out)
-  return m ? `Updated to the latest image: ${m[1].trim()}.` : 'Already up to date. Nothing changed.'
+  return /\[result\] updated: /.test(out) ? 'updated' : 'is up to date'
 }
 
 async function getCsrfHeader() {
@@ -428,9 +424,10 @@ async function resumeTasks() {
 }
 
 async function followStream(kind, subtitle, quiet, open) {
-  const def = COMPOSE_TASKS[kind] || { title: kind, steps: [{ label: 'Running' }], done: 'Done.' }
+  const def = COMPOSE_TASKS[kind] || { say: ['Running', 'finished', 'finish'], title: kind, steps: [{ label: 'Running' }] }
   const matchers = def.steps.map((st) => st.match || null)
   const fields = {
+    say: def.say,
     title: def.title,
     subtitle,
     steps: def.steps.map((st, i) => ({ label: st.label, state: i === 0 ? 'active' : 'pending' })),
@@ -438,7 +435,7 @@ async function followStream(kind, subtitle, quiet, open) {
   let t
   if (quiet) {
     t = reactive({ open: false, running: true, ok: null, summary: '', output: '', progressToast: 0, ...fields })
-    t.progressToast = toast.progress(`${taskLabel(t)}…`, { onClick: () => showTask(t) })
+    t.progressToast = progressToast(t)
   } else {
     t = newTask(fields)
   }
@@ -483,9 +480,7 @@ async function followStream(kind, subtitle, quiet, open) {
   t.ok = ok
   t.summary = !ok
     ? summarizeError(t.output)
-    : kind === 'pull' ? summarizePull(t.output)
-      : kind === 'update' ? summarizeUpdate(t.output)
-        : def.done
+    : kind === 'update' ? summarizeUpdate(t.output) : def.say[1]
   finishTask(t)
   await loadData()
   return ok
@@ -555,6 +550,8 @@ async function selfUpdate(p) {
   }))) return
 
   const t = newTask({
+    say: COMPOSE_TASKS.update.say,
+    name: 'yrm_docker',
     title: 'Update yrm_docker',
     subtitle: p.name,
     steps: [
@@ -605,12 +602,12 @@ async function selfUpdate(p) {
     if (st.bootId !== startBoot) {
       const change = versionChange(startVersion, st.version || '')
       rememberUpdateResult(change ? `yrm_docker updated: ${change}` : `yrm_docker restarted · ${st.version || ''}`)
-      succeed('yrm_docker was updated and restarted. Reloading the page…')
+      succeed('updated. Reloading…')
       setTimeout(() => window.location.reload(), 2500)
       return
     }
     if (st.finished) {
-      if (st.ok) succeed('Already up to date. Nothing changed.')
+      if (st.ok) succeed('is up to date')
       else fail(summarizeError(st.log || ''))
       return
     }
@@ -785,9 +782,9 @@ export async function checkImageUpdates() {
     imageCheck.lastChecked = result.lastChecked || imageCheck.lastChecked
     await loadData(true)
     let msg = result.available
-      ? `${result.available} image update${result.available === 1 ? '' : 's'} available`
+      ? `${result.available} update${result.available === 1 ? '' : 's'} available`
       : 'All images are up to date'
-    if (result.failed) msg += ` · ${result.failed} could not be checked`
+    if (result.failed) msg += ` · ${result.failed} failed`
     toast.success(msg, { replace: pt })
   } catch (e) {
     toast.error(`Check failed: ${e.message}`, { replace: pt })
@@ -799,10 +796,10 @@ export async function checkImageUpdates() {
 // Pull the newer version of a tag. Containers keep the old image until their project is updated.
 export async function pullImageUpdate(img) {
   const tag = img.repoTags[0]
-  const pt = toast.progress(`Pulling ${tag}…`)
+  const pt = toast.progress(`Pulling ${tag}…`, { name: tag })
   try {
     await apiFetch('/api/docker/images/pull', { method: 'POST', body: JSON.stringify({ image: tag }) })
-    toast.success(`${tag} pulled. Update its Compose project to use it.`, { replace: pt })
+    toast.success(`${tag} pulled`, { replace: pt, name: tag })
     await loadData(true)
   } catch (e) {
     toast.error(`Pull failed: ${e.message}`, { replace: pt })
@@ -954,7 +951,7 @@ export async function createNetwork() {
       body: JSON.stringify({ name, subnet: netDialog.subnet, gateway: netDialog.gateway, internal: netDialog.internal, driver: 'bridge' }),
     })
     netDialog.open = false
-    toast.success(`Network ${name} created`)
+    toast.success(`Network ${name} created`, { name })
     await loadData()
   } catch (e) {
     netDialog.error = `Could not create network: ${e.message}`
@@ -972,7 +969,7 @@ export async function removeNetwork(n) {
   }))) return
   try {
     await apiFetch(`/api/docker/networks/${encodeURIComponent(n.id)}`, { method: 'DELETE' })
-    toast.success(`Network ${n.name} deleted`)
+    toast.success(`Network ${n.name} deleted`, { name: n.name })
     await loadData()
   } catch (e) {
     toast.error(`Could not delete network: ${e.message}`)

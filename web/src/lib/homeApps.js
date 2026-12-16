@@ -110,8 +110,8 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
       action: { label: 'Undo', fn: () => undoCreated(created) },
     })
   } else if (!silentWhenNone) {
-    const why = skipped[0]?.reason === 'already on Home' ? 'It is already on Home.' : 'No web port is published.'
-    toast.info(`Nothing to add. ${why}`)
+    const why = skipped[0]?.reason === 'already on Home' ? 'Already on Home' : 'No web port is published'
+    toast.info(why)
   }
   return { created, skipped }
 }

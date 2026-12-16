@@ -118,7 +118,7 @@ async function saveYaml() {
     yaml.value = draft.value
     editing.value = false
     await checkPending(p.value)
-    if (running.value && changed.value.length) toast.success('Saved. Use Build in the ••• menu to apply the changes.')
+    if (running.value && changed.value.length) toast.success('Saved. Use ••• › Build to apply.')
     else toast.success('Compose file saved.')
     loadData()
   } catch (e) {
@@ -131,7 +131,7 @@ async function saveYaml() {
 // .env saved: same follow-up as a YAML save (Build badge if it changes running services).
 async function onEnvSaved() {
   await checkPending(p.value)
-  if (running.value && changed.value.length) toast.success('.env saved. Use Build in the ••• menu to apply it.')
+  if (running.value && changed.value.length) toast.success('.env saved. Use ••• › Build to apply.')
   else toast.success('.env saved.')
 }
 

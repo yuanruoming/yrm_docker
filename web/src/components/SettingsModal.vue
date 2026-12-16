@@ -247,8 +247,8 @@ async function saveAccount() {
     accountDialog.value = ''
     Object.assign(accountForm, emptyAccountForm())
     toast.success(kind === 'username'
-      ? 'Username updated. Other devices were signed out.'
-      : 'Password updated. Other devices were signed out.')
+      ? 'Username updated'
+      : 'Password updated')
   } catch (e) {
     accountError.value = e.message || 'Update failed'
   } finally {

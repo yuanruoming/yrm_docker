@@ -26,13 +26,13 @@ export function versionLabel(v) {
 }
 
 // What changed between two builds, as short as possible: "0977717 → 1a2b3c4"
-// when only the commit moved, the full labels when the release tag moved too.
+// when only the commit moved, the release tags when those moved.
 export function versionChange(from, to) {
   const a = parse(from)
   const b = parse(to)
   if (from === to) return ''
   if (a.tag === b.tag && a.commit && b.commit) return `${a.commit} → ${b.commit}`
-  return `${from} → ${to}`
+  return `${a.tag} → ${b.tag}`
 }
 
 // The page reloads after a self-update; the result toast is shown after the reload.

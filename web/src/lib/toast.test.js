@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { toast, toastState } from './toast.js'
+import { splitName, toast, toastState } from './toast.js'
 
 const shown = () => toastState.items.map((t) => [t.id, t.kind, t.message])
 
@@ -16,4 +16,10 @@ test('a result replaces its progress toast in place', () => {
   assert.deepEqual(shown(), [[b, 'progress', 'Stopping b…'], [c, 'error', 'a failed']])
   toast.dismiss(b)
   toast.dismiss(c)
+})
+
+test('splitName finds the part that may be shortened', () => {
+  assert.deepEqual(splitName('Stopping web…', 'web'), ['Stopping ', 'web…', ''])
+  assert.deepEqual(splitName('web stopped', 'web'), ['', 'web', ' stopped'])
+  assert.deepEqual(splitName('Saved', ''), ['Saved'])
 })

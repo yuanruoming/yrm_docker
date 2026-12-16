@@ -11,6 +11,7 @@ function push(kind, message, opts = {}) {
   const fields = {
     kind,
     message,
+    name: opts.name || '', // part of the message that is shortened when the line is full
     action: opts.action || null, // { label, fn }
     onClick: opts.onClick || null,
   }
@@ -60,6 +61,15 @@ export function dismiss(id) {
 export function updateToast(id, message) {
   const item = toastState.items.find((t) => t.id === id)
   if (item) item.message = message
+}
+
+// "Stopping web…" with the name "web" → ['Stopping ', 'web…', '']
+// (a final … belongs to the name, or a shortened name would end in two)
+export function splitName(message, name) {
+  const at = name ? message.indexOf(name) : -1
+  if (at < 0) return [message]
+  const rest = message.slice(at + name.length)
+  return rest === '…' ? [message.slice(0, at), `${name}…`, ''] : [message.slice(0, at), name, rest]
 }
 
 export const toast = {

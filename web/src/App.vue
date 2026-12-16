@@ -175,7 +175,7 @@ async function launchApp(app) {
     if (!ok) return
     // Open the tab right away (still counts as a user click), point it at the app once started.
     const win = app.openNewTab !== false ? window.open('', '_blank') : null
-    const pending = toast.progress(`Starting ${app.name}…`)
+    const pending = toast.progress(`Starting ${app.name}…`, { name: app.name })
     try {
       await apiFetch(`/api/docker/containers/${encodeURIComponent(st.containerId)}/start`, { method: 'POST' })
       await new Promise((r) => setTimeout(r, 1500)) // give the service a moment to listen
@@ -233,7 +233,7 @@ function handleLoggedOut() {
 async function setPinned(app, pinned) {
   try {
     await apiFetch(`/api/apps/${app.id}/pin`, { method: 'POST', body: JSON.stringify({ pinned }) })
-    toast.success(pinned ? `${app.name} pinned to Dock` : `${app.name} removed from Dock`)
+    toast.success(pinned ? `${app.name} pinned to Dock` : `${app.name} removed from Dock`, { name: app.name })
     await loadBootstrap()
   } catch (e) {
     toast.error(e.message || 'Failed to update app')
@@ -249,7 +249,7 @@ async function deleteApp(app) {
   }))) return
   try {
     await apiFetch(`/api/apps/${app.id}`, { method: 'DELETE' })
-    toast.success(`${app.name} deleted`)
+    toast.success(`${app.name} deleted`, { name: app.name })
     await loadBootstrap()
   } catch (e) {
     toast.error(e.message || 'Delete failed')

@@ -1,5 +1,5 @@
 <script setup>
-import { toastState, dismiss, pauseToast, resumeToast } from '../lib/toast'
+import { toastState, dismiss, pauseToast, resumeToast, splitName } from '../lib/toast'
 import Icon from './Icon.vue'
 
 function clickBody(t) {
@@ -34,7 +34,8 @@ function runAction(t) {
           <span v-if="t.kind === 'progress'" class="tst-spin"></span>
           <Icon v-else :name="t.kind === 'success' ? 'check' : t.kind === 'error' ? 'alert' : 'alert'" :size="15" :stroke="2.4" />
         </span>
-        <span class="tst-msg">{{ t.message }}</span>
+        <span v-if="t.name" class="tst-msg parts"><span v-for="(part, i) in splitName(t.message, t.name)" :key="i">{{ part }}</span></span>
+        <span v-else class="tst-msg">{{ t.message }}</span>
         <button v-if="t.action" class="tst-act" @click.stop="runAction(t)">{{ t.action.label }}</button>
         <button v-if="t.kind !== 'progress'" class="tst-x" @click.stop="dismiss(t.id)">
           <Icon name="x" :size="13" />
@@ -63,7 +64,7 @@ function runAction(t) {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* Same width for every toast, at most two lines. Hovering shows the rest of a longer text. */
+  /* Same width for every toast: one line, errors up to two. Hovering shows the rest of a longer text. */
   width: 100%;
   min-height: 44px;
   padding: 8px 10px 8px 12px;
@@ -98,10 +99,16 @@ function runAction(t) {
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
 }
+.tst.error .tst-msg { -webkit-line-clamp: 2; }
+/* Only the name gives way, so what happened to it always stays readable. */
+.tst-msg.parts { display: flex; white-space: pre; }
+.tst-msg.parts span { flex: none; }
+.tst-msg.parts span:nth-child(2) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tst:hover .tst-msg { -webkit-line-clamp: none; }
+.tst:hover .tst-msg.parts { display: block; white-space: pre-wrap; }
 .tst-act {
   flex: none;
   padding: 4px 10px;

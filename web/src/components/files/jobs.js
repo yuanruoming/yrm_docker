@@ -17,7 +17,7 @@ export function notifyChanged(dirs, select = '') {
 
 function finish(job) {
   if (job.state === 'error') toast.error(job.error)
-  else if (job.state === 'done') toast.success(jobDone(job))
+  else if (job.state === 'done') toast.success(jobDone(job), { name: job.count === 1 ? job.name : '' })
   notifyChanged([job.source, job.dest], job.state === 'done' && job.result ? joinPath(job.dest, job.result) : '')
 }
 
