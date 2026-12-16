@@ -48,6 +48,10 @@ func writeFileError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, files.ErrOutside), errors.Is(err, files.ErrProtected), errors.Is(err, files.ErrReadOnly):
 		status = http.StatusForbidden
+	case errors.Is(err, files.ErrTooLarge):
+		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, files.ErrNotText):
+		status = http.StatusUnsupportedMediaType
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
 		status, msg = http.StatusRequestTimeout, "connection lost"
 	case errors.Is(err, fs.ErrNotExist):
@@ -280,6 +284,7 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 			writeFileError(w, err)
 			return
 		}
+		s.favoriteMoved(p, "")
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

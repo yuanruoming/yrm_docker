@@ -35,6 +35,17 @@ export function rootLabel(root, roots) {
   return roots.some((r) => r !== root && baseName(r) === baseName(root)) ? root : baseName(root)
 }
 
+// Folder names for the sidebar; the folder around it is added when two have the same name.
+export function favoriteLabels(paths) {
+  return paths.map((path) => ({
+    path,
+    label: paths.some((p) => p !== path && baseName(p) === baseName(path)) ? `${baseName(path)} (${baseName(parentPath(path))})` : baseName(path),
+  }))
+}
+
+// Where a search result is, seen from the folder that was searched.
+export const placeOf = (parent, base) => (parent === base ? '' : parent.slice(base.length + 1))
+
 // [{ name, path }] from the root down to path.
 export function breadcrumbs(path, root, label) {
   const out = [{ name: label, path: root }]

@@ -433,6 +433,7 @@ func (m *Manager) tryRename(j *job, it JobItem, dst *os.Root, dstRel string) (bo
 		applyOwner(dst, target, old, old.Mode().Perm())
 	}
 	j.created(name)
+	m.moved(it.Path, filepath.Join(j.dest, name))
 	return true, nil
 }
 
@@ -489,6 +490,7 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	if err := src.RemoveAll(rel); err != nil {
 		return fmt.Errorf("copied, but the original could not be removed: %w", err)
 	}
+	m.moved(it.Path, filepath.Join(j.dest, name))
 	return nil
 }
 

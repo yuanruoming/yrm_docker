@@ -4,17 +4,15 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import ViewerFrame from './ViewerFrame.vue'
-import CannotShow from './CannotShow.vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { countLines, indent, indentUnit, wrapsByDefault } from '../../lib/textEdit'
 import { toast } from '../../lib/toast'
 import { refresh } from './useFiles'
-import { viewer } from './viewer'
+import { loadText, textFile, viewer } from './viewer'
 
 const item = computed(() => (viewer.kind === 'text' ? viewer.list[viewer.index] : null))
 const file = ref(null) // { content, version, locked }
-const error = ref('')
 const editing = ref(false)
 const draft = ref('')
 const saving = ref(false)
@@ -28,29 +26,14 @@ const numbers = computed(() => Array.from({ length: lines.value }, (_, i) => i +
 
 const syncGutter = () => { if (gutter.value && body.value) gutter.value.style.transform = `translateY(${-body.value.scrollTop}px)` }
 
-async function load() {
-  const it = item.value
-  const url = `/api/files/text?path=${encodeURIComponent(it.path)}`
-  try {
-    const data = await apiFetch(url)
-    if (item.value !== it) return
-    file.value = data
-    error.value = ''
-    await nextTick()
-    body.value?.focus({ preventScroll: true })
-  } catch (e) {
-    if (item.value === it) error.value = `${e.message}.`
-  }
-}
-
-watch(item, (it) => {
-  file.value = null
-  error.value = ''
+watch(item, async (it) => {
   editing.value = false
+  file.value = it ? textFile.value : null
   if (!it) return
   wrap.value = wrapsByDefault(it.name)
-  load()
-})
+  await nextTick()
+  body.value?.focus({ preventScroll: true })
+}, { immediate: true })
 
 // Keeps the place in the file when the element changes.
 async function setEditing(on) {
@@ -113,8 +96,12 @@ async function save(force = false) {
     danger: true,
   })
   if (answer === 'other') {
-    editing.value = false
-    load()
+    try {
+      file.value = await loadText(item.value)
+      editing.value = false
+    } catch (e) {
+      toast.error(`Could not reload ${name}: ${e.message}`, { name })
+    }
   } else if (answer) {
     save(true)
   }
@@ -155,7 +142,7 @@ onUnmounted(() => listen(false))
 <template>
   <ViewerFrame kind="text" count="" :keys="keys" :before-close="mayLeave">
     <template #actions>
-      <template v-if="file && !error">
+      <template v-if="file">
         <template v-if="editing">
           <button class="btn small" :disabled="saving" @click="setEditing(false)">Cancel</button>
           <button class="btn small primary" :class="{ busy: saving }" :disabled="saving || !dirty" @click="save()">Save</button>
@@ -165,8 +152,7 @@ onUnmounted(() => listen(false))
         <button class="icon-btn" :class="{ 'tv-on': wrap }" tabindex="-1" @click="toggleWrap"><Icon name="wrap" :size="16" /></button>
       </template>
     </template>
-    <div v-if="error && item" class="tv-error"><CannotShow :item="item" icon="logs" :text="error" /></div>
-    <div v-else class="tv" :class="{ wrap }">
+    <div class="tv" :class="{ wrap }">
       <template v-if="file">
         <div v-if="!wrap" class="tv-gutter"><pre ref="gutter">{{ numbers }}</pre></div>
         <textarea v-if="editing" ref="body" v-model="draft" class="tv-body" :readonly="saving" spellcheck="false" autocomplete="off" @scroll="syncGutter"></textarea>
@@ -191,7 +177,6 @@ onUnmounted(() => listen(false))
 .tv-body { flex: 1; min-width: 0; overflow: auto; border: none; border-radius: 0; outline: none; resize: none; background: none; color: #e2e8f0; white-space: pre; }
 .tv.wrap .tv-body { padding: 14px 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea.tv-body { background: #0e1420; }
-.tv-error { flex: 1; display: grid; place-items: center; }
 .tv-note { flex: none; font-size: var(--fs-sm); color: var(--c-text-3); }
 .tv-on { color: var(--c-accent-text); }
 </style>

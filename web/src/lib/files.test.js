@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, isPhoto, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage, viewKind } from './files.js'
+import { archiveName, breadcrumbs, deleteMessage, favoriteLabels, fileIcon, fileSize, isArchive, isPhoto, jobDone, jobLabel, parentPath, placeOf, rootLabel, rootOf, sortItems, usedByMessage, viewKind } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -23,6 +23,12 @@ test('location names', () => {
   const roots = ['/data', '/mnt/a/photos', '/mnt/b/photos']
   assert.equal(rootLabel('/data', roots), 'data')
   assert.equal(rootLabel('/mnt/a/photos', roots), '/mnt/a/photos')
+})
+
+test('favorites and search results', () => {
+  assert.deepEqual(favoriteLabels(['/data/a/photos', '/data/b/photos', '/data/x']).map((f) => f.label), ['photos (a)', 'photos (b)', 'x'])
+  assert.equal(placeOf('/data/a/b', '/data/a'), 'b')
+  assert.equal(placeOf('/data/a', '/data/a'), '')
 })
 
 test('folders first, numbers in order', () => {

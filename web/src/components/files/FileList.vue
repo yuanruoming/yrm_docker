@@ -2,9 +2,11 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { openContextMenu } from '../../lib/menu'
-import { fileIcon, fileSize, fileTime, isPhoto, pictureUrl } from '../../lib/files'
+import { fileIcon, fileSize, fileTime, isPhoto, pictureUrl, placeOf } from '../../lib/files'
+import { favoriteItem } from './favorites'
+import { search, searching } from './search'
 import {
-  can, collapse, cursor, deleteItems, expand, goUp, isExpanded, itemMenu, items, layout, listError, loaded, openItem,
+  activeRoot, can, collapse, cursor, deleteItems, expand, goUp, isExpanded, itemMenu, items, layout, listError, loaded, openItem,
   openNewFolder, openRename, path, refresh, reveal, rows, select, selectAll, selected, selection, selectTo, sort, sortBy,
   toggle, writable,
 } from './useFiles'
@@ -25,7 +27,7 @@ function onScroll(e) {
 const grid = computed(() => layout.value === 'grid')
 const noThumb = ref(new Set()) // addresses of pictures that could not be read
 
-watch([path, layout], () => {
+watch([path, layout, () => search.text], () => {
   noThumb.value = new Set()
   limit.value = PAGE
   if (bodyRef.value) bodyRef.value.scrollTop = 0
@@ -64,14 +66,14 @@ function moveLine(dir, extend) {
 
 function right() {
   const at = current()
-  if (!at?.dir || at.broken) return
+  if (!at?.dir || at.broken || searching.value) return
   if (!isExpanded(at.path)) expand(at)
   else if (rows.value[rows.value.indexOf(at) + 1]?.parent === at.path) move(1)
 }
 
 function left() {
   const at = current()
-  if (!at) return
+  if (!at || searching.value) return
   if (at.dir && isExpanded(at.path)) collapse(at)
   else go(rows.value.find((it) => it.path === at.parent))
 }
@@ -111,12 +113,14 @@ function rowContext(ev, item) {
 }
 
 function blankContext(ev) {
+  if (searching.value) return openContextMenu(ev, [{ label: 'Refresh', icon: 'restart', action: () => refresh() }])
   openContextMenu(ev, [
     writable.value && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(path.value) },
     writable.value && { label: 'Upload…', icon: 'upload', action: () => emit('upload') },
     writable.value && { label: 'Upload Folder…', icon: 'upload', action: () => emit('upload-folder') },
     { sep: true },
     items.value.length > 0 && { label: 'Select All', icon: 'check', action: () => { select(); selectAll() } },
+    path.value && path.value !== activeRoot.value && favoriteItem(path.value),
     { label: 'Refresh', icon: 'restart', action: () => refresh() },
   ])
 }
@@ -147,10 +151,13 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
 </script>
 
 <template>
-  <div class="fl" @dragenter="onDragEnter" @dragleave="onDragLeave" @dragover="onDragOver" @drop="onDrop">
+  <div class="fl" :class="{ searching: searching && !grid }" @dragenter="onDragEnter" @dragleave="onDragLeave" @dragover="onDragOver" @drop="onDrop">
     <div class="fl-head" :class="{ grid }">
       <span v-if="grid">Sort by</span>
-      <button v-for="c in COLS" :key="c.key" :class="[c.key, { on: sort.key === c.key }]" @click="sortBy(c.key)">{{ c.label }}</button>
+      <template v-for="c in COLS" :key="c.key">
+        <button :class="[c.key, { on: sort.key === c.key }]" @click="sortBy(c.key)">{{ c.label }}</button>
+        <span v-if="searching && !grid && c.key === 'name'">Folder</span>
+      </template>
     </div>
     <div ref="bodyRef" class="fl-body" :class="{ grid }" tabindex="0" @scroll="onScroll" @keydown="onKey" @contextmenu="blankContext" @click.self="select()">
       <div
@@ -178,15 +185,20 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
         </template>
         <template v-else>
           <span class="fl-name" :style="{ paddingLeft: `${it.depth * 22}px` }">
-            <button v-if="it.dir && !it.broken" class="fl-arrow" :class="{ open: isExpanded(it.path) }" tabindex="-1" @mousedown.prevent @click.stop="flip(it)" @dblclick.stop><Icon name="chevron" :size="14" /></button>
-            <i v-else class="fl-arrow"></i>
+            <button v-if="it.dir && !it.broken && !searching" class="fl-arrow" :class="{ open: isExpanded(it.path) }" tabindex="-1" @mousedown.prevent @click.stop="flip(it)" @dblclick.stop><Icon name="chevron" :size="14" /></button>
+            <i v-else-if="!searching" class="fl-arrow"></i>
             <Icon :name="fileIcon(it)" :size="17" :stroke="1.7" :class="{ dir: it.dir }" /><span>{{ it.name }}</span>
           </span>
+          <span v-if="searching" class="fl-dim fl-place">{{ placeOf(it.parent, path) }}</span>
           <span class="fl-dim">{{ fileTime(it.modified) }}</span>
           <span class="fl-dim fl-size">{{ it.dir || it.broken ? '—' : fileSize(it.size) }}</span>
         </template>
       </div>
-      <div v-if="listError" class="fl-empty">{{ listError }}</div>
+      <template v-if="searching">
+        <div v-if="search.error" class="fl-empty">{{ search.error }}</div>
+        <div v-else-if="!rows.length && !search.running" class="fl-empty">Nothing found.</div>
+      </template>
+      <div v-else-if="listError" class="fl-empty">{{ listError }}</div>
       <div v-else-if="loaded && !rows.length" class="fl-empty">This folder is empty.</div>
     </div>
     <div v-if="dragging && writable" class="fl-drop"><Icon name="upload" :size="26" :stroke="1.6" /><span>Drop to upload here</span></div>
@@ -212,6 +224,10 @@ const COLS = [{ key: 'name', label: 'Name' }, { key: 'modified', label: 'Modifie
   gap: 14px;
   padding: 0 14px 0 8px;
 }
+.searching .fl-head, .searching .fl-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 130px 84px; padding-left: 14px; }
+.searching .fl-head button.name { padding-left: 0; }
+.fl-head span { font-size: 12px; color: var(--c-text-3); }
+.fl-place { overflow: hidden; text-overflow: ellipsis; }
 /* Same scrollbar gutter as the list, so the columns line up. */
 .fl-head { flex: none; height: 34px; border-bottom: 1px solid var(--c-border); overflow: hidden; scrollbar-gutter: stable; }
 .fl-head button { border: none; background: none; padding: 0; text-align: left; color: var(--c-text-3); font-size: 12px; cursor: pointer; }

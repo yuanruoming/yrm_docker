@@ -10,13 +10,13 @@ const props = defineProps({
   open: Boolean,
   logo: { type: String, required: true }, // SystemTile name
   title: { type: String, required: true }, // window name next to the logo
-  nav: { type: Array, default: () => [] }, // [{ key, label, icon }]
+  nav: { type: Array, default: () => [] }, // [{ key, label, icon }] or { heading }
   navBottom: { type: Array, default: () => [] },
   active: { type: String, default: '' },
   heading: { type: String, default: '' }, // page title in the top bar
   escape: { type: Function, default: null }, // optional Esc handler (e.g. go back from a detail view)
 })
-const emit = defineEmits(['select', 'close'])
+const emit = defineEmits(['select', 'close', 'menu']) // menu: right click on a nav entry (event, key)
 useEscape(() => props.open, () => (props.escape ? props.escape() : emit('close')))
 
 const maximized = ref(false)
@@ -33,10 +33,13 @@ const maximized = ref(false)
         </div>
 
         <nav class="ws-nav">
-          <button v-for="n in nav" :key="n.key" :class="{ active: active === n.key }" @click="emit('select', n.key)">
-            <Icon :name="n.icon" :size="15" />
-            <span>{{ n.label }}</span>
-          </button>
+          <template v-for="n in nav" :key="n.key || n.heading">
+            <div v-if="n.heading" class="ws-nav-head">{{ n.heading }}</div>
+            <button v-else :class="{ active: active === n.key }" @click="emit('select', n.key)" @contextmenu="emit('menu', $event, n.key)">
+              <Icon :name="n.icon" :size="15" />
+              <span>{{ n.label }}</span>
+            </button>
+          </template>
         </nav>
 
         <nav v-if="navBottom.length" class="ws-nav ws-nav-bottom">
@@ -125,8 +128,12 @@ const maximized = ref(false)
   font-size: var(--fs-lg);
   font-weight: 600;
 }
-.ws-nav { display: flex; flex-direction: column; gap: 4px; }
-.ws-nav-bottom { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--c-border); }
+.ws-nav { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
+.ws-nav button { flex: none; min-width: 0; }
+.ws-nav button .ico { flex: none; }
+.ws-nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-nav-head { flex: none; padding: 14px 12px 4px; font-size: 12px; color: var(--c-text-3); }
+.ws-nav-bottom { flex: none; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--c-border); }
 .ws-nav button {
   display: flex;
   align-items: center;
@@ -166,7 +173,7 @@ const maximized = ref(false)
 
 @media (max-width: 720px) {
   .ws-sidebar { width: 64px; padding: 14px 8px; }
-  .ws-brand span, .ws-nav button span { display: none; }
+  .ws-brand span, .ws-nav button span, .ws-nav-head { display: none; }
   .ws-brand { justify-content: center; padding: 0; }
   .ws-nav button { justify-content: center; padding: 9px; }
 }

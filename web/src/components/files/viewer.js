@@ -1,8 +1,13 @@
 import { reactive, ref, watch } from 'vue'
+import { apiFetch } from '../../lib/api'
 
 // What is open above the window: 'photo' | 'video' | 'pdf' | 'text', or '' for nothing.
 // list: the files of that kind in the same folder, in the order of the list.
 export const viewer = reactive({ kind: '', list: [], index: 0 })
+
+// The text that is open: { content, version, locked }. Loaded before the window opens.
+export const textFile = ref(null)
+export const loadText = (item) => apiFetch(`/api/files/text?path=${encodeURIComponent(item.path)}`)
 
 // Photos, videos and PDFs share one window size, kept for the next visit.
 const MAX_KEY = 'yrm_viewer_max'

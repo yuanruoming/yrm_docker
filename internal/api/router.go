@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -35,6 +36,7 @@ type Server struct {
 	zips     zipTickets
 	webFS    fs.FS
 	tasks    *taskManager
+	favMu    sync.Mutex
 	notifier *notifier
 	stops    *notify.Stops
 }
@@ -59,6 +61,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 		}
 		return int64(free)
 	}
+	s.files.Moved = s.favoriteMoved
 	s.files.RemoveLeftovers()
 	s.stops = newStops(store)
 	s.notifier = newNotifier(s)
@@ -119,6 +122,9 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Get("/files/thumb", s.handleFileThumb)
 			protected.Get("/files/picture", s.handleFilePicture)
 			protected.Get("/files/media", s.handleFileMedia)
+			protected.Get("/files/search", s.handleFileSearch)
+			protected.Get("/files/favorites", s.handleFavorites)
+			protected.Put("/files/favorites", s.handleFavoriteSet)
 			protected.Get("/files/text", s.handleFileText)
 			protected.Put("/files/text", s.handleFileTextSave)
 			protected.Post("/files/summary", s.handleFileSummary)

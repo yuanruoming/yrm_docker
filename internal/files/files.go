@@ -39,6 +39,7 @@ type Manager struct {
 
 	FreeSpace func(dir string) int64 // negative when unknown; optional
 	StateFile string                 // remembers unfinished results; optional
+	Moved     func(from, to string)  // called after something was renamed or moved; optional
 
 	jobMu sync.Mutex
 	jobs  map[string]*job
@@ -201,46 +202,15 @@ func (m *Manager) List(dir string, g Guard) ([]Entry, error) {
 		return nil, err
 	}
 	defer root.Close()
-	f, err := root.Open(rel)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	items, err := f.ReadDir(-1)
+	items, err := readDir(root, rel)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
-		if strings.HasPrefix(it.Name(), partPrefix) {
-			continue
+		if e, ok := m.entry(root, dir, rel, it, g); ok {
+			out = append(out, e)
 		}
-		info, err := it.Info()
-		if err != nil {
-			continue // removed meanwhile
-		}
-		e := Entry{Name: it.Name()}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			e.Link = true
-			if target, err := root.Stat(filepath.Join(rel, it.Name())); err == nil {
-				info = target
-			} else {
-				e.Broken = true
-			}
-		}
-		e.Dir = info.IsDir()
-		e.Modified = info.ModTime()
-		if info.Mode().IsRegular() {
-			e.Size = info.Size()
-		} else if !e.Dir && !e.Broken {
-			e.Special = true
-		}
-		if e.Dir && !e.Link && e.Name == "lost+found" && emptyDir(root, filepath.Join(rel, e.Name)) {
-			continue
-		}
-		e.Locked = m.checkChange(filepath.Join(dir, it.Name()), g) != nil
-		e.ReadOnly = e.Dir && !m.Writable(filepath.Join(dir, it.Name()), g)
-		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Dir != out[j].Dir {
@@ -249,6 +219,39 @@ func (m *Manager) List(dir string, g Guard) ([]Entry, error) {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out, nil
+}
+
+// entry describes one item of the folder dir (rel inside root); false: it is not shown.
+func (m *Manager) entry(root *os.Root, dir, rel string, it fs.DirEntry, g Guard) (Entry, bool) {
+	e := Entry{Name: it.Name()}
+	if strings.HasPrefix(e.Name, partPrefix) {
+		return e, false
+	}
+	info, err := it.Info()
+	if err != nil {
+		return e, false // removed meanwhile
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		e.Link = true
+		if target, err := root.Stat(filepath.Join(rel, e.Name)); err == nil {
+			info = target
+		} else {
+			e.Broken = true
+		}
+	}
+	e.Dir = info.IsDir()
+	e.Modified = info.ModTime()
+	if info.Mode().IsRegular() {
+		e.Size = info.Size()
+	} else if !e.Dir && !e.Broken {
+		e.Special = true
+	}
+	if e.Dir && !e.Link && e.Name == "lost+found" && emptyDir(root, filepath.Join(rel, e.Name)) {
+		return e, false
+	}
+	e.Locked = m.checkChange(filepath.Join(dir, e.Name), g) != nil
+	e.ReadOnly = e.Dir && !m.Writable(filepath.Join(dir, e.Name), g)
+	return e, true
 }
 
 // emptyDir is used for lost+found: every ext4 disk has one, and it only matters once
@@ -362,7 +365,17 @@ func (m *Manager) Rename(path, name string, g Guard) error {
 	if dst, err := root.Lstat(target); err == nil && !os.SameFile(src, dst) {
 		return ErrExists
 	}
-	return root.Rename(rel, target)
+	if err := root.Rename(rel, target); err != nil {
+		return err
+	}
+	m.moved(path, filepath.Join(filepath.Dir(filepath.Clean(path)), name))
+	return nil
+}
+
+func (m *Manager) moved(from, to string) {
+	if m.Moved != nil {
+		m.Moved(from, to)
+	}
 }
 
 // Delete removes a file, or a folder with everything in it. Links are removed, not followed.

@@ -7,7 +7,9 @@ import {
 import { toast } from '../../lib/toast'
 import { askConflicts, namesIn } from './conflicts'
 import { changed, startJob } from './jobs'
-import { openViewer } from './viewer'
+import { favoriteItem, favorites, loadFavorites } from './favorites'
+import { found, runSearch, search, searching, stopSearch } from './search'
+import { loadText, openViewer, textFile } from './viewer'
 
 export const roots = ref([]) // [{ path, available }]
 export const path = ref('') // the folder that is open
@@ -33,6 +35,7 @@ export const writable = computed(() => !!folders.value.get(path.value)?.writable
 
 // What is shown, top to bottom; `depth` is the indentation. The grid shows only the open folder.
 export const rows = computed(() => {
+  if (searching.value) return sortItems(found.value, sort.key, sort.desc).map((item) => ({ ...item, depth: 0 }))
   const out = []
   const add = (dir, depth) => {
     for (const item of sortItems(folders.value.get(dir).items, sort.key, sort.desc)) {
@@ -105,7 +108,8 @@ export function selectTo(item) {
 // Everything in the folder of the current selection, or in the open one.
 export function selectAll() {
   touched = true
-  const list = selection.value.length ? siblings(selection.value[0]) : items.value
+  const first = selection.value[0] || rows.value[0]
+  const list = first ? siblings(first) : []
   selected.value = new Set(list.map((i) => i.path))
 }
 
@@ -144,7 +148,12 @@ let request = 0
 
 // The old list stays until the new one is here, so moving around never flashes.
 // target: path of an item to select.
-export async function openFolder(dir, target = '') {
+export function openFolder(dir, target = '') {
+  stopSearch()
+  return showFolder(dir, target)
+}
+
+async function showFolder(dir, target = '') {
   const mine = ++request
   const moved = path.value !== dir
   visit(dir)
@@ -180,8 +189,15 @@ export async function openFolder(dir, target = '') {
 }
 
 export async function refresh(target) {
-  if (path.value) return openFolder(path.value, target)
+  if (favorites.value.length) loadFavorites()
+  if (searching.value) {
+    await Promise.all([showFolder(path.value), runSearch(path.value, true)])
+    keepVisibleSelection()
+    return
+  }
+  if (path.value) return showFolder(path.value, target)
   try {
+    loadFavorites()
     const data = await apiFetch('/api/files/roots')
     roots.value = data.roots
     const first = data.roots.find((r) => r.available) || data.roots[0]
@@ -193,7 +209,29 @@ export async function refresh(target) {
   }
 }
 
+// Called while typing; the search itself waits for a pause.
+let typing = 0
+export function searchFor(text) {
+  clearTimeout(typing)
+  if (!text.trim()) return leaveSearch()
+  if (!searching.value) choose('')
+  Object.assign(search, { text, running: true })
+  typing = setTimeout(() => {
+    if (!searching.value) return // left meanwhile
+    choose('')
+    runSearch(path.value)
+  }, 300)
+}
+
+export function leaveSearch() {
+  clearTimeout(typing)
+  if (!searching.value) return
+  choose('')
+  stopSearch()
+}
+
 export function goUp() {
+  if (searching.value) return leaveSearch()
   if (path.value && path.value !== activeRoot.value) openFolder(parentPath(path.value), path.value)
 }
 
@@ -224,7 +262,7 @@ function run(request) {
 let reloadTimer = 0
 let reloadSelect = ''
 watch(changed, ({ dirs, select: target }) => {
-  if (!dirs.some((d) => folders.value.has(d))) return
+  if (!searching.value && !dirs.some((d) => folders.value.has(d))) return
   if (target && folders.value.has(parentPath(target))) reloadSelect = target
   if (reloadTimer) return
   reloadTimer = setTimeout(() => {
@@ -259,16 +297,43 @@ export async function download(list) {
   }
 }
 
+// Text is read before the window opens: what is not text, or too long, never gets one.
+// asText: asked for with "Open as Text", so there is nothing to download instead.
+let opening = null
+async function openText(item, asText = false) {
+  const { name } = item
+  const mine = opening = {}
+  let pending = 0
+  const slow = setTimeout(() => { pending = toast.progress(`Opening ${name}…`, { name }) }, 400)
+  try {
+    const text = await loadText(item)
+    if (mine !== opening) return toast.dismiss(pending)
+    textFile.value = text
+    openViewer('text', item, [item])
+    toast.dismiss(pending)
+  } catch (e) {
+    if (mine !== opening) return toast.dismiss(pending)
+    const why = { 413: 'is over 2 MB', 415: 'is not text' }[e.status]
+    if (!why) return toast.error(`Could not open ${name}: ${e.message}`, { name, replace: pending })
+    if (asText) return toast.error(`${name} ${why}`, { name, replace: pending })
+    toast.success(`${name} ${why}, downloading`, { name, replace: pending })
+    download([item])
+  } finally {
+    clearTimeout(slow)
+  }
+}
+
 export function openItem(item) {
   if (item.broken) return
   const kind = viewKind(item)
   if (item.dir) openFolder(item.path)
-  else if (kind) openViewer(kind, item, siblings(item).filter((i) => viewKind(i) === kind))
+  else if (kind === 'text') openText(item)
+  else if (kind) openViewer(kind, item, (searching.value ? rows.value : siblings(item)).filter((i) => viewKind(i) === kind))
   else if (isFile(item)) download([item])
 }
 
 // ---- What the selection allows ----
-const canWriteNextTo = (list) => list.length > 0 && !!folders.value.get(list[0].parent)?.writable
+const canWriteNextTo = (list) => list.length > 0 && !!(list[0].writable ?? folders.value.get(list[0].parent)?.writable)
 
 export const can = {
   download: (list) => list.length > 0 && list.every(readable),
@@ -349,7 +414,9 @@ export async function submitName() {
       : ['/api/files/mkdir', { dir: d.dir, name }]
     await apiFetch(url, { method: 'POST', body: JSON.stringify(body) })
     d.open = false
-    showItem(d.dir, name)
+    if (favorites.value.length) loadFavorites() // one of them may have the new name
+    if (d.mode === 'rename' && searching.value) refresh()
+    else showItem(d.dir, name)
   } catch (e) {
     d.error = e.message
   } finally {
@@ -444,13 +511,16 @@ export function itemMenu(list, onUpload) {
   const into = acceptsNew(list)
   return [
     list.length === 1 && (list[0].dir || viewKind(list[0])) && { label: 'Open', icon: fileIcon(list[0]), action: () => openItem(list[0]) },
-    list.length === 1 && mayBeText(list[0]) && { label: 'Open as Text', icon: 'logs', action: () => openViewer('text', list[0], list) },
+    list.length === 1 && mayBeText(list[0]) && { label: 'Open as Text', icon: 'logs', action: () => openText(list[0], true) },
+    searching.value && list.length === 1 && { label: 'Show in Folder', icon: 'folder', action: () => openFolder(list[0].parent, list[0].path) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
     { sep: true },
     into && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(list[0].path) },
     into && { label: 'Upload Here…', icon: 'upload', action: () => onUpload(list[0]) },
     { sep: true },
     ...moreItems(list),
+    { sep: true },
+    list.length === 1 && list[0].dir && !list[0].broken && favoriteItem(list[0].path),
     { sep: true },
     can.remove(list) && { label: 'Delete…', icon: 'trash', danger: true, action: () => deleteItems(list) },
   ]
