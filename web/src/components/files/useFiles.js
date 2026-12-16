@@ -398,12 +398,11 @@ export async function deleteItems(list) {
     }))) return
     pending = toast.progress(`Deleting ${what}…`)
     await apiFetch('/api/files/delete', { method: 'POST', body: JSON.stringify({ paths }) })
-    toast.success(`${what} deleted`)
+    toast.success(`${what} deleted`, { replace: pending })
   } catch (e) {
-    toast.error(`Could not delete ${what}: ${e.message}`)
+    toast.error(`Could not delete ${what}: ${e.message}`, { replace: pending })
   } finally {
     clearTimeout(slow)
-    toast.dismiss(pending)
     deleting = false
     refresh()
   }

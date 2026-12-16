@@ -6,16 +6,23 @@ export const toastState = reactive({ items: [] })
 
 let seq = 0
 
+// opts.replace: id of a toast (usually progress) that turns into this one in place.
 function push(kind, message, opts = {}) {
-  const id = ++seq
-  const item = reactive({
-    id,
+  const fields = {
     kind,
     message,
     action: opts.action || null, // { label, fn }
     onClick: opts.onClick || null,
-  })
-  toastState.items.push(item)
+  }
+  const old = opts.replace && toastState.items.find((t) => t.id === opts.replace)
+  const id = old ? old.id : ++seq
+  if (old) {
+    clearTimeout(timers.get(id)?.handle)
+    timers.delete(id)
+    Object.assign(old, fields)
+  } else {
+    toastState.items.push(reactive({ id, ...fields }))
+  }
   const ttl = opts.duration ?? (kind === 'success' || kind === 'info' ? 4000 : kind === 'error' ? 5000 : 0)
   if (ttl > 0) {
     timers.set(id, { remaining: ttl, started: Date.now(), handle: setTimeout(() => dismiss(id), ttl) })
@@ -60,7 +67,7 @@ export const toast = {
   info: (msg, opts) => push('info', msg, opts),
   // Errors stay 5s (paused while hovered).
   error: (msg, opts) => push('error', msg, opts),
-  // A sticky "working…" toast; call dismiss(id) when done.
+  // A sticky "working…" toast; end it with success / error and { replace: id }, or dismiss(id).
   progress: (msg, opts) => push('progress', msg, opts),
   update: updateToast,
   dismiss,

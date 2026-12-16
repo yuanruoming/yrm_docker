@@ -62,7 +62,7 @@ web/src/components/
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor(el, items, opts)；item 支持 sep / heading / disabled + hint / danger / status / meta；opts.search 开启搜索
-  ToastHost.vue (+ lib/toast.js) 全局 Toast（顶部居中，离顶 18px，位置不随窗口变；宽 340，一行高 44px，最多两行，悬停显示全文；右上角是窗口按钮，右下角是传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈，需 dismiss）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（顶部居中，离顶 18px，位置不随窗口变；宽 340，一行高 44px，最多两行，悬停显示全文；右上角是窗口按钮，右下角是传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈；结束时用 `toast.success / error(msg, { replace: id })` 在原位换成结果，不要先 dismiss 再新建）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
   BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
@@ -480,6 +480,8 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 2.4 批**（🧪 已推送，等待实测）：New Folder 弹窗里直接选位置（`files/FolderTree.vue`：所有位置的可展开文件夹树，点一行 = 选中并展开）。一开始选中列表里选中的那个文件夹，没选时是当前文件夹；建好后列表展开到新文件夹并选中，建在别处则跳过去。
   - 2.4 实测：New Folder 通过。Toast 在最大化窗口里挡住第一张卡片 → 2.5。
   - **第 2.5 批**（🧪 已推送，等待实测）：Toast 改为顶部居中、一行高度（右下角用户会漏看，右上角会挡按钮或卡片）。
+  - 2.5 实测：位置通过。
+  - **第 2.6 批**（🧪 已推送，等待实测）：进行中的 Toast 结束时在原位换成结果（`replace`），不再先排到下面再跳上去；前面的 Toast 消失时，后面的平滑上移。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

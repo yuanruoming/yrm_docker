@@ -184,9 +184,8 @@ async function launchApp(app) {
       openUrl(app, win)
       loadAppStatus()
     } catch (e) {
-      toast.dismiss(pending)
       win?.close()
-      toast.error(`Could not start ${app.name}: ${e.message}`)
+      toast.error(`Could not start ${app.name}: ${e.message}`, { replace: pending })
     }
     return
   }

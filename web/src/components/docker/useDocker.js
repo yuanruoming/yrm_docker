@@ -353,13 +353,13 @@ function showTask(t) {
 
 function finishTask(t) {
   t.running = false
-  if (t.progressToast) toast.dismiss(t.progressToast)
+  const replace = t.progressToast
   t.progressToast = 0
   // The outcome is always a toast; "View details" only when the window is hidden.
   const visible = t.open && task.value === t
   const first = (t.summary || '').split('\n')[0]
-  if (t.ok) toast.success(`${taskLabel(t)}: ${first}`)
-  else toast.error(`${taskLabel(t)} failed. ${first}`, visible ? {} : { action: { label: 'View details', fn: () => showTask(t) } })
+  if (t.ok) toast.success(`${taskLabel(t)}: ${first}`, { replace })
+  else toast.error(`${taskLabel(t)} failed. ${first}`, visible ? {} : { replace, action: { label: 'View details', fn: () => showTask(t) } })
 }
 
 function summarizeError(out) {
@@ -788,11 +788,10 @@ export async function checkImageUpdates() {
       ? `${result.available} image update${result.available === 1 ? '' : 's'} available`
       : 'All images are up to date'
     if (result.failed) msg += ` · ${result.failed} could not be checked`
-    toast.success(msg)
+    toast.success(msg, { replace: pt })
   } catch (e) {
-    toast.error(`Check failed: ${e.message}`)
+    toast.error(`Check failed: ${e.message}`, { replace: pt })
   } finally {
-    toast.dismiss(pt)
     imageCheck.checking = false
   }
 }
@@ -803,12 +802,10 @@ export async function pullImageUpdate(img) {
   const pt = toast.progress(`Pulling ${tag}…`)
   try {
     await apiFetch('/api/docker/images/pull', { method: 'POST', body: JSON.stringify({ image: tag }) })
-    toast.success(`${tag} pulled. Update its Compose project to use it.`)
+    toast.success(`${tag} pulled. Update its Compose project to use it.`, { replace: pt })
     await loadData(true)
   } catch (e) {
-    toast.error(`Pull failed: ${e.message}`)
-  } finally {
-    toast.dismiss(pt)
+    toast.error(`Pull failed: ${e.message}`, { replace: pt })
   }
 }
 

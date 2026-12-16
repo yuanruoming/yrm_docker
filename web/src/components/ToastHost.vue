@@ -6,6 +6,11 @@ function clickBody(t) {
   if (t.onClick) t.onClick()
 }
 
+// A leaving toast keeps its place while the others move up.
+function holdPlace(el) {
+  el.style.top = `${el.offsetTop}px`
+}
+
 function runAction(t) {
   dismiss(t.id)
   t.action?.fn?.()
@@ -14,7 +19,7 @@ function runAction(t) {
 
 <template>
   <div class="toast-stack" aria-live="polite">
-    <TransitionGroup name="tst">
+    <TransitionGroup name="tst" @before-leave="holdPlace">
       <div
         v-for="t in toastState.items"
         :key="t.id"
@@ -47,6 +52,7 @@ function runAction(t) {
   top: 18px;
   transform: translateX(-50%);
   z-index: 110;
+  width: min(340px, calc(100vw - 36px));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -58,7 +64,7 @@ function runAction(t) {
   align-items: center;
   gap: 10px;
   /* Same width for every toast, at most two lines. Hovering shows the rest of a longer text. */
-  width: min(340px, calc(100vw - 36px));
+  width: 100%;
   min-height: 44px;
   padding: 8px 10px 8px 12px;
   border-radius: 14px;
@@ -131,6 +137,7 @@ function runAction(t) {
 }
 @keyframes tst-rot { to { transform: rotate(360deg); } }
 
-.tst-enter-active, .tst-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.tst-enter-active, .tst-leave-active, .tst-move { transition: opacity 0.18s ease, transform 0.18s ease; }
+.tst-leave-active { position: absolute; }
 .tst-enter-from, .tst-leave-to { opacity: 0; transform: translateY(-12px); }
 </style>
