@@ -483,6 +483,10 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if info, err := fs.Stat(s.webFS, reqPath); err == nil && !info.IsDir() {
+		if strings.HasPrefix(reqPath, "assets/") {
+			// Their names change with their content.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		http.FileServer(http.FS(s.webFS)).ServeHTTP(w, r)
 		return
 	}

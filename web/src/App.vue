@@ -297,7 +297,7 @@ async function signOut() {
 }
 
 // Replace the browser menu everywhere except where copy/paste matters.
-const NATIVE_MENU = 'input, textarea, select, [contenteditable="true"], pre, code, a[href], .xterm, .selectable'
+const NATIVE_MENU = 'input, textarea, select, [contenteditable="true"], pre, code, a[href], .xterm, .selectable, .textLayer'
 const DESKTOP_SURFACE = ['wallpaper-img', 'wallpaper-dim', 'dock-shell', 'dock', 'dock-sep']
 
 function onContextMenu(ev) {

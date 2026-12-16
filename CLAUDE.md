@@ -56,7 +56,7 @@ web/src/components/
   docker/*Page.vue          Overview / Compose / Containers / Images / Network 各页（没有设置页）
   docker/ProjectDetail.vue / ContainerDetail.vue  详情页；LogViewer.vue（多容器合并日志）；TerminalView.vue（内嵌终端）；DockerDialogs.vue（所有弹窗）
   docker/docker.css         Docker 页面样式，全部以 .dk 开头（全局样式表，避免和其它窗口冲突）
-  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer / VideoViewer / PdfViewer / MusicCard；纯函数在 lib/files.js
+  FilesModal.vue            Files 窗口；files/useFiles.js（状态、选择、操作）、uploads.js（上传队列）、jobs.js（后台任务）、conflicts.js（重名）、drop.js（拖放）、TransferPanel.vue（右下角传输卡片，挂在 App.vue）、FileList / FileDialogs / DestinationDialog / FolderTree / PhotoViewer / VideoViewer / PdfViewer（PdfPages 画页面） / MusicCard；纯函数在 lib/files.js
   SettingsModal.vue         设置（含 Account 页；About 页是 AboutPage.vue，Backup 页是 BackupPage.vue）
   ComposeEditorModal / FolderPickerModal / WallpaperEditor / LaunchpadOverlay / AppIcon / LiveChart
   ConfirmDialog (+ lib/confirm.js)  全局确认弹窗，禁止用原生 confirm/alert
@@ -506,6 +506,12 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - Overview 横幅只列崩溃、unhealthy、不断重启（红）和 `Created, never started`（橙）；主动停止和退出码 0 不算问题（`web/src/lib/health.js`，有测试）。
     - 主动停止的判断：`internal/notify/stops.go` 看 Docker 事件（die 前 60 秒内有 kill，或有 stop），存在表 `stopped_containers`，接口字段 `manualStop`。事件监听一直运行，与通知开关无关。更新前就停着的容器没有记录，要 Start 再 Stop 一次。
     - PDF 只做查看：iframe 地址带 `#toolbar=0&navpanes=0` 隐藏浏览器工具栏（Chrome、Edge 有效，Firefox 会忽略）；新标签页打开仍是完整阅读器。不内置 PDF.js。
+  - 3B.1 实测：通过（SSH 里 `docker stop` 那条没测，等自然用到）。用户用 **Firefox**，隐藏工具栏对它无效 → 3B.2。
+  - **第 3B.2 批**（🧪 已推送，等待实测）
+    - 照片 / 视频 / PDF 默认是和 Docker、Files 同样大小的窗口（`ViewerFrame.vue`），标题栏有放大 / 还原按钮，双击标题栏也可以；三种共用，记在 localStorage `yrm_viewer_max`。视频的全屏另算。
+    - PDF 改用内置 PDF.js（`pdfjs-dist` 固定版本，`lib/pdf.js` 打开 PDF 时才加载）：`PdfPages.vue` 用它的 `PDFViewer` 组件画页面，没有工具栏；标题栏显示 `页码 / 总页数`。Ctrl + 滚轮或 + − 缩放，0 复原，可选中复制文字。字体映射等文件由 `vite.config.js` 复制到 `dist/pdfjs`。不放行 WebAssembly，用它自带的 JS 解码。只在有安全漏洞或某个 PDF 显示不对时才升级。
+    - `/assets/*` 加长期缓存（文件名随内容变）。
+    - 已定不做：窗口拖动（同时只显示一个窗口；要做就得所有窗口一起做）。
   - 第 4 批分两批做：**4A** 文本查看 + 编辑，**4B** 搜索 + 收藏位置。
   - **第 4 批**：文本查看 + 编辑（先只读，点 Edit 才能改；2 MB 以内；保持编码、换行、属主；保存前检查文件是否被别人改过；Compose 文件仍去 Docker 页改）、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。

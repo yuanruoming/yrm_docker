@@ -1,14 +1,15 @@
 <script setup>
-// Full-window frame of the photo, video and PDF viewers: title bar, Esc, keyboard.
+// Window of the photo, video and PDF viewers: title bar, Esc, keyboard.
 import { computed, onUnmounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { useEscape } from '../../lib/escape'
-import { viewer } from './viewer'
+import { maximized, viewer } from './viewer'
 import { download, reveal, select } from './useFiles'
 
 const props = defineProps({
   kind: { type: String, required: true },
   keys: { type: Function, default: () => null }, // (event) => action or null
+  count: { type: String, default: null }, // replaces the position in the folder
   overlay: Boolean, // the title bar lies on the content
   idle: Boolean, // hides the title bar and the mouse
 })
@@ -17,6 +18,14 @@ defineExpose({ root })
 
 const open = computed(() => viewer.kind === props.kind)
 const item = computed(() => viewer.list[viewer.index])
+const note = computed(() => props.count ?? (viewer.list.length > 1 ? `${viewer.index + 1} / ${viewer.list.length}` : ''))
+
+const full = ref(false)
+const onFull = () => { full.value = !!document.fullscreenElement }
+document.addEventListener('fullscreenchange', onFull)
+function toggleSize() {
+  if (!full.value) maximized.value = !maximized.value
+}
 
 function close() {
   if (document.fullscreenElement) document.exitFullscreen()
@@ -39,38 +48,50 @@ function onKey(e) {
   run()
 }
 watch(open, (on) => window[on ? 'addEventListener' : 'removeEventListener']('keydown', onKey, true), { immediate: true })
-onUnmounted(() => window.removeEventListener('keydown', onKey, true))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey, true)
+  document.removeEventListener('fullscreenchange', onFull)
+})
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="vf">
-      <div v-if="open" ref="root" class="vf" :class="{ overlay, idle }" role="dialog" aria-modal="true">
-        <header class="vf-head">
-          <span class="vf-name">{{ item?.name }}</span>
-          <span v-if="viewer.list.length > 1" class="vf-dim">{{ viewer.index + 1 }} / {{ viewer.list.length }}</span>
-          <span class="vf-space"></span>
-          <slot name="actions" />
-          <button class="icon-btn" tabindex="-1" @click="download([item])"><Icon name="pull" :size="16" /></button>
-          <button class="icon-btn" tabindex="-1" @click="close"><Icon name="x" :size="18" /></button>
-        </header>
-        <slot :item="item" />
+      <div v-if="open" class="vf" :class="{ maximized }">
+        <div ref="root" class="vf-win" :class="{ overlay, idle }" role="dialog" aria-modal="true">
+          <header class="vf-head" @dblclick.self="toggleSize">
+            <span class="vf-name" @dblclick="toggleSize">{{ item?.name }}</span>
+            <span class="vf-dim" @dblclick="toggleSize">{{ note }}</span>
+            <span class="vf-space" @dblclick="toggleSize"></span>
+            <slot name="actions" />
+            <button class="icon-btn" tabindex="-1" @click="download([item])"><Icon name="pull" :size="16" /></button>
+            <span class="vf-sep"></span>
+            <button v-if="!full" class="icon-btn" tabindex="-1" @click="toggleSize"><Icon :name="maximized ? 'restore' : 'maximize'" :size="15" :stroke="1.8" /></button>
+            <button class="icon-btn" tabindex="-1" @click="close"><Icon name="x" :size="18" /></button>
+          </header>
+          <slot :item="item" />
+        </div>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <style scoped>
-/* Above windows and the transfer card, below confirmations and toasts. */
-.vf { position: fixed; inset: 0; z-index: 72; display: flex; flex-direction: column; background: #06080d; color: var(--c-text); }
+/* Same size and place as the big windows. Above them and the transfer card, below confirmations and toasts. */
+.vf { position: fixed; inset: 0; z-index: 72; display: flex; align-items: center; justify-content: center; padding: 16px 20px var(--dock-space); background: var(--c-backdrop); }
+.vf.maximized { padding: 0; }
+.vf-win { position: relative; display: flex; flex-direction: column; width: var(--win-w); height: var(--win-h); border: 1px solid var(--c-border-strong); border-radius: 22px; overflow: hidden; background: #06080d; color: var(--c-text); }
+.vf.maximized .vf-win { width: 100vw; height: 100vh; }
+.vf.maximized .vf-win, .vf-win:fullscreen { border: none; border-radius: 0; }
 .vf-head { flex: none; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 14px 0 20px; transition: opacity 0.2s ease; }
 .vf-name { min-width: 0; font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vf-dim { flex: none; font-size: var(--fs-sm); color: var(--c-text-3); font-variant-numeric: tabular-nums; }
-.vf-space { flex: 1; }
+.vf-space { flex: 1; align-self: stretch; }
+.vf-sep { flex: none; width: 1px; height: 18px; background: var(--c-border-strong); }
 .vf-head .icon-btn { flex: none; }
-.vf.overlay .vf-head { position: absolute; inset: 0 0 auto; z-index: 1; height: 84px; padding-bottom: 32px; background: linear-gradient(rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.65) 55%, transparent); }
-.vf.idle { cursor: none; }
-.vf.idle .vf-head { opacity: 0; pointer-events: none; }
+.vf-win.overlay .vf-head { position: absolute; inset: 0 0 auto; z-index: 1; height: 84px; padding-bottom: 32px; background: linear-gradient(rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.65) 55%, transparent); }
+.vf-win.idle { cursor: none; }
+.vf-win.idle .vf-head { opacity: 0; pointer-events: none; }
 .vf-enter-active, .vf-leave-active { transition: opacity 0.14s ease; }
 .vf-enter-from, .vf-leave-to { opacity: 0; }
 </style>

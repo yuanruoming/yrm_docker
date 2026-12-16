@@ -1,5 +1,5 @@
 <script setup>
-// Full-window photo viewer: the thumbnail first, then the original. ← → Home End,
+// Photo viewer: the thumbnail first, then the original. ← → Home End,
 // wheel or double click to zoom, drag to move, Esc to close.
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import Icon from '../Icon.vue'
