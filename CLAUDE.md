@@ -462,15 +462,19 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 2 批**（🧪 已推送，等待实测）
     - 多选：勾选框、Ctrl / Shift 点击、Ctrl+A、Shift+↑↓。右键菜单和 •••：Copy to… / Move to… / Rename… / Compress… / Extract / Upload Folder…。拖放文件或文件夹上传；重名一次问完（`files/conflicts.js`）。
     - 后台任务 `internal/files/jobs.go`（copy / move / compress / extract）：`POST /api/files/jobs`、`GET /api/files/jobs`（前端 0.7 秒轮询，`files/jobs.js`）、`DELETE /api/files/jobs/{id}`。先写到隐藏的 `.yrm-upload-job-*`，完成后改名；取消 / 失败即删；面板被杀掉时，下次启动按 `DATA_DIR/file-jobs.json` 清理。写入时剩余空间低于 512 MB 就停止。
-    - 属主：复制、解压、压缩的结果沿用目标文件夹；移动保留原来的属主和权限。同一位置内移动只是改名，跨位置是复制后删除原件。移动正在被容器使用的文件夹会先提醒。
+    - 属主：复制、解压、压缩的结果沿用目标文件夹；移动保留原来的属主和权限。同一位置内移动只是改名，跨位置是复制后删除原件。
     - 下载文件夹 / 多选：`POST /api/files/zip` 换一个 10 分钟有效的 id，再 `GET /api/files/zip/{id}` 边打包边下载（不能续传）。
     - 解压 `extract.go`：zip / tar(.gz .bz2 .xz .zst) / 7z / rar，分卷支持 `.001` 和 `.part1.rar`；**不支持** `.z01` 分卷 zip 和带密码的包。新依赖：bodgit/sevenzip、nwaples/rardecode、klauspost/compress、ulikunitz/xz、x/text。用真实压缩包测试：`YRM_ARCHIVES=<目录> go test ./internal/files -run RealArchives -v`。
-  - 第 2 批实测：通过。⏳ **押后测试：SMB**（面板上传 / 复制 / 解压出来的文件，从 SMB 能否修改和删除），等用户有空再测；「移动运行中容器正在用的文件夹会提醒」也还没测到。
+  - 第 2 批实测：通过。⏳ **押后测试：SMB**（面板上传 / 复制 / 解压出来的文件，从 SMB 能否修改和删除），等用户有空再测。
   - **第 2.1 批**（🧪 已推送，等待实测）
     - 列表去掉勾选框，选中只变色；空白处右键有 Select All。
     - 文件夹在列表内就地展开（箭头，键盘 → / ←），展开时才读取那一层；刷新后保持展开，进入别的文件夹后收起。`useFiles.js` 的选择按完整路径记录；多选只限同一个文件夹，点到另一个文件夹就重新开始选。Upload / New Folder 仍作用于顶部路径的文件夹。
     - 上传和后台任务的进度在右下角的卡片（`TransferPanel.vue`，可收起，关掉 Files 也在）；Toast 移到右上角。
     - Copy / Move 弹窗：New Folder 在最下面一排左边，名字直接在列表顶部输入；Move 从位置列表开始，停在原文件夹时显示 `Already in this folder`。
+  - 2.1 实测：没有报告问题。反馈 → 2.2。
+  - **第 2.2 批**（🧪 已推送，等待实测）
+    - 右键文件夹有 `New Folder…` / `Upload Here…`（建 / 传到这个文件夹并自动展开）；弹窗标题写明位置 `New Folder in xxx`。顶部按钮仍作用于当前路径。自身项目文件夹不显示这两项（列表项 `readOnly`）。
+    - 运行中（含 paused / restarting）的容器挂载的路径：移动、改名、删除一律拒绝，前端只有 OK 的提示（`noticeDialog`），后端 `refuseInUse` 再查一次（409）。复制、下载、压缩不限制。`/docker` 里的挂载连里面的文件也算；其他位置只有挂载的文件夹本身（及其上级）算，里面的照样能动（`mountUsers`）。连不上 Docker 时不拦。
   - **第 3 批**：缩略图、照片查看器、视频 / 音频 / PDF 预览。**第 4 批**：文本编辑、当前文件夹内搜索、收藏位置。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

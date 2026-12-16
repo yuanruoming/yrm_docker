@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
-import { confirmDialog } from '../../lib/confirm'
+import { confirmDialog, noticeDialog } from '../../lib/confirm'
 import {
   archiveName, deleteMessage, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, sortItems, usedByMessage,
 } from '../../lib/files'
@@ -262,14 +262,35 @@ export const can = {
   extract: (list) => canWriteNextTo(list) && list.every((i) => isFile(i) && isArchive(i.name)),
 }
 
-// ---- New folder / rename / compress (same dialog) ----
-export const nameDialog = reactive({ open: false, mode: 'folder', items: [], dir: '', name: '', busy: false, error: '' })
+// ---- In use by a running container: no move, rename or delete ----
+const summarize = (paths, usersOnly = false) =>
+  apiFetch('/api/files/summary', { method: 'POST', body: JSON.stringify({ paths, usersOnly }) })
 
-function openNameDialog(mode, list, name) {
-  Object.assign(nameDialog, { open: true, mode, items: list, dir: list[0]?.parent || path.value, name, busy: false, error: '' })
+const showInUse = (list, usedBy) =>
+  noticeDialog(list.length === 1 ? `"${list[0].name}" is in use` : 'Some items are in use', usedByMessage(usedBy))
+
+// Asked before a dialog opens. The server checks again when the change is made.
+async function inUse(list) {
+  try {
+    const { usedBy } = await summarize(list.map((i) => i.path), true)
+    if (usedBy.length) showInUse(list, usedBy)
+    return usedBy.length > 0
+  } catch (e) {
+    toast.error(e.message)
+    return true
+  }
 }
-export const openNewFolder = () => openNameDialog('folder', [], '')
-export const openRename = (item) => openNameDialog('rename', [item], item.name)
+
+// ---- New folder / rename / compress (same dialog) ----
+export const nameDialog = reactive({ open: false, mode: 'folder', items: [], dir: '', where: '', name: '', busy: false, error: '' })
+
+function openNameDialog(mode, list, name, dir = list[0]?.parent) {
+  Object.assign(nameDialog, { open: true, mode, items: list, dir, where: nameOf(dir), name, busy: false, error: '' })
+}
+export const openNewFolder = (dir = path.value) => openNameDialog('folder', [], '', dir)
+export async function openRename(item) {
+  if (!(await inUse([item]))) openNameDialog('rename', [item], item.name)
+}
 export const openCompress = (list) => openNameDialog('compress', list, archiveName(list, nameOf(list[0].parent)))
 
 export async function submitName() {
@@ -294,6 +315,10 @@ export async function submitName() {
       : ['/api/files/mkdir', { dir: d.dir, name }]
     await apiFetch(url, { method: 'POST', body: JSON.stringify(body) })
     d.open = false
+    // Created in a folder that is closed: open it, so the new one is seen.
+    if (!folders.value.has(d.dir) && folders.value.has(parentPath(d.dir))) {
+      folders.value = new Map(folders.value).set(d.dir, { items: [], writable: true })
+    }
     if (folders.value.has(d.dir)) refresh(joinPath(d.dir, name))
   } catch (e) {
     d.error = e.message
@@ -313,24 +338,16 @@ export async function extract(list) {
 // ---- Copy to / move to ----
 export const destDialog = reactive({ open: false, kind: 'copy', items: [], from: '' })
 
-export function openDest(kind, list) {
+export async function openDest(kind, list) {
+  if (kind === 'move' && await inUse(list)) return
   Object.assign(destDialog, { open: true, kind, items: list, from: list[0].parent })
 }
-
-const summarize = (paths, usersOnly = false) =>
-  apiFetch('/api/files/summary', { method: 'POST', body: JSON.stringify({ paths, usersOnly }) })
 
 export async function transfer(dest) {
   const { kind, items: list, from } = destDialog
   destDialog.open = false
   const what = list.length === 1 ? `"${list[0].name}"` : plural(list.length, 'item')
   try {
-    if (kind === 'move') {
-      const { usedBy } = await summarize(list.map((i) => i.path), true)
-      if (usedBy.length && !(await confirmDialog({
-        title: `Move ${what}?`, message: usedByMessage(usedBy), confirmText: 'Move', danger: true,
-      }))) return
-    }
     const taken = dest === from ? null : await namesIn(dest)
     const answers = taken ? await askConflicts(list.map((i) => ({ ...i, taken: taken.get(i.name) }))) : list.map(() => 'keep')
     const chosen = list
@@ -357,9 +374,13 @@ export async function deleteItems(list) {
     const { summary, usedBy } = await summarize(paths)
     clearTimeout(slow)
     toast.dismiss(pending)
+    if (usedBy.length) {
+      showInUse(list, usedBy)
+      return
+    }
     if (!(await confirmDialog({
       title: one ? `Delete "${what}"?` : `Delete ${what}?`,
-      message: deleteMessage(summary, usedBy),
+      message: deleteMessage(summary),
       confirmText: 'Delete',
       danger: true,
     }))) return
@@ -389,10 +410,15 @@ export function moreItems(list) {
   ]
 }
 
-export function itemMenu(list) {
+// onUpload(folder) chooses files on the computer.
+export function itemMenu(list, onUpload) {
+  const into = list.length === 1 && list[0].dir && !list[0].broken && !list[0].readOnly
   return [
     list.length === 1 && list[0].dir && { label: 'Open', icon: 'folder', action: () => openItem(list[0]) },
     can.download(list) && { label: 'Download', icon: 'pull', action: () => download(list) },
+    { sep: true },
+    into && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder(list[0].path) },
+    into && { label: 'Upload Here…', icon: 'upload', action: () => onUpload(list[0]) },
     { sep: true },
     ...moreItems(list),
     { sep: true },

@@ -117,7 +117,7 @@ func attachment(name string) string {
 	return "attachment"
 }
 
-// handleFileSummary tells the delete and move dialogs what is affected and who is using it.
+// handleFileSummary tells what is affected and who is using it, before anything is changed.
 func (s *Server) handleFileSummary(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Paths     []string `json:"paths"`
@@ -174,13 +174,33 @@ func (s *Server) fileUsers(ctx context.Context, paths []string) []string {
 	return out
 }
 
+// refuseInUse answers the request when a running container uses one of the paths: moving,
+// renaming or deleting them would break the app or damage its data.
+func (s *Server) refuseInUse(w http.ResponseWriter, r *http.Request, paths ...string) bool {
+	clean := make([]string, len(paths))
+	for i, p := range paths {
+		clean[i] = filepath.Clean(p)
+	}
+	users := s.fileUsers(r.Context(), clean)
+	if len(users) == 0 {
+		return false
+	}
+	msg := users[0] + " is using this. Stop it first."
+	if len(users) > 1 {
+		msg = strings.Join(users, ", ") + " are using this. Stop them first."
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "usedBy": users})
+	return true
+}
+
 // mountUsers matches path against bind mounts. Items inside a mount only count below a
 // compose folder: there a mount is the app's own data, while something like /data mounted
 // into a media server holds ordinary files.
 func mountUsers(list []docker.ContainerSummary, path string, stackRoots []string, selfID string) []string {
 	out := []string{}
 	for _, c := range list {
-		if c.State != "running" || c.ID == selfID {
+		active := c.State == "running" || c.State == "paused" || c.State == "restarting"
+		if !active || c.ID == selfID {
 			continue
 		}
 		for _, m := range c.Mounts {
@@ -229,6 +249,9 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
+	if s.refuseInUse(w, r, body.Path) {
+		return
+	}
 	if err := s.files.Rename(body.Path, body.Name, s.fileGuard(r.Context())); err != nil {
 		writeFileError(w, err)
 		return
@@ -241,6 +264,9 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 		Paths []string `json:"paths"`
 	}
 	if !decodeBody(w, r, &body) {
+		return
+	}
+	if s.refuseInUse(w, r, body.Paths...) {
 		return
 	}
 	g := s.fileGuard(r.Context())
@@ -262,6 +288,15 @@ func (s *Server) handleFileJobStart(w http.ResponseWriter, r *http.Request) {
 	var req files.JobRequest
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	if req.Kind == "move" {
+		paths := make([]string, len(req.Items))
+		for i, it := range req.Items {
+			paths[i] = it.Path
+		}
+		if s.refuseInUse(w, r, paths...) {
+			return
+		}
 	}
 	job, err := s.files.StartJob(req, s.fileGuard(r.Context()))
 	if err != nil {

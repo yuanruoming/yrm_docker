@@ -5,7 +5,7 @@ import DestinationDialog from './DestinationDialog.vue'
 import { nameDialog, submitName } from './useFiles'
 import { conflict, resolveConflict } from './conflicts'
 
-const TITLES = { folder: 'New Folder', rename: 'Rename', compress: 'Compress to ZIP' }
+const TITLES = { rename: 'Rename', compress: 'Compress to ZIP' }
 const BUTTONS = { folder: 'Create', rename: 'Rename', compress: 'Compress' }
 
 const inputRef = ref(null)
@@ -25,7 +25,7 @@ watch(() => nameDialog.open, async (open) => {
 <template>
   <BaseModal
     :open="nameDialog.open"
-    :title="TITLES[nameDialog.mode]"
+    :title="TITLES[nameDialog.mode] || `New Folder in ${nameDialog.where}`"
     :error="nameDialog.error"
     form
     @close="nameDialog.open = false"

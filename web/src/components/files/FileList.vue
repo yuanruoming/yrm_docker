@@ -94,14 +94,14 @@ const flip = (item) => (isExpanded(item.path) ? collapse(item) : expand(item))
 
 function rowContext(ev, item) {
   if (!selected.value.has(item.path)) select(item)
-  const menu = itemMenu(selection.value)
+  const menu = itemMenu(selection.value, (folder) => emit('upload', folder))
   if (menu.some((i) => i && !i.sep)) openContextMenu(ev, menu)
   else ev.stopPropagation()
 }
 
 function blankContext(ev) {
   openContextMenu(ev, [
-    writable.value && { label: 'New Folder…', icon: 'folder-plus', action: openNewFolder },
+    writable.value && { label: 'New Folder…', icon: 'folder-plus', action: () => openNewFolder() },
     writable.value && { label: 'Upload…', icon: 'upload', action: () => emit('upload') },
     writable.value && { label: 'Upload Folder…', icon: 'upload', action: () => emit('upload-folder') },
     { sep: true },

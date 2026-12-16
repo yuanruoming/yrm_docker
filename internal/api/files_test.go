@@ -57,6 +57,7 @@ func TestMountUsers(t *testing.T) {
 	list := []docker.ContainerSummary{
 		c("sql", "running", filepath.Join(stacks, "sql", "data")),
 		c("off", "exited", filepath.Join(stacks, "sql", "data")),
+		c("crash", "restarting", filepath.Join(stacks, "crash")),
 		c("media", "running", data),
 		c("panel", "running", stacks),
 		c("other", "running", stacks),
@@ -66,6 +67,7 @@ func TestMountUsers(t *testing.T) {
 		filepath.Join(stacks, "sql", "data", "a.mdf"): {"sql"},
 		filepath.Join(stacks, "sql"):                  {"sql"},
 		filepath.Join(stacks, "sql", "notes.txt"):     {},
+		filepath.Join(stacks, "crash", "db"):          {"crash"},
 		filepath.Join(data, "photo.jpg"):              {},
 		data:                                          {"media"},
 	}

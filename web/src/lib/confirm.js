@@ -8,6 +8,7 @@ export const confirmState = reactive({
   confirmText: 'Confirm',
   cancelText: 'Cancel',
   danger: false,
+  notice: false,
 })
 
 let pending = null
@@ -24,12 +25,16 @@ export function confirmDialog(opts = {}) {
     confirmText: opts.confirmText || 'Confirm',
     cancelText: opts.cancelText || 'Cancel',
     danger: !!opts.danger,
+    notice: !!opts.notice,
     open: true,
   })
   return new Promise((resolve) => {
     pending = resolve
   })
 }
+
+/** Says why something is not possible; only an OK button. */
+export const noticeDialog = (title, message) => confirmDialog({ title, message, confirmText: 'OK', notice: true })
 
 export function resolveConfirm(result) {
   confirmState.open = false

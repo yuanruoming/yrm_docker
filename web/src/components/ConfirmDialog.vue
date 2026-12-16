@@ -42,7 +42,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
         <h3 class="cf-title">{{ confirmState.title }}</h3>
         <p v-if="confirmState.message" class="cf-msg">{{ confirmState.message }}</p>
         <div class="cf-actions">
-          <button type="button" class="btn" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</button>
+          <button v-if="!confirmState.notice" type="button" class="btn" @click="resolveConfirm(false)">{{ confirmState.cancelText }}</button>
           <button
             ref="okRef"
             type="button"
@@ -104,7 +104,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
 .cf-actions {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 10px;
   margin-top: 8px;
 }

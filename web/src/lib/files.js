@@ -81,7 +81,7 @@ export function plural(n, word) {
 
 export function usedByMessage(names) {
   const one = names.length === 1
-  return `${names.join(', ')} ${one ? 'is' : 'are'} running and using this. Stop ${one ? 'it' : 'them'} first, or data may be damaged.`
+  return `${names.join(', ')} ${one ? 'is' : 'are'} using this. Stop ${one ? 'it' : 'them'} first.`
 }
 
 // ---- Archives ----
@@ -113,7 +113,7 @@ export function jobDone(job) {
 }
 
 // Text of the delete confirmation.
-export function deleteMessage(summary, usedBy) {
+export function deleteMessage(summary) {
   const parts = []
   if (summary.dir) {
     const counts = [plural(summary.files, 'file')]
@@ -122,7 +122,6 @@ export function deleteMessage(summary, usedBy) {
   } else {
     parts.push(fileSize(summary.bytes))
   }
-  if (usedBy.length) parts.push(usedByMessage(usedBy))
   parts.push('This cannot be undone.')
   return parts.join('\n')
 }

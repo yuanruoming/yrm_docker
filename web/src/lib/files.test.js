@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems } from './files.js'
+import { archiveName, breadcrumbs, deleteMessage, fileIcon, fileSize, isArchive, jobDone, jobLabel, parentPath, rootLabel, rootOf, sortItems, usedByMessage } from './files.js'
 
 test('sizes', () => {
   assert.equal(fileSize(0), '0 B')
@@ -54,7 +54,8 @@ test('job texts', () => {
 
 test('delete message names running containers', () => {
   const s = { dir: true, files: 1234, folders: 1, bytes: 2048, complete: true }
-  assert.equal(deleteMessage(s, []), '1,234 files, 1 folder · 2.00 KB\nThis cannot be undone.')
-  assert.match(deleteMessage(s, ['sqlserver']), /sqlserver is running/)
-  assert.match(deleteMessage({ ...s, complete: false }, []), /^More than /)
+  assert.equal(deleteMessage(s), '1,234 files, 1 folder · 2.00 KB\nThis cannot be undone.')
+  assert.equal(usedByMessage(['sqlserver']), 'sqlserver is using this. Stop it first.')
+  assert.equal(usedByMessage(['a', 'b']), 'a, b are using this. Stop them first.')
+  assert.match(deleteMessage({ ...s, complete: false }), /^More than /)
 })

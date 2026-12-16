@@ -12,7 +12,7 @@ import { toast } from '../lib/toast'
 import { fromDrop, fromFolderInput } from './files/drop'
 import { addUploads, addUploadTree } from './files/uploads'
 import {
-  activeRoot, can, canBack, canForward, deleteItems, download, forgetVisited, items, labelOf, moreItems, openFolder,
+  activeRoot, can, canBack, canForward, deleteItems, download, expand, forgetVisited, isExpanded, items, labelOf, moreItems, openFolder,
   openNewFolder, path, refresh, roots, selection, step, writable,
 } from './files/useFiles'
 
@@ -45,10 +45,18 @@ const footer = computed(() => {
 
 const folderInput = ref(null)
 const fileInput = ref(null)
+let uploadTo = null // folder in the list, or null for the open one
+
+function pickFiles(folder = null) {
+  uploadTo = folder
+  fileInput.value.click()
+}
 function onPicked(ev) {
   const picked = [...ev.target.files]
   ev.target.value = '' // the same file can be chosen again
-  if (picked.length) addUploads(path.value, picked)
+  if (!picked.length) return
+  addUploads(uploadTo?.path || path.value, picked)
+  if (uploadTo && !isExpanded(uploadTo.path)) expand(uploadTo)
 }
 
 function onFolderPicked(ev) {
@@ -112,8 +120,8 @@ async function reload() {
 
     <div class="fm">
       <div class="fm-tools">
-        <button class="btn primary small" :disabled="!writable" @click="fileInput.click()"><Icon name="upload" :size="13" /><span>Upload</span></button>
-        <button class="btn small" :disabled="!writable" @click="openNewFolder"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
+        <button class="btn primary small" :disabled="!writable" @click="pickFiles()"><Icon name="upload" :size="13" /><span>Upload</span></button>
+        <button class="btn small" :disabled="!writable" @click="openNewFolder()"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
         <span class="fm-sep"></span>
         <button class="btn small" :disabled="!can.download(selection)" @click="download(selection)"><Icon name="pull" :size="13" /><span>Download</span></button>
         <button class="btn small" :disabled="!can.remove(selection)" @click="deleteItems(selection)"><Icon name="trash" :size="13" /><span>Delete</span></button>
@@ -121,7 +129,7 @@ async function reload() {
         <input ref="fileInput" type="file" multiple hidden @change="onPicked" />
         <input ref="folderInput" type="file" webkitdirectory hidden @change="onFolderPicked" />
       </div>
-      <FileList @upload="fileInput.click()" @upload-folder="folderInput.click()" @drop-files="onDrop" />
+      <FileList @upload="pickFiles" @upload-folder="folderInput.click()" @drop-files="onDrop" />
       <div class="fm-foot">
         {{ footer }}
       </div>

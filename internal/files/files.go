@@ -80,7 +80,8 @@ type Entry struct {
 	Link     bool      `json:"link,omitempty"`
 	Broken   bool      `json:"broken,omitempty"` // a link to nowhere, or out of the allowed folders
 	Special  bool      `json:"special,omitempty"`
-	Locked   bool      `json:"locked,omitempty"` // no rename / delete
+	Locked   bool      `json:"locked,omitempty"`   // no rename / delete
+	ReadOnly bool      `json:"readOnly,omitempty"` // folder: nothing can be created in it
 }
 
 func within(path, root string) bool {
@@ -236,6 +237,7 @@ func (m *Manager) List(dir string, g Guard) ([]Entry, error) {
 			continue
 		}
 		e.Locked = m.checkChange(filepath.Join(dir, it.Name()), g) != nil
+		e.ReadOnly = e.Dir && !m.Writable(filepath.Join(dir, it.Name()), g)
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {
