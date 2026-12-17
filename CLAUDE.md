@@ -529,6 +529,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 收藏 `files/favorites.js`，存在设置 `files_favorites`（随备份）。只收文件夹，显示在左侧栏 `Favorites`。面板里改名、移动、删除时自动跟着变（`Manager.Moved` → `favoriteMoved`）；从 SMB / SSH 改的跟不上，点了提示 `It no longer exists`，右键移除。
     - 文本先读取再开窗口：不是文本（415）或超过 2 MB（413）时，双击 = Toast 说明原因并下载；`Open as Text` = 只有 Toast。照片、视频、PDF 打不开时仍是窗口里说明。
     - `WindowShell` 的 nav 支持 `{ heading }` 和 `menu` 事件（右键）。
+  - 4B 实测：搜索、收藏通过。超过 2 MB 的文本、不是文本的文件用户手上没有 → 用 SSH 生成测试文件再测。
   - 4B 通过后：用户做押后的 SMB 测试，再打 `v1.1.0`。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
