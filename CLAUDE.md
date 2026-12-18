@@ -542,7 +542,10 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - CI 新增 `test` job，测试不通过就不发布镜像。
     - 不做：备份超过 512 MB 无法还原（壁纸总量到不了）。
   - **`v1.1.0` 已打 tag**（2026-12-18）。Actions 的 Node.js 20 弃用提醒只是警告，以后改 workflow 时顺便升级各 action 的大版本。
-- **1.1.1（安全）**（🧪 已推送，等待 Actions 的 image 变绿）：Dockerfile 加 `apk upgrade`，基础镜像自带的包（busybox CVE-2026-124747）也会在每次构建时升级。
+- **1.1.1（安全）**：不单独发布，并入 1.2.0（给旧 commit 打 tag 会把 `:latest` 也推回旧代码）。Dockerfile 加 `apk upgrade`，基础镜像自带的包（busybox CVE-2026-124747）也会在每次构建时升级；Actions 的 image 扫描已变绿。
+- **1.2.0：About 里检查更新**（🧪 已推送，等待实测）
+  - Settings › About 加 Update 行：`Check for Updates`（只手动）→ `Up to date` / `v1.2.0 available` / `New build available`（版本号相同的新构建，VM 的 `:latest` 常见）→ `Update` 走现有的 `selfUpdate`。
+  - `POST /api/about/update-check`（`internal/api/about_update.go`）：比较运行中镜像的 digest 和仓库里同一 tag 的 digest；结果写入 `image_updates`，Compose / Images 页显示一致。版本名读镜像标签 `org.opencontainers.image.version`（`docker.RemoteLabels`，不下载镜像），由 workflow 写入；1.1.x 的镜像里是 `1` / `latest`，会被忽略。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

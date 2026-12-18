@@ -163,6 +163,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/docker/cleanup", s.handleDockerCleanup)
 
 			protected.Get("/about", s.handleAbout)
+			protected.Post("/about/update-check", s.handleAboutUpdateCheck)
 			protected.Get("/docker/compose/settings", s.handleComposeSettings)
 			protected.Get("/docker/compose/browse", s.handleComposeBrowse)
 			protected.Post("/docker/compose/mkdir", s.handleComposeMkdir)

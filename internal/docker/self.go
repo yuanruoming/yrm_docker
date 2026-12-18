@@ -17,6 +17,7 @@ type SelfInfo struct {
 	ID             string
 	Name           string
 	ImageID        string
+	ImageRef       string // as written in the compose file, e.g. ghcr.io/a/b:1
 	ComposeProject string
 	// Folder of yrm_docker's own compose project (same path on the host and inside).
 	ComposeWorkingDir string
@@ -67,6 +68,7 @@ func (c *Client) Self(ctx context.Context) (*SelfInfo, error) {
 		Image  string `json:"Image"`
 		Config struct {
 			Env    []string          `json:"Env"`
+			Image  string            `json:"Image"`
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
 		Mounts []struct {
@@ -95,6 +97,7 @@ func (c *Client) Self(ctx context.Context) (*SelfInfo, error) {
 		ID:                raw.ID,
 		Name:              strings.TrimPrefix(raw.Name, "/"),
 		ImageID:           raw.Image,
+		ImageRef:          raw.Config.Image,
 		ComposeProject:    raw.Config.Labels["com.docker.compose.project"],
 		ComposeWorkingDir: raw.Config.Labels["com.docker.compose.project.working_dir"],
 		Env:               raw.Config.Env,

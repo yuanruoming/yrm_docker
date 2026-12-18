@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -209,6 +210,84 @@ func DirectDigest(ctx context.Context, ref string) (string, error) {
 		return "", errors.New("registry returned no digest")
 	}
 	return d, nil
+}
+
+// registryJSON reads a manifest or blob, with the token DirectDigest already got.
+func registryJSON(ctx context.Context, r registryRef, path string, out any) error {
+	token := ""
+	regMu.Lock()
+	ch, known := challenges[r.host]
+	regMu.Unlock()
+	if known {
+		t, err := pullToken(ctx, ch, r)
+		if err != nil {
+			return err
+		}
+		token = t
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+r.host+"/v2/"+r.repo+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", manifestAccept)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := registryHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("registry answered %s", resp.Status)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// RemoteLabels reads the labels of an image in a registry without downloading it.
+// digest is what DirectDigest returned for ref.
+func RemoteLabels(ctx context.Context, ref, digest string) (map[string]string, error) {
+	r, ok := parseRegistryRef(ref)
+	if !ok {
+		return nil, errors.New("unsupported reference")
+	}
+	type manifest struct {
+		Manifests []struct {
+			Digest   string `json:"digest"`
+			Platform struct {
+				OS   string `json:"os"`
+				Arch string `json:"architecture"`
+			} `json:"platform"`
+		} `json:"manifests"`
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+	}
+	var m manifest
+	if err := registryJSON(ctx, r, "/manifests/"+digest, &m); err != nil {
+		return nil, err
+	}
+	for _, p := range m.Manifests { // an index: one manifest for each platform
+		if p.Platform.OS == "linux" && p.Platform.Arch == runtime.GOARCH {
+			m = manifest{}
+			if err := registryJSON(ctx, r, "/manifests/"+p.Digest, &m); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	if m.Config.Digest == "" {
+		return nil, errors.New("no image for this platform")
+	}
+	var image struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"config"`
+	}
+	if err := registryJSON(ctx, r, "/blobs/"+m.Config.Digest, &image); err != nil {
+		return nil, err
+	}
+	return image.Config.Labels, nil
 }
 
 // CheckDigest tries the registry directly and falls back to the daemon (which can use

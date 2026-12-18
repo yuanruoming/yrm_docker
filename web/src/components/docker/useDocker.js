@@ -542,7 +542,7 @@ export async function runServiceAction(p, c, action) {
 // Self-update: a helper container pulls + recreates yrm_docker, we poll until it is back.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function selfUpdate(p) {
+export async function selfUpdate(p) {
   if (!(await confirmDialog({
     title: 'Update yrm_docker?',
     message: 'yrm_docker will download the latest image and restart itself. This page reconnects automatically.',

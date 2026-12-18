@@ -90,6 +90,9 @@ jobs:
             type=ref,event=tag
             type=semver,pattern={{major}}
             type=sha,prefix=sha-
+          # Settings › About reads this one to name the new version.
+          labels: |
+            org.opencontainers.image.version=${{ steps.info.outputs.version }}
 
       - name: Build and push
         id: build

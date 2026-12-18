@@ -54,6 +54,13 @@ func (s *Store) SaveImageUpdates(list []ImageUpdate) error {
 	return tx.Commit()
 }
 
+// SaveImageUpdate stores the result for one reference and leaves the others.
+func (s *Store) SaveImageUpdate(u ImageUpdate) error {
+	_, err := s.DB.Exec(`INSERT OR REPLACE INTO image_updates(ref, remote_digest, checked_at, error, local_id) VALUES(?, ?, ?, ?, ?)`,
+		u.Ref, u.RemoteDigest, u.CheckedAt, u.Error, u.LocalID)
+	return err
+}
+
 // ImageUpdatesCheckedAt is the time of the last check that reached a registry (0 = never).
 func (s *Store) ImageUpdatesCheckedAt() int64 {
 	var v string

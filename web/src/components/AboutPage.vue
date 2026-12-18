@@ -1,7 +1,9 @@
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
-import { about, loadAbout, versionLabel } from '../lib/about'
+import { about, checkForUpdate, loadAbout, update, versionLabel } from '../lib/about'
+import { updateLabel } from '../lib/updateLabel'
+import { selfUpdate } from './docker/useDocker'
 
 // Settings › About: who yrm_docker is, which version is running, what it is made of.
 const REPO = 'https://github.com/yuanruoming/yrm_docker'
@@ -19,7 +21,21 @@ const CREDITS = [
   { label: 'Dashboard Icons', href: 'https://github.com/homarr-labs/dashboard-icons' },
 ]
 
-onMounted(() => loadAbout(true))
+onMounted(() => {
+  loadAbout(true)
+  if (!update.next?.available) update.next = null // "Up to date" was true back then
+})
+
+const updating = ref(false)
+
+async function install() {
+  updating.value = true
+  try {
+    await selfUpdate(update.next)
+  } finally {
+    updating.value = false
+  }
+}
 </script>
 
 <template>
@@ -32,6 +48,12 @@ onMounted(() => loadAbout(true))
 
     <div class="card ab-list">
       <div class="ab-row"><span class="ab-key">Version</span><span class="ab-val">{{ versionLabel(about) || '…' }}</span></div>
+      <div class="ab-row">
+        <span class="ab-key">Update</span>
+        <span class="ab-val" :class="{ dim: !update.next, new: update.next?.available }">{{ updateLabel(update.next, about?.version) }}</span>
+        <button v-if="update.next?.available" class="btn small primary ab-btn" :disabled="updating" @click="install">Update</button>
+        <button v-else class="btn small ab-btn" :class="{ busy: update.checking }" :disabled="update.checking" @click="checkForUpdate">Check for Updates</button>
+      </div>
     </div>
 
     <div class="ab-links">
@@ -54,11 +76,15 @@ onMounted(() => loadAbout(true))
 .ab-logo { width: 64px; height: 64px; margin-bottom: 6px; filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35)); }
 .ab-hero h3 { font-size: 20px; font-weight: 600; }
 .ab-hero p { font-size: 13px; line-height: 1.5; color: var(--c-text-3); }
-.ab-list { width: min(380px, 100%); padding: 4px 0; }
+.ab-list { width: min(410px, 100%); padding: 4px 0; }
 .ab-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; }
 .ab-row + .ab-row { border-top: 1px solid var(--c-border); }
 .ab-key { width: 76px; flex: none; color: var(--c-text-3); }
 .ab-val { min-width: 0; color: var(--c-text); font-variant-numeric: tabular-nums; user-select: text; }
+/* Same width for both buttons, and the row keeps its height. */
+.ab-btn { width: 132px; justify-content: center; flex: none; margin: -4px 0 -4px auto; }
+.ab-val.dim { color: var(--c-text-3); }
+.ab-val.new { color: var(--c-accent-text); }
 .ab-links { display: flex; gap: 18px; }
 .ab-links a { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--c-accent-text); text-decoration: none; }
 .ab-links a:hover { text-decoration: underline; }

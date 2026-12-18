@@ -1,6 +1,13 @@
 package docker
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"strings"
+	"testing"
+)
 
 func TestParseRegistryRef(t *testing.T) {
 	cases := map[string]registryRef{
@@ -30,5 +37,38 @@ func TestParseChallenge(t *testing.T) {
 	}
 	if _, ok := parseChallenge(`Basic realm="x"`); ok {
 		t.Error("basic auth is not a token challenge")
+	}
+}
+
+func TestRemoteLabels(t *testing.T) {
+	answers := map[string]string{
+		"/v2/a/b/manifests/sha256:index": `{"manifests":[
+			{"digest":"sha256:other","platform":{"os":"linux","architecture":"none"}},
+			{"digest":"sha256:mine","platform":{"os":"linux","architecture":"` + runtime.GOARCH + `"}}]}`,
+		"/v2/a/b/manifests/sha256:mine":   `{"config":{"digest":"sha256:conf"}}`,
+		"/v2/a/b/manifests/sha256:single": `{"config":{"digest":"sha256:conf"}}`,
+		"/v2/a/b/blobs/sha256:conf":       `{"config":{"Labels":{"org.opencontainers.image.version":"v1.2.0"}}}`,
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := answers[r.URL.Path]; ok {
+			_, _ = w.Write([]byte(a))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	old := registryHTTP
+	registryHTTP = srv.Client()
+	defer func() { registryHTTP = old }()
+
+	ref := strings.TrimPrefix(srv.URL, "https://") + "/a/b:1"
+	for _, digest := range []string{"sha256:index", "sha256:single"} {
+		labels, err := RemoteLabels(context.Background(), ref, digest)
+		if err != nil || labels["org.opencontainers.image.version"] != "v1.2.0" {
+			t.Errorf("%s: %v, %v", digest, labels, err)
+		}
+	}
+	if _, err := RemoteLabels(context.Background(), ref, "sha256:gone"); err == nil {
+		t.Error("no error for a missing image")
 	}
 }
