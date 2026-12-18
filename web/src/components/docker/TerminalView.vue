@@ -4,6 +4,8 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { copyText } from '../../lib/clipboard'
+import { isPhone } from '../../lib/phone'
+import { KEYS, keyData, withCtrl } from '../../lib/termKeys'
 
 // Interactive shell inside a container, embedded in a detail page.
 const props = defineProps({
@@ -75,11 +77,25 @@ async function start() {
   })
 
   term.onData((data) => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(data)
+    send(ctrl.value ? withCtrl(data) : data)
+    ctrl.value = false
   })
 
   resizeObserver = new ResizeObserver(() => sendResize())
   resizeObserver.observe(hostRef.value)
+}
+
+// Keys a phone's keyboard does not have. Ctrl applies to the next key.
+const ctrl = ref(false)
+function send(data) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(data)
+}
+function press(key) {
+  if (key === 'Ctrl') ctrl.value = !ctrl.value
+  else {
+    if (term) send(keyData(key, term.modes.applicationCursorKeysMode, ctrl.value))
+    ctrl.value = false
+  }
 }
 
 function stop() {
@@ -94,6 +110,7 @@ function stop() {
   term = null
   fitAddon = null
   connected.value = false
+  ctrl.value = false
 }
 
 watch(() => [props.active, props.containerId], () => start(), { immediate: true })
@@ -109,6 +126,10 @@ onUnmounted(stop)
       <button class="btn small" @click="start">Reconnect</button>
     </div>
     <div ref="hostRef" class="tv-host"></div>
+    <!-- mousedown.prevent: the terminal keeps the focus, so the keyboard stays open. -->
+    <div v-if="isPhone" class="tv-keys" @mousedown.prevent>
+      <button v-for="k in KEYS" :key="k.name" tabindex="-1" :class="{ on: k.name === 'Ctrl' && ctrl }" :disabled="!connected" :aria-label="k.name" @click="press(k.name)">{{ k.label }}</button>
+    </div>
   </div>
 </template>
 
@@ -129,4 +150,9 @@ onUnmounted(stop)
   background: #0b0f17;
   overflow: hidden;
 }
+.tv-keys { flex: none; display: flex; gap: 6px; }
+.tv-keys button { flex: 1; min-width: 0; height: 42px; border: none; border-radius: 10px; background: var(--ph-card-2); color: var(--c-text); font-size: 14px; }
+.tv-keys button:active { background: #31405a; }
+.tv-keys button.on { background: var(--c-accent); }
+.tv-keys button:disabled { opacity: 0.4; }
 </style>

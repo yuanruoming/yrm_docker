@@ -86,4 +86,6 @@ function go(by) {
 .mc-volume { margin-left: auto; padding-right: 8px; }
 .mc-enter-active, .mc-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
 .mc-enter-from, .mc-leave-to { opacity: 0; transform: translateY(12px); }
+.phone .mc { left: 14px; right: 14px; width: auto; }
+.phone .mc-volume { display: none; } /* the phone has buttons for it */
 </style>

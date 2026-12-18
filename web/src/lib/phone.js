@@ -5,7 +5,23 @@ import { computed, ref, watch } from 'vue'
 const query = window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 500px)')
 export const isPhone = ref(query.matches)
 query.addEventListener('change', (e) => { isPhone.value = e.matches })
-watch(isPhone, (on) => document.documentElement.classList.toggle('phone', on), { immediate: true })
+const root = document.documentElement
+watch(isPhone, (on) => {
+  root.classList.toggle('phone', on)
+  // The page ends above the keyboard instead of going on behind it. Not on tablets: a page
+  // that becomes this low would turn into the phone layout.
+  document.querySelector('meta[name=viewport]').content = `width=device-width, initial-scale=1.0${on ? ', interactive-widget=resizes-content' : ''}`
+}, { immediate: true })
+
+// .typing on <html> while the keyboard is open: the bottom bar makes room.
+const tallest = {} // page height without the keyboard, per width (the phone can be turned)
+function checkKeyboard() {
+  const { innerWidth: w, innerHeight: h } = window
+  tallest[w] = Math.max(tallest[w] || 0, h)
+  root.classList.toggle('typing', isPhone.value && h < tallest[w] - 150)
+}
+window.addEventListener('resize', checkKeyboard)
+checkKeyboard()
 
 // A phone freezes pages in the background and drops their connections. Live data pauses
 // there and starts fresh on return; desktop tabs simply keep going.

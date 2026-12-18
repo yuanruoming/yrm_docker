@@ -1,15 +1,10 @@
 <script setup>
 // Files window: one sidebar entry per folder in FILE_ROOTS. State and actions are in files/useFiles.js.
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import WindowShell from './WindowShell.vue'
 import ActionMenu from './ActionMenu.vue'
 import Icon from './Icon.vue'
 import FileList from './files/FileList.vue'
-import FileDialogs from './files/FileDialogs.vue'
-import PhotoViewer from './files/PhotoViewer.vue'
-import VideoViewer from './files/VideoViewer.vue'
-import PdfViewer from './files/PdfViewer.vue'
-import TextViewer from './files/TextViewer.vue'
 import { breadcrumbs, favoriteLabels, fileSize, plural } from '../lib/files'
 import { openContextMenu, openMenuForAnchor } from '../lib/menu'
 import { toast } from '../lib/toast'
@@ -99,10 +94,15 @@ async function onDrop(dataTransfer) {
 // A file dropped next to the list would otherwise replace the page.
 const ignoreDrop = (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
 
-watch(() => props.open, (on) => {
+function guardDrops(on) {
   const listen = on ? 'addEventListener' : 'removeEventListener'
   window[listen]('dragover', ignoreDrop)
   window[listen]('drop', ignoreDrop)
+}
+onUnmounted(() => guardDrops(false))
+
+watch(() => props.open, (on) => {
+  guardDrops(on)
   if (on) {
     refresh()
   } else {
@@ -168,12 +168,6 @@ async function reload() {
       </div>
     </div>
   </WindowShell>
-
-  <FileDialogs />
-  <PhotoViewer />
-  <VideoViewer />
-  <PdfViewer />
-  <TextViewer />
 </template>
 
 <style scoped>

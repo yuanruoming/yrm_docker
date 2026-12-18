@@ -106,4 +106,5 @@ const current = computed(() => list.value.find((i) => i.state !== 'error' && i.s
 .tp-bar.error i { background: var(--c-danger); }
 .tp-enter-active, .tp-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
 .tp-enter-from, .tp-leave-to { opacity: 0; transform: translateY(12px); }
+.phone .tp { left: 14px; right: 14px; width: auto; }
 </style>

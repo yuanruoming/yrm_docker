@@ -4,6 +4,7 @@ import { confirmDialog, noticeDialog } from '../../lib/confirm'
 import {
   archiveName, deleteMessage, fileIcon, isArchive, isWithin, joinPath, parentPath, plural, rootLabel, rootOf, mayBeText, sortItems, usedByMessage, viewKind,
 } from '../../lib/files'
+import { isPhone } from '../../lib/phone'
 import { toast } from '../../lib/toast'
 import { askConflicts, namesIn } from './conflicts'
 import { changed, startJob } from './jobs'
@@ -26,6 +27,9 @@ export function setLayout(name) {
   keepVisibleSelection()
 }
 
+// Only the desktop list expands folders in place.
+const nested = computed(() => layout.value === 'list' && !isPhone.value)
+
 // The open folder and the ones expanded in it: path → { items, writable }.
 // Items carry their own `path` and `parent`.
 const folders = ref(new Map())
@@ -33,14 +37,14 @@ export const isExpanded = (dir) => folders.value.has(dir)
 export const items = computed(() => folders.value.get(path.value)?.items || [])
 export const writable = computed(() => !!folders.value.get(path.value)?.writable)
 
-// What is shown, top to bottom; `depth` is the indentation. The grid shows only the open folder.
+// What is shown, top to bottom; `depth` is the indentation.
 export const rows = computed(() => {
   if (searching.value) return sortItems(found.value, sort.key, sort.desc).map((item) => ({ ...item, depth: 0 }))
   const out = []
   const add = (dir, depth) => {
     for (const item of sortItems(folders.value.get(dir).items, sort.key, sort.desc)) {
       out.push({ ...item, depth })
-      if (layout.value === 'list' && item.dir && folders.value.has(item.path)) add(item.path, depth + 1)
+      if (nested.value && item.dir && folders.value.has(item.path)) add(item.path, depth + 1)
     }
   }
   if (folders.value.has(path.value)) add(path.value, 0)
@@ -196,15 +200,19 @@ export async function refresh(target) {
     return
   }
   if (path.value) return showFolder(path.value, target)
+  await loadRoots()
+  const first = roots.value.find((r) => r.available) || roots.value[0]
+  if (first) await openFolder(first.path)
+}
+
+export async function loadRoots() {
+  loadFavorites()
   try {
-    loadFavorites()
-    const data = await apiFetch('/api/files/roots')
-    roots.value = data.roots
-    const first = data.roots.find((r) => r.available) || data.roots[0]
-    if (first) await openFolder(first.path)
-    else loaded.value = true
+    roots.value = (await apiFetch('/api/files/roots')).roots
+    listError.value = ''
   } catch (e) {
     listError.value = e.message
+  } finally {
     loaded.value = true
   }
 }
@@ -254,6 +262,7 @@ export function collapse(item) {
 
 // The result of a job is selected when it is done, unless you are busy with something else.
 function run(request) {
+  if (isPhone.value) select() // ends selecting
   touched = false
   return startJob(request)
 }
@@ -383,7 +392,7 @@ export const openCompress = (list) => openNameDialog('compress', list, archiveNa
 
 // Expands the folders down to a new item, or goes there when it is outside the open folder.
 function showItem(dir, name) {
-  const here = dir === path.value || (layout.value === 'list' && isWithin(dir, path.value))
+  const here = dir === path.value || (nested.value && isWithin(dir, path.value))
   if (here) {
     const next = new Map(folders.value)
     for (let p = dir; !next.has(p); p = parentPath(p)) next.set(p, { items: [], writable: true })

@@ -84,6 +84,7 @@ function onOutside(e) {
 }
 function onKey(e) {
   if (e.key === 'Escape') {
+    e.preventDefault() // or Chrome also runs the Back action (lib/back.js)
     e.stopPropagation()
     closeMenu()
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -98,6 +99,8 @@ function onKey(e) {
     if (canRun(it)) run(it)
   }
 }
+// The keyboard of a phone changes the size of the page: that must not close the menu it is for.
+const onResize = () => { if (!isPhone.value) closeMenu() }
 // Scrolling the page closes the menu; scrolling the menu's own list does not.
 function onScroll(e) {
   if (menuRef.value?.contains(e.target)) return
@@ -109,7 +112,7 @@ function listen(on) {
   document[fn]('pointerdown', onOutside, true)
   document[fn]('keydown', onKey, true)
   document[fn]('scroll', onScroll, true)
-  window[fn]('resize', closeMenu)
+  window[fn]('resize', onResize)
   window[fn]('blur', closeMenu)
 }
 
@@ -279,6 +282,7 @@ onUnmounted(() => listen(false))
 .mh-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--c-warn, #f59e0b); flex: none; }
 .mh-meta + .mh-dot { margin-left: 8px; }
 .mh-check { margin-left: auto; color: var(--c-accent-text); }
+.mh-meta + .mh-check { margin-left: 4px; }
 .mh-item.active { background: rgba(255, 255, 255, 0.1); }
 .mh-item.danger { color: #fca5a5; }
 .mh-item.danger.active { background: rgba(239, 68, 68, 0.18); }

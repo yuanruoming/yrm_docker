@@ -3,6 +3,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { useEscape } from '../../lib/escape'
+import { isPhone } from '../../lib/phone'
 import { maximized, viewer } from './viewer'
 import { download, reveal, select } from './useFiles'
 
@@ -68,7 +69,7 @@ onUnmounted(() => {
             <slot name="actions" />
             <button class="icon-btn" tabindex="-1" @click="download([item])"><Icon name="pull" :size="16" /></button>
             <span class="vf-sep"></span>
-            <button v-if="!full" class="icon-btn" tabindex="-1" @click="toggleSize"><Icon :name="maximized ? 'restore' : 'maximize'" :size="15" :stroke="1.8" /></button>
+            <button v-if="!full && !isPhone" class="icon-btn" tabindex="-1" @click="toggleSize"><Icon :name="maximized ? 'restore' : 'maximize'" :size="15" :stroke="1.8" /></button>
             <button class="icon-btn" tabindex="-1" @click="close"><Icon name="x" :size="18" /></button>
           </header>
           <slot :item="item" />
@@ -97,4 +98,9 @@ onUnmounted(() => {
 .vf-win.idle .vf-head { opacity: 0; pointer-events: none; }
 .vf-enter-active, .vf-leave-active { transition: opacity 0.14s ease; }
 .vf-enter-from, .vf-leave-to { opacity: 0; }
+
+.phone .vf { padding: 0; }
+.phone .vf-win { width: 100%; height: 100%; border: none; border-radius: 0; }
+.phone .vf-head { gap: 6px; padding: 0 6px 0 16px; }
+.phone .vf-sep { display: none; }
 </style>

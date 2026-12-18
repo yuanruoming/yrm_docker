@@ -99,8 +99,8 @@ async function restore() {
         <div class="bk-icon"><Icon name="pull" :size="18" /></div>
         <div class="bk-text">
           <h4>Back Up</h4>
-          <p>Apps, categories, settings, wallpapers and icons, plus every Compose project's compose file and .env, in one .zip.</p>
-          <p>Container data and volumes are not included. .env files can hold passwords, so keep the file somewhere safe.</p>
+          <p>Apps, settings, wallpapers, and the compose file and .env of every project. Container data is not included.</p>
+          <p>.env files can hold passwords, so keep the file somewhere safe.</p>
         </div>
         <div class="bk-btns">
           <a class="btn primary" href="/api/backup" download><Icon name="pull" :size="14" /><span>Download Backup</span></a>
@@ -110,7 +110,7 @@ async function restore() {
         <div class="bk-icon"><Icon name="restart" :size="18" /></div>
         <div class="bk-text">
           <h4>Restore</h4>
-          <p v-if="!info">Upload a backup to see what is inside, then pick what to restore. Nothing is started afterwards.</p>
+          <p v-if="!info">Choose a backup, then pick what to bring back.</p>
           <p v-else>Backup from {{ created }}<template v-if="info.version"> · {{ info.version }}</template>. Tick what to restore.</p>
         </div>
         <div class="bk-btns">
@@ -185,4 +185,16 @@ async function restore() {
   animation: bk-spin 0.8s linear infinite;
 }
 @keyframes bk-spin { to { transform: rotate(360deg); } }
+
+.phone .bk-row { flex-wrap: wrap; align-items: flex-start; gap: 12px 14px; padding: 16px; }
+.phone .bk-text h4 { font-size: 15.5px; }
+.phone .bk-text p { font-size: 13.5px; }
+.phone .bk-text p + p { margin-top: 6px; }
+.phone .bk-btns { flex: 1 0 100%; }
+.phone .bk-btns .btn { flex: 1; min-height: 46px; font-size: 14.5px; }
+.phone .bk-list { flex: none; }
+.phone .bk-item { flex-wrap: wrap; gap: 2px 12px; min-height: 54px; padding: 9px 16px; font-size: 15px; }
+.phone .bk-item input { width: 19px; height: 19px; }
+.phone .bk-name { flex: 1; min-width: 0; }
+.phone .bk-meta { order: 1; flex: 1 0 100%; padding-left: 31px; white-space: normal; overflow-wrap: anywhere; }
 </style>

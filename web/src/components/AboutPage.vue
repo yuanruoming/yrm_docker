@@ -93,4 +93,10 @@ async function install() {
 .ab-credits a:hover { color: var(--c-text); }
 .ab-dot { margin: 0 5px; }
 .ab-copy { margin-top: 6px; }
+
+.phone .about { justify-content: flex-start; padding-top: 14px; }
+.phone .ab-list { width: 100%; }
+.phone .ab-row { min-height: 54px; font-size: 15px; }
+.phone .ab-btn { width: auto; min-width: 96px; margin: 0 0 0 auto; }
+.phone .ab-links a { padding: 8px 0; font-size: 15px; }
 </style>

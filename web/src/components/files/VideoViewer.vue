@@ -100,7 +100,7 @@ function pickRate(r) {
         <button v-if="viewer.list.length > 1" class="icon-btn" tabindex="-1" :disabled="!canGo(-1)" @click="go(-1)"><Icon name="previous" :size="16" /></button>
         <button class="icon-btn" tabindex="-1" @click="player.toggle()"><Icon :name="player.playing ? 'pause' : 'play'" :size="18" /></button>
         <button v-if="viewer.list.length > 1" class="icon-btn" tabindex="-1" :disabled="!canGo(1)" @click="go(1)"><Icon name="next" :size="16" /></button>
-        <VolumeControl :player="player" />
+        <VolumeControl class="vv-volume" :player="player" />
         <span class="vv-time">{{ clock(player.time) }} / {{ clock(player.duration) }}</span>
         <span class="vv-space"></span>
         <div class="vv-rates">
@@ -137,4 +137,5 @@ function pickRate(r) {
 .vv-menu button { width: 72px; height: 30px; border: none; border-radius: 7px; background: none; color: var(--c-text); font-size: var(--fs-sm); cursor: pointer; }
 .vv-menu button:hover { background: var(--c-hover); }
 .vv-menu button.on { color: var(--c-accent-text); }
+.phone .vv-volume { display: none; } /* the phone has buttons for it */
 </style>

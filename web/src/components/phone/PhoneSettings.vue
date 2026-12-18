@@ -1,0 +1,111 @@
+<script setup>
+// Settings on the phone: a list, and every entry is a page of its own.
+// No wallpapers here: the phone does not show them.
+import { computed, ref, watch } from 'vue'
+import AboutPage from '../AboutPage.vue'
+import AppIcon from '../AppIcon.vue'
+import BackupPage from '../BackupPage.vue'
+import Icon from '../Icon.vue'
+import NotificationsPage from '../NotificationsPage.vue'
+import PhoneRow from './PhoneRow.vue'
+import PhoneScreen from './PhoneScreen.vue'
+import AccountDialog from '../settings/AccountDialog.vue'
+import { about, loadAbout } from '../../lib/about'
+import { accountUser, endAllSessions, endSession, loadAccount } from '../../lib/account'
+import { useEscape } from '../../lib/escape'
+import { configured, loadNotifications, saved } from '../../lib/notifications'
+
+const props = defineProps({ active: Boolean, apps: { type: Array, default: () => [] } })
+const emit = defineEmits(['home', 'add-app', 'edit-app', 'app-context', 'refresh', 'logged-out'])
+
+const page = ref('') // '' = the list
+const PAGES = { account: 'Account', apps: 'Apps', notifications: 'Notifications', backup: 'Backup', about: 'About' }
+
+function back() {
+  if (page.value) page.value = ''
+  else emit('home')
+}
+useEscape(() => props.active, back, { page: true })
+defineExpose({ reset: () => { page.value = '' } })
+
+// The pages report their own loading problems; here the value just stays empty.
+watch(() => props.active, async (on) => {
+  if (!on) return
+  loadAbout()
+  loadNotifications().catch(() => {})
+  if (!(await loadAccount())) emit('logged-out')
+}, { immediate: true })
+
+const notifyState = computed(() => (!saved.value ? '' : configured.value && saved.value.enabled ? 'On' : 'Off'))
+
+const accountDialog = ref('')
+async function signOut() {
+  await endSession()
+  emit('logged-out')
+}
+async function signOutAll() {
+  if (await endAllSessions()) emit('logged-out')
+}
+</script>
+
+<template>
+  <div>
+    <PhoneScreen v-if="!page" title="Settings">
+      <div class="pu-list">
+        <div class="st-me" @click="page = 'account'">
+          <span class="st-avatar">{{ (accountUser || '?').charAt(0).toUpperCase() }}</span>
+          <PhoneRow :title="accountUser || '…'" sub="Administrator" go />
+        </div>
+      </div>
+      <div class="pu-list st-gap">
+        <PhoneRow icon="apps" title="Apps" :value="String(apps.length)" go @click="page = 'apps'" />
+        <PhoneRow icon="bell" title="Notifications" :value="notifyState" go @click="page = 'notifications'" />
+        <PhoneRow icon="archive" title="Backup" go @click="page = 'backup'" />
+      </div>
+      <div class="pu-list st-gap">
+        <PhoneRow icon="info" title="About" :value="about?.version || ''" go @click="page = 'about'" />
+      </div>
+    </PhoneScreen>
+
+    <PhoneScreen v-else :key="page" :title="PAGES[page]" back @back="back">
+      <template #actions>
+        <button v-if="page === 'apps'" class="ps-btn" aria-label="Add App" @click="emit('add-app')"><Icon name="plus" :size="22" /></button>
+      </template>
+
+      <div v-if="page === 'apps'" class="pu-list">
+        <div v-for="a in apps" :key="a.id" class="st-app" @click="emit('edit-app', a)" @contextmenu="emit('app-context', $event, a)">
+          <AppIcon :icon="a.icon" :name="a.name" :size="38" />
+          <PhoneRow :title="a.name" :sub="a.url" go />
+        </div>
+        <div v-if="!apps.length" class="pu-empty">No apps yet.</div>
+      </div>
+
+      <template v-else-if="page === 'account'">
+        <div class="pu-list">
+          <PhoneRow title="Username" :value="accountUser" go @click="accountDialog = 'username'" />
+          <PhoneRow title="Password" value="••••••••" go @click="accountDialog = 'password'" />
+        </div>
+        <button class="pu-wide" @click="signOut">Sign Out</button>
+        <button class="pu-wide st-red" @click="signOutAll">Sign Out All Devices</button>
+      </template>
+
+      <NotificationsPage v-else-if="page === 'notifications'" />
+      <BackupPage v-else-if="page === 'backup'" @restored="emit('refresh')" />
+      <AboutPage v-else />
+    </PhoneScreen>
+
+    <AccountDialog v-model="accountDialog" />
+  </div>
+</template>
+
+<style scoped>
+.st-gap { margin-top: 14px; }
+.st-red { color: #f87171; }
+.st-me, .st-app { position: relative; display: flex; align-items: center; padding-left: 14px; }
+.st-me > :last-child, .st-app > :last-child { flex: 1; min-width: 0; padding-left: 13px; }
+.st-me:active, .st-app:active { background: var(--ph-card-2); }
+.st-app + .st-app::before { content: ''; position: absolute; top: 0; left: 65px; right: 0; height: 1px; background: rgba(255, 255, 255, 0.07); }
+.st-avatar { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, #3b82f6, #8b5cf6); font-size: 18px; font-weight: 600; }
+/* Pages shared with the desktop: here the whole page scrolls, not the cards in it. */
+.page { display: flex; flex-direction: column; gap: 14px; }
+</style>

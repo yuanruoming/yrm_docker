@@ -8,6 +8,7 @@ import DockerModal from './components/DockerModal.vue'
 import FilesModal from './components/FilesModal.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
+import FileLayers from './components/files/FileLayers.vue'
 import TransferPanel from './components/files/TransferPanel.vue'
 import MusicCard from './components/files/MusicCard.vue'
 import MenuHost from './components/MenuHost.vue'
@@ -17,7 +18,8 @@ import { resumeJobs } from './components/files/jobs'
 import { toast } from './lib/toast'
 import { takeUpdateResult } from './lib/about'
 import { confirmDialog } from './lib/confirm'
-import { appsChanged } from './lib/homeApps'
+import { endSession } from './lib/account'
+import { appsChanged, deleteApp } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
 import { useEscape } from './lib/escape'
 import { isPhone } from './lib/phone'
@@ -42,6 +44,7 @@ const showDocker = ref(false)
 const showFiles = ref(false)
 const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value)
 const settingsRef = ref(null)
+const phoneRef = ref(null)
 const phoneTab = computed(() => (showDocker.value ? 'docker' : showFiles.value ? 'files' : showSettings.value ? 'settings' : 'home'))
 const desktopRef = ref(null)
 
@@ -154,7 +157,6 @@ watch(() => [authenticated.value, apps.value], ([on]) => {
   else clearInterval(statusTimer)
 })
 
-// Apps created from the Docker window (Add to Home).
 watch(appsChanged, () => loadBootstrap())
 
 // Docker window closed: something may have been started / stopped there.
@@ -248,28 +250,12 @@ async function setPinned(app, pinned) {
   }
 }
 
-async function deleteApp(app) {
-  if (!(await confirmDialog({
-    title: 'Delete app?',
-    message: `"${app.name}" will be removed from your home page.`,
-    confirmText: 'Delete',
-    danger: true,
-  }))) return
-  try {
-    await apiFetch(`/api/apps/${app.id}`, { method: 'DELETE' })
-    toast.success(`${app.name} deleted`, { name: app.name })
-    await loadBootstrap()
-  } catch (e) {
-    toast.error(e.message || 'Delete failed')
-  }
-}
-
 function appContextMenu(ev, app) {
   openContextMenu(ev, [
     { label: 'Open', icon: 'link', action: () => launchApp(app) },
     { label: 'Open in New Tab', icon: 'tab', action: () => window.open(app.url, '_blank', 'noopener,noreferrer') },
     { sep: true },
-    { label: 'Edit…', icon: 'edit', action: () => openTarget({ name: 'settings', action: 'edit', app }) },
+    { label: 'Edit…', icon: 'edit', action: () => (isPhone.value ? phoneRef.value.editApp(app) : openTarget({ name: 'settings', action: 'edit', app })) },
     // The Dock does not exist on a phone.
     !isPhone.value && (app.pinned
       ? { label: 'Unpin from Dock', icon: 'unpin', action: () => setPinned(app, false) }
@@ -296,11 +282,8 @@ function desktopContextMenu(ev) {
   ])
 }
 
-// Signs out this browser only; other devices stay signed in.
 async function signOut() {
-  try {
-    await apiFetch('/api/auth/logout', { method: 'POST' })
-  } catch { /* the session may already be gone */ }
+  await endSession()
   handleLoggedOut()
 }
 
@@ -435,6 +418,7 @@ onUnmounted(() => {
     <template v-if="authenticated">
     <PhoneApp
       v-if="isPhone"
+      ref="phoneRef"
       :tab="phoneTab"
       :title="settings.site_title || 'YRM Docker'"
       :apps="apps"
@@ -442,6 +426,8 @@ onUnmounted(() => {
       @go="openTarget"
       @launch="launchApp"
       @app-context="appContextMenu"
+      @refresh="loadBootstrap"
+      @logged-out="handleLoggedOut"
     />
     <template v-else>
       <LaunchpadOverlay
@@ -453,26 +439,24 @@ onUnmounted(() => {
         @app-context="appContextMenu"
       />
       <DockerModal :open="showDocker" @close="showDocker = false" />
+      <FilesModal :open="showFiles" @close="showFiles = false" />
+      <SettingsModal
+        ref="settingsRef"
+        :open="showSettings"
+        :apps="apps"
+        :settings="settings"
+        @close="showSettings = false"
+        @refresh="loadBootstrap"
+        @logged-out="handleLoggedOut"
+      />
+    </template>
     </template>
 
-    <SettingsModal
-      ref="settingsRef"
-      :open="showSettings"
-      :apps="apps"
-      :settings="settings"
-      @close="showSettings = false"
-      @refresh="loadBootstrap"
-      @logged-out="handleLoggedOut"
-    />
-
-    <FilesModal
-      :open="showFiles"
-      @close="showFiles = false"
-    />
+    <template v-if="authenticated">
+      <FileLayers />
+      <TransferPanel />
+      <MusicCard />
     </template>
-
-    <TransferPanel v-if="authenticated" />
-    <MusicCard v-if="authenticated" />
     <ConfirmDialog />
     <MenuHost />
     <ToastHost />

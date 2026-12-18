@@ -163,4 +163,7 @@ watch(() => destDialog.open, (on) => { if (on) open(destDialog.kind === 'move' ?
 .dd-new .ico { color: #7dd3fc; }
 .dd-new .text-in { flex: 1; min-width: 0; padding: 5px 8px; }
 .dd-add { margin-right: auto; }
+.phone .dd-row { min-height: 46px; font-size: 15px; }
+.phone .dd-path button { padding: 7px 5px; font-size: 14.5px; }
+.phone .dd-add { flex: 1 0 100%; }
 </style>

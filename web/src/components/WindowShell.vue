@@ -1,9 +1,8 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { ref } from 'vue'
 import Icon from './Icon.vue'
 import SystemTile from './SystemTile.vue'
 import { useEscape } from '../lib/escape'
-import { isPhone } from '../lib/phone'
 
 // Shared frame for the big app windows (Files, Docker, Settings):
 // left sidebar with logo + nav, top bar with page title + actions, scrolling body.
@@ -18,24 +17,16 @@ const props = defineProps({
   escape: { type: Function, default: null }, // optional Esc handler (e.g. go back from a detail view)
 })
 const emit = defineEmits(['select', 'close', 'menu']) // menu: right click on a nav entry (event, key)
-useEscape(() => props.open, () => (props.escape ? props.escape() : emit('close')))
+useEscape(() => props.open, () => (props.escape ? props.escape() : emit('close')), { page: true })
 
 const maximized = ref(false)
-
-// Phone: the sidebar is a strip that scrolls sideways; the open page stays in view.
-const sidebar = ref(null)
-watch(() => [props.active, props.open, isPhone.value], async () => {
-  if (!isPhone.value || !props.open) return
-  await nextTick()
-  sidebar.value?.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
-})
 </script>
 
 <template>
   <!-- v-show, not v-if: hiding keeps page, scroll and search state for the next open. -->
   <div v-show="open" class="ws-backdrop" :class="{ maximized }">
     <div class="ws-window" :class="{ maximized }">
-      <aside ref="sidebar" class="ws-sidebar">
+      <aside class="ws-sidebar">
         <div class="ws-brand">
           <SystemTile :name="logo" :size="30" />
           <span>{{ title }}</span>
@@ -179,28 +170,4 @@ watch(() => [props.active, props.open, isPhone.value], async () => {
 .ws-actions { display: flex; align-items: center; gap: 8px; }
 .ws-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
 .ws-body { flex: 1; min-height: 0; padding: 18px 20px; display: flex; flex-direction: column; }
-
-/* Phone: a full page above the bottom bar. Title and actions, then the pages as a strip. */
-.phone .ws-backdrop, .phone .ws-backdrop.maximized { inset: 0 0 var(--bar-h); padding: 0; z-index: 60; backdrop-filter: none; }
-.phone .ws-window, .phone .ws-window.maximized { width: 100%; height: 100%; flex-direction: column; border: none; border-radius: 0; background: var(--ph-bg); transition: none; }
-.phone .ws-main { display: contents; }
-.phone .ws-head { order: -1; flex-wrap: wrap; min-height: 54px; padding: 8px 12px 6px 16px; border: none; }
-.phone .ws-heading { flex: 1 1 0; font-size: 18px; }
-.phone .ws-actions { display: contents; }
-.phone .ws-sep, .phone .ws-frame { display: none; }
-.phone .ws-sidebar {
-  width: auto;
-  flex-direction: row;
-  gap: 6px;
-  padding: 2px 12px 8px;
-  border: none;
-  border-bottom: 1px solid var(--c-border);
-  background: none;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.phone .ws-brand, .phone .ws-nav-head { display: none; }
-.phone .ws-nav { flex: none; flex-direction: row; gap: 6px; margin: 0; padding: 0; border: none; overflow: visible; }
-.phone .ws-nav button { padding: 9px 13px; }
-.phone .ws-body { padding: 12px; }
 </style>

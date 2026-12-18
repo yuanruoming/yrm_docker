@@ -1,11 +1,14 @@
 <script setup>
-// Everything the phone shows instead of the desktop: Home, Docker and the bottom bar.
+// Everything the phone shows instead of the desktop: the four tabs and the bottom bar.
 // App.vue loads it on demand, so a desktop never downloads it.
 import { ref, watch } from 'vue'
 import DockerDialogs from '../docker/DockerDialogs.vue'
+import AppDialog from '../settings/AppDialog.vue'
 import PhoneBar from './PhoneBar.vue'
 import PhoneDocker from './PhoneDocker.vue'
+import PhoneFiles from './PhoneFiles.vue'
 import PhoneHome from './PhoneHome.vue'
+import PhoneSettings from './PhoneSettings.vue'
 import '../docker/docker.css'
 import './phone-ui.css'
 import { useLiveStats } from '../docker/liveStats'
@@ -17,7 +20,10 @@ const props = defineProps({
   apps: { type: Array, default: () => [] },
   statusOf: { type: Function, required: true },
 })
-const emit = defineEmits(['go', 'launch', 'app-context'])
+const emit = defineEmits(['go', 'launch', 'app-context', 'refresh', 'logged-out'])
+
+const appDialog = ref(null)
+defineExpose({ editApp: (app) => appDialog.value.edit(app) })
 
 const usesDocker = () => props.tab === 'home' || props.tab === 'docker'
 useDockerData(usesDocker)
@@ -50,10 +56,14 @@ async function back() {
   if (home) emit('go', 'home')
 }
 
-// Tapping the open tab again leaves its detail page.
+// Tapping the open tab again goes back to its first page.
+const filesRef = ref(null)
+const settingsRef = ref(null)
 function go(name) {
   if (name !== props.tab) emit('go', name)
   else if (name === 'docker') closeDetail()
+  else if (name === 'files') filesRef.value.reset()
+  else if (name === 'settings') settingsRef.value.reset()
 }
 
 async function goPage(key) {
@@ -75,6 +85,20 @@ async function goPage(key) {
     @app-context="(ev, app) => emit('app-context', ev, app)"
   />
   <PhoneDocker v-show="tab === 'docker'" v-model:page="page" :active="tab === 'docker'" @back="back" />
+  <PhoneFiles v-show="tab === 'files'" ref="filesRef" :active="tab === 'files'" @home="emit('go', 'home')" />
+  <PhoneSettings
+    v-show="tab === 'settings'"
+    ref="settingsRef"
+    :active="tab === 'settings'"
+    :apps="apps"
+    @home="emit('go', 'home')"
+    @add-app="appDialog.add()"
+    @edit-app="appDialog.edit($event)"
+    @app-context="(ev, app) => emit('app-context', ev, app)"
+    @refresh="emit('refresh')"
+    @logged-out="emit('logged-out')"
+  />
   <PhoneBar :active="tab" @go="go" />
   <DockerDialogs />
+  <AppDialog ref="appDialog" />
 </template>

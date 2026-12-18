@@ -3,10 +3,12 @@ import { onUnmounted, ref, watch } from 'vue'
 // Esc closes only the topmost layer. Each open window/dialog pushes its close
 // handler; the most recently opened one wins. ConfirmDialog and MenuHost catch
 // Esc earlier (capture phase) and stop it, so they always come first.
-const stack = []
+// Pages stay below windows on top of them, also when a page is created later because
+// the layout changed (phone / desktop).
+const stack = [] // { close, page }
 export const layers = ref(0) // how many are open
 
-export const closeTop = () => stack[stack.length - 1]?.()
+export const closeTop = () => stack[stack.length - 1]?.close()
 
 function onKey(e) {
   if (e.key !== 'Escape' || e.defaultPrevented || !stack.length) return
@@ -19,8 +21,8 @@ function onKey(e) {
 if (typeof window !== 'undefined') window.addEventListener('keydown', onKey)
 
 // useEscape(() => props.open, () => emit('close'))
-export function useEscape(isOpen, onEscape) {
-  const handler = () => onEscape()
+export function useEscape(isOpen, onEscape, { page = false } = {}) {
+  const handler = { close: () => onEscape(), page }
   let active = false
   const remove = () => {
     const i = stack.lastIndexOf(handler)
@@ -30,7 +32,8 @@ export function useEscape(isOpen, onEscape) {
   }
   watch(isOpen, (open) => {
     if (open && !active) {
-      stack.push(handler)
+      const above = page ? stack.findIndex((h) => !h.page) : -1
+      stack.splice(above < 0 ? stack.length : above, 0, handler)
       layers.value = stack.length
       active = true
     } else if (!open && active) {

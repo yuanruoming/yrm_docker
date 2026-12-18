@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import BaseModal from './BaseModal.vue'
 import { apiFetch } from '../lib/api'
+import { configured, loadNotifications, saved, status } from '../lib/notifications'
 import { toast } from '../lib/toast'
 
 // Settings › Notifications: a Telegram bot that tells you when something goes wrong.
@@ -12,23 +13,16 @@ import { toast } from '../lib/toast'
 // keystroke cannot cut the notifications off.
 
 const EVENTS = [
-  { key: 'crash', label: 'A container crashes', hint: 'Stops on its own with an error. Stopping, updating or removing it yourself does not count.' },
-  { key: 'restart', label: 'A container keeps crashing', hint: 'Three crashes within 10 minutes, usually a restart loop.' },
-  { key: 'unhealthy', label: 'A container turns unhealthy', hint: 'Its health check fails.' },
-  { key: 'recovered', label: 'A problem is over', hint: 'The container runs (or is healthy) again after one of the messages above.' },
-  { key: 'disk', label: 'The disk is almost full', hint: 'Over 90% used on the disk holding your projects or yrm_docker data.' },
-  { key: 'updates', label: 'Image updates are available', hint: 'Checks once a day. Nothing is downloaded or updated for you.' },
+  { key: 'crash', label: 'A container crashes', hint: 'It stops on its own with an error' },
+  { key: 'restart', label: 'A container keeps crashing', hint: '3 crashes within 10 minutes' },
+  { key: 'unhealthy', label: 'A container turns unhealthy', hint: 'Its health check fails' },
+  { key: 'recovered', label: 'A problem is over', hint: 'It runs again after one of the messages above' },
+  { key: 'disk', label: 'The disk is almost full', hint: '90% or more' },
+  { key: 'updates', label: 'Image updates are available', hint: 'Checked once a day, nothing is downloaded' },
 ]
 
-const saved = ref(null) // config as stored on the server
 const busy = ref('') // '' | detect | test | save
 
-const configured = computed(() => !!(saved.value?.token && saved.value?.chatId))
-const status = computed(() => {
-  if (!configured.value) return 'Not set up'
-  if (!saved.value.enabled) return 'Paused'
-  return saved.value.chatName ? `On · sends to ${saved.value.chatName}` : 'On'
-})
 const tokenHint = computed(() => {
   const t = saved.value?.token || ''
   return t ? '••••••••' + t.slice(-4) : ''
@@ -36,7 +30,7 @@ const tokenHint = computed(() => {
 
 onMounted(async () => {
   try {
-    saved.value = await apiFetch('/api/notifications')
+    await loadNotifications()
   } catch (err) {
     toast.error(err.message || 'Could not load notification settings.')
   }
@@ -226,4 +220,23 @@ async function save() {
 .nt-item input { width: auto; accent-color: var(--c-accent); flex: none; }
 .nt-name { flex: none; width: 220px; color: var(--c-text); }
 .nt-meta { flex: 1; min-width: 0; color: var(--c-text-3); font-size: 12px; }
+
+.phone .nt-row { flex-wrap: wrap; gap: 12px; padding: 16px; }
+.phone .nt-text { order: 0; }
+.phone .nt-btns { order: 1; flex: 1 0 100%; }
+.phone .nt-btns .btn { flex: 1; }
+.phone .nt-info { padding: 12px 16px 14px; font-size: 13.5px; }
+.phone .nt-text h4 { font-size: 15.5px; }
+.phone .nt-text p { font-size: 13px; }
+.phone .nt-list { flex: none; }
+.phone .nt-sub { padding: 12px 16px 4px; font-size: 13px; }
+.phone .nt-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 14px; min-height: 60px; padding: 10px 16px; align-content: center; }
+.phone .nt-item + .nt-item { border-top: 1px solid var(--c-border); }
+.phone .nt-name { width: auto; font-size: 15px; }
+.phone .nt-meta { font-size: 13px; }
+/* The check box as a switch, beside both lines */
+.phone .nt-item input { grid-area: 1 / 2 / 3 / 3; align-self: center; appearance: none; width: 46px; height: 27px; padding: 3px; border-radius: 999px; background: rgba(148, 163, 184, 0.28); transition: background 0.15s; }
+.phone .nt-item input::before { content: ''; display: block; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.phone .nt-item input:checked { background: var(--c-accent); }
+.phone .nt-item input:checked::before { transform: translateX(19px); }
 </style>

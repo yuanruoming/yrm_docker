@@ -112,4 +112,7 @@ button.ft-arrow:hover { background: var(--c-hover); color: var(--c-text); }
 }
 .ft-name span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ft-name .ico { flex: none; color: #7dd3fc; }
+.phone .ft-row { height: 44px; }
+.phone .ft-arrow { width: 34px; height: 44px; }
+.phone .ft-name { font-size: 15px; }
 </style>

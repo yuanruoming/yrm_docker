@@ -65,7 +65,7 @@ const portList = computed(() => occupiedPorts.value.filter((p) => has(p.hostPort
 useEscape(() => props.active, () => {
   if (searching.value && !view.value) closeSearch()
   else emit('back')
-})
+}, { page: true })
 
 // ---- Rows ----
 function containerRow(c) {
@@ -124,7 +124,7 @@ const container = computed(() => (view.value?.kind === 'container' && containers
           v-if="searching"
           ref="searchRef"
           v-model="query"
-          class="text-in pd-search"
+          class="text-in ps-search"
           enterkeyhint="search"
           placeholder="Search…"
           spellcheck="false"
@@ -203,7 +203,6 @@ const container = computed(() => (view.value?.kind === 'container' && containers
 </template>
 
 <style scoped>
-.pd-search { width: auto; flex: none; height: 44px; margin: 0 14px 6px; border: none; border-radius: 14px; background: var(--ph-card-2); font-size: 16px; }
 .pd-members { padding: 2px 16px 12px; font-size: 13.5px; color: var(--c-text-2); }
 .pd-members div { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .pd-members span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

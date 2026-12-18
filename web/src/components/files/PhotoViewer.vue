@@ -124,23 +124,90 @@ function zoomTo(scale, at = { x: 0, y: 0 }) {
 }
 const zoom = (by, at) => zoomTo(view.scale * by, at)
 const onWheel = (e) => zoom(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.0018), fromCenter(e))
-const onDouble = (e) => zoomTo(view.scale > 1 ? 1 : natural.value > 1.05 ? natural.value : 2, fromCenter(e))
+// A double tap is handled with the other gestures.
+const onDouble = (e) => e.timeStamp - lastTouch > 600 && zoomTo(view.scale > 1 ? 1 : natural.value > 1.05 ? natural.value : 2, fromCenter(e))
 
 const drag = ref(null)
+function startDrag(e) {
+  drag.value = view.scale > 1 ? { x: e.clientX - view.x, y: e.clientY - view.y } : null
+}
 function onDown(e) {
+  if (e.pointerType === 'touch') return touchDown(e)
   if (e.button !== 0 || view.scale <= 1) return
   e.currentTarget.setPointerCapture(e.pointerId)
-  drag.value = { x: e.clientX - view.x, y: e.clientY - view.y }
+  startDrag(e)
 }
 function onMove(e) {
-  if (!drag.value) return
+  if (fingers.has(e.pointerId)) return touchMove(e)
+  if (drag.value) moveTo(e)
+}
+function onUp(e) {
+  if (fingers.has(e.pointerId)) touchUp(e)
+  drag.value = null
+}
+function moveTo(e) {
   Object.assign(view, clampPan({ scale: view.scale, x: e.clientX - drag.value.x, y: e.clientY - drag.value.y }, box.value, area))
+}
+
+// ---- Fingers: swipe to the next photo, pinch or double tap to zoom ----
+const SWIPE = 60
+const fingers = new Map() // pointerId → last event
+const swipe = ref(0) // how far the photo is pulled aside
+let start = null // first finger: { x, y }
+let pinch = null // { distance, scale }
+let lastTouch = -1000
+let lastTap = { time: 0, x: 0, y: 0 }
+
+const middle = ([a, b]) => ({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 })
+const distance = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+
+function touchDown(e) {
+  lastTouch = e.timeStamp
+  e.currentTarget.setPointerCapture(e.pointerId)
+  fingers.set(e.pointerId, e)
+  if (fingers.size === 1) {
+    start = { x: e.clientX, y: e.clientY }
+    startDrag(e)
+  } else if (fingers.size === 2) {
+    pinch = { distance: distance([...fingers.values()]), scale: view.scale }
+    drag.value = start = null
+    swipe.value = 0
+  }
+}
+function touchMove(e) {
+  fingers.set(e.pointerId, e)
+  if (pinch && fingers.size === 2) {
+    const two = [...fingers.values()]
+    zoomTo(pinch.scale * (distance(two) / pinch.distance), fromCenter(middle(two)))
+  } else if (drag.value) moveTo(e)
+  else if (start) {
+    const by = e.clientX - start.x
+    swipe.value = canGo(by > 0 ? -1 : 1) ? by : by / 4 // the end of the list gives way less
+  }
+}
+function touchUp(e) {
+  fingers.delete(e.pointerId)
+  if (pinch) { // lifting the second finger is neither a swipe nor a tap
+    if (!fingers.size) pinch = null
+    return
+  }
+  if (e.type === 'pointercancel' || !start) {
+    swipe.value = 0
+    return
+  }
+  const by = swipe.value
+  swipe.value = 0
+  if (Math.abs(by) > SWIPE) return go(by > 0 ? -1 : 1)
+  if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return
+  const twice = e.timeStamp - lastTap.time < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40
+  if (twice) zoomTo(view.scale > 1 ? 1 : 2.5, fromCenter(e))
+  lastTap = twice ? { time: 0, x: 0, y: 0 } : { time: e.timeStamp, x: e.clientX, y: e.clientY }
 }
 
 const boxStyle = computed(() => ({
   width: `${box.value.w}px`,
   height: `${box.value.h}px`,
-  transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+  transform: `translate(${view.x + swipe.value}px, ${view.y}px) scale(${view.scale})`,
 }))
 </script>
 
@@ -154,8 +221,8 @@ const boxStyle = computed(() => ({
       @dblclick="onDouble"
       @pointerdown="onDown"
       @pointermove="onMove"
-      @pointerup="drag = null"
-      @pointercancel="drag = null"
+      @pointerup="onUp"
+      @pointercancel="onUp"
     >
       <CannotShow v-if="failed && item" :item="item" icon="image" text="This picture cannot be shown here." />
       <div v-else-if="shown" :key="shown.item.path" class="pv-box" :style="boxStyle">
@@ -194,4 +261,6 @@ const boxStyle = computed(() => ({
 .pv-go.next { right: 18px; }
 .prev .ico { transform: rotate(90deg); }
 .next .ico { transform: rotate(-90deg); }
+.phone .pv-go { display: none; }
+.phone .pv-stage { margin-bottom: 0; }
 </style>

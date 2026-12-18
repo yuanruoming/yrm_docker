@@ -47,4 +47,5 @@ const TABS = [
   font-size: 11px;
 }
 .pb button.on { color: var(--c-accent-text); }
+.typing .pb { display: none; }
 </style>

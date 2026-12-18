@@ -1,10 +1,29 @@
 import { ref } from 'vue'
 import { apiFetch } from './api'
+import { confirmDialog } from './confirm'
 import { toast } from './toast'
 
-// Bumped whenever apps are created outside the Settings window (Docker → Add to Home),
-// so the home page reloads its Dock / Launchpad.
+// Bumped whenever apps change, so App.vue loads them again.
 export const appsChanged = ref(0)
+
+// Resolves to true when the app is gone.
+export async function deleteApp(app) {
+  if (!(await confirmDialog({
+    title: 'Delete app?',
+    message: `"${app.name}" will be removed from your home page.`,
+    confirmText: 'Delete',
+    danger: true,
+  }))) return false
+  try {
+    await apiFetch(`/api/apps/${app.id}`, { method: 'DELETE' })
+  } catch (e) {
+    toast.error(`Could not delete ${app.name}: ${e.message}`, { name: app.name })
+    return false
+  }
+  toast.success(`${app.name} deleted`, { name: app.name })
+  appsChanged.value++
+  return true
+}
 
 // Container ports that are databases / brokers, not web pages.
 const NON_WEB_PORTS = new Set([
