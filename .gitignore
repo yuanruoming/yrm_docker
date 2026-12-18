@@ -6,3 +6,6 @@ bin/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Project notes, kept on this computer only
+CLAUDE.md
