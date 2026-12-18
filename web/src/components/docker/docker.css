@@ -396,7 +396,7 @@
 .dk .ip-table th:last-child, .dk .ip-table td:last-child { padding-right: 0; }
 .dk .ip-table .muted { color: var(--c-text-3); }
 .dk .dt-yaml-edit { resize: none; outline: none; white-space: pre; tab-size: 2; }
-.dk .dt-yaml-edit:focus { border-color: var(--c-accent, #3b82f6); }
+.dk .dt-yaml-edit:focus, .dk .dt-yaml-edit:focus-within { border-color: var(--c-accent, #3b82f6); }
 .dk .dt-bar { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .dk .dt-spacer { flex: 1; }
 .dk .dt-hint { font-size: 12px; }

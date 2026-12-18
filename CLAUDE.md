@@ -338,7 +338,6 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - Backup 页改成 Account 式整宽列表：Back Up / Restore 两行，按钮在行右侧（上传后 Restore 行右侧变成 Cancel / Restore Selected）；内容清单是下方整宽卡片，占满剩余高度、内部滚动。
   - 健康检查：`/api/health` 检查数据库（Docker 不可用不算不健康），返回版本；`yrm_home healthcheck` 子命令（按 LISTEN_ADDR 的端口请求 127.0.0.1，退出码 0 / 1）；Dockerfile `HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3`。
 - 12 实测：全部通过（docker ps 显示 healthy，healthcheck 返回 0）。健康状态显示在 Containers 页的副标题和容器详情 State，Compose 页不显示（有意：unhealthy 由 Overview 横幅提醒）。
-- **手机检查：不做**。用户平时只用电脑，从未用手机打开过。以后真的在手机上不好用时，按截图只修那一处。
 - **第 14 批：自动化测试 + 注释清理**（🧪 代码已完成，等待实测；不改功能）
   - 新测试：`compose/manager_test.go`（IsAllowedPath、RemoveProjectDir 拒绝根目录 / 无 compose 文件 / 根目录外、AddEnv 不覆盖已有变量、SaveEnv 需要 compose 文件）、`docker/updates_test.go`（NormalizeRef、HasDigest）、`api/image_updates_test.go`（annotateImages 各种状态、checkableRefs）。前端 `web/src/lib/envfile.test.js`（Node 自带 `node:test`，`npm test`）。
   - **以后改动后自检：`go test ./...` + `cd web && npm test` + `npm run build`。**
@@ -420,7 +419,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - compose（仓库 + DEPLOY）加 `logging: max-size 10m / max-file 3`。
   - Actions：每周一 02:00 UTC `schedule`——跑 dependencies 和 `released-image`（Trivy 扫 `:1`）；docker / image job 在 schedule 时跳过。红叉 = 该出 1.0.x 修复版。
 - **🎉 v1.0.0 已发布**（2026-12-11，tag `v1.0.0`）。之后的修复出 1.0.x、新功能出 1.x.0：Claude 在 main 上改 → 用户在 VM（`:latest`）测试 → 通过后 Claude 打新 tag → 正式服务器（`:1`）Update。
-- 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题、手机版）不做。
+- 之后：问题通知已完成；其他「完整项目」功能（操作记录、2FA、多用户、定时备份、数据卷备份、多语言、主题）不做。
 - **1.0.1（安全）**（✅ VM 实测通过，已打 tag `v1.0.1`，2026-12-12）
   - CI：顶层只读，只有 `docker` job 有 `packages: write`；Trivy 固定 `0.77.0@sha256:…`；dependencies 的 checkout `persist-credentials: false`。
   - `TRUSTED_PROXIES` 默认改为 `127.0.0.0/8,::1/128,172.16.0.0/12`（局域网 192.168.x 不能伪造 XFF）。验证：域名登录后 `yrm_session` 有 Secure。
@@ -522,7 +521,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 只读：Compose 文件和项目文件夹里的 `.env`（去 Compose 页改）、yrm_docker 自己的文件夹。
     - 前端 `files/TextViewer.vue` + `lib/textEdit.js`（哪些文件当文本打开、Tab 缩进，有测试）：默认只读，Edit 后 Save / Cancel，Ctrl+S；行号和自动换行二选一（txt / md / 字幕默认换行）；不认识的文件右键 `Open as Text`。未保存时关闭会先确认（`ViewerFrame` 的 `beforeClose`）。
     - `confirmDialog` 新增 `otherText`（第三个按钮，返回 `'other'`）。
-    - 不做：语法高亮、Markdown 预览、大日志只看末尾（用户需要时再加）。
+    - 不做：Markdown 预览、大日志只看末尾（用户需要时再加）。
   - 4A 实测：通过（用 SMB 改文件那条没测，和押后的 SMB 测试一起做）。不是文本时的提示改为 `This file cannot be shown as text.`，和照片、PDF 一致。
   - **第 4B 批：搜索 + 收藏**（🧪 已推送，等待实测）
     - 搜索 `internal/files/search.go`（`GET /api/files/search`，逐行 JSON，边找边返回）：从当前文件夹往下按名字找，不分大小写，多个词都要出现在名字里；近的文件夹先找，最多 500 个；不跟随链接，不建索引，不搜内容。前端 `files/search.js`，结果通过 `rows` 用同一个列表显示（多一列 Folder，右键 `Show in Folder`）；Esc 先退出搜索。多选仍只限同一个文件夹。
@@ -543,9 +542,19 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 不做：备份超过 512 MB 无法还原（壁纸总量到不了）。
   - **`v1.1.0` 已打 tag**（2026-12-18）。Actions 的 Node.js 20 弃用提醒只是警告，以后改 workflow 时顺便升级各 action 的大版本。
 - **1.1.1（安全）**：不单独发布，并入 1.2.0（给旧 commit 打 tag 会把 `:latest` 也推回旧代码）。Dockerfile 加 `apk upgrade`，基础镜像自带的包（busybox CVE-2026-124747）也会在每次构建时升级；Actions 的 image 扫描已变绿。
-- **1.2.0：About 里检查更新**（🧪 已推送，等待实测）
-  - Settings › About 加 Update 行：`Check for Updates`（只手动）→ `Up to date` / `v1.2.0 available` / `New build available`（版本号相同的新构建，VM 的 `:latest` 常见）→ `Update` 走现有的 `selfUpdate`。
-  - `POST /api/about/update-check`（`internal/api/about_update.go`）：比较运行中镜像的 digest 和仓库里同一 tag 的 digest；结果写入 `image_updates`，Compose / Images 页显示一致。版本名读镜像标签 `org.opencontainers.image.version`（`docker.RemoteLabels`，不下载镜像），由 workflow 写入；1.1.x 的镜像里是 `1` / `latest`，会被忽略。
+- **1.2.0**：About 更新、YAML 颜色、手机版攒在一起，全部实测通过后只打一个 tag `v1.2.0`（用户还没有部署正式服务器，不用催着更新 `:1`）。
+  - 以后也这样：小改动留在 `main`，凑成完整功能再打 tag；安全漏洞和会丢数据的 bug 例外。
+  - **About 里检查更新**（检查已通过；真正的 Update 等下一次构建时测）
+    - Settings › About 加 Update 行：`Check for Updates`（只手动）→ `Up to date` / `v1.2.0 available` / `New build available`（版本号相同的新构建，VM 的 `:latest` 常见）→ `Update` 走现有的 `selfUpdate`。
+    - `POST /api/about/update-check`（`internal/api/about_update.go`）：比较运行中镜像的 digest 和仓库里同一 tag 的 digest；结果写入 `image_updates`，Compose / Images 页显示一致。版本名读镜像标签 `org.opencontainers.image.version`（`docker.RemoteLabels`，不下载镜像），由 workflow 写入；1.1.x 的镜像里是 `1` / `latest`，会被忽略。
+  - **第 1 批：YAML 颜色**（🧪 已推送，等待实测）：键名蓝、值橙、注释绿。用在 Compose 的 YAML 标签页、New Compose、Files 里的 `.yml` / `.yaml`。
+    - `lib/yaml.js`（切分，有测试）、`YamlText.js`（只读显示，放在 `<pre>` 里）、`CodeArea.vue`（编辑：透明文字的 textarea 下面垫一层彩色文字，撤销和输入法都是浏览器自带的）。超过 40 KB 不上色，保证打字不卡。不引入编辑器库，没有折叠和补全。
+  - **第 2–4 批：手机版**（用户说「开始」再做）。起因：人在外面要临时启动某个 Compose 项目；已有 VPN，用安卓。
+    - 同一个网址，用媒体查询判断：`(max-width: 720px), (pointer: coarse) and (max-height: 500px)`。iPad 用电脑布局；触屏一律支持长按 = 右键菜单。
+    - 手机独有的 Home 页：整体状态、CPU / 内存圆环、项目启停（停止的、有问题的在前）、应用图标。没有壁纸、Dock、Launchpad；不显示磁盘、GPU、温度、网速。
+    - 底部切换 Home / Docker / Files / Settings；后三个用同一套页面换布局，不另写。
+    - 第 2 批：外壳 + Home + Docker；第 3 批：Files；第 4 批：Settings、YAML 编辑、终端（加一排 Ctrl / Tab / Esc / 方向键）。
+    - 手机上不做：拖放、上传文件夹、壁纸位置调整。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

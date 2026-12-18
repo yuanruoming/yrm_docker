@@ -138,6 +138,11 @@ code { font-family: inherit; font-size: inherit; }
   border-radius: var(--r-lg);
 }
 
+/* YAML (YamlText) */
+.y-key { color: #569cd6; }
+.y-value { color: #ce9178; }
+.y-comment { color: #6a9955; }
+
 .muted { color: var(--c-text-3); }
 .form-error { color: var(--c-danger-text); font-size: var(--fs-sm); }
 .form-hint { color: var(--c-text-3); font-size: var(--fs-xs); line-height: 1.5; }

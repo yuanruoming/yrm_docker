@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { yamlVariables, serializeEnv, newEntry, suggestedValue, isSecretKey } from '../lib/envfile'
+import CodeArea from './CodeArea.vue'
 import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
 import { confirmYaml } from '../lib/composeCheck'
@@ -185,7 +186,7 @@ async function submit(start) {
   const { content } = form
   checking.value = start ? 'start' : 'save'
   const valid = await confirmYaml({
-    dir: form.dir.trim(), content, env, editor: yamlRef.value,
+    dir: form.dir.trim(), content, env, editor: yamlRef.value?.el,
     reveal: () => { pane.value = 'yaml'; return nextTick() },
     note: start ? 'It would be saved and then fail to start.' : '',
   })
@@ -264,16 +265,16 @@ watch(() => props.open, (val) => {
         <button :class="{ on: pane === 'env' }" @click="showPane('env')">.env<span class="ce-count" :class="{ none: !envNeeded }">{{ envNeeded || '' }}</span></button>
       </div>
 
-      <textarea
+      <CodeArea
         v-show="pane === 'yaml'"
         ref="yamlRef"
         v-model="form.content"
         class="yaml-editor"
-        spellcheck="false"
+        yaml
         :disabled="loading"
         @input="onYamlInput"
         @keydown.tab.prevent="handleTab"
-      ></textarea>
+      />
 
       <div v-if="isNew" v-show="pane === 'env'" class="ce-env">
         <template v-if="vars.length">
@@ -454,8 +455,7 @@ select.text-in option { background: #161d2d; color: #fff; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.55;
-  resize: none;
-  outline: none;
+  white-space: pre-wrap;
 }
 .ce-actions { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1; }

@@ -2,12 +2,15 @@
 // Shows a small text file; Edit makes it editable. The server keeps its encoding and line
 // ends, and refuses to save over changes made by something else meanwhile.
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import CodeArea from '../CodeArea.vue'
 import Icon from '../Icon.vue'
+import YamlText from '../YamlText'
 import ViewerFrame from './ViewerFrame.vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { countLines, indent, indentUnit, wrapsByDefault } from '../../lib/textEdit'
 import { toast } from '../../lib/toast'
+import { isYaml } from '../../lib/yaml'
 import { refresh } from './useFiles'
 import { loadText, textFile, viewer } from './viewer'
 
@@ -19,7 +22,10 @@ const saving = ref(false)
 const wrap = ref(false)
 const dirty = computed(() => editing.value && draft.value !== file.value.content)
 
-const body = ref(null) // the <pre> or the <textarea>
+const pre = ref(null)
+const area = ref(null)
+const body = computed(() => area.value?.el || pre.value) // what scrolls
+const yaml = computed(() => !!item.value && isYaml(item.value.name))
 const gutter = ref(null)
 const lines = computed(() => (file.value ? countLines(editing.value ? draft.value : file.value.content) : 0))
 const numbers = computed(() => Array.from({ length: lines.value }, (_, i) => i + 1).join('\n'))
@@ -53,6 +59,7 @@ function startEdit() {
 async function toggleWrap() {
   wrap.value = !wrap.value
   await nextTick()
+  area.value?.sync()
   syncGutter()
 }
 
@@ -155,8 +162,8 @@ onUnmounted(() => listen(false))
     <div class="tv" :class="{ wrap }">
       <template v-if="file">
         <div v-if="!wrap" class="tv-gutter"><pre ref="gutter">{{ numbers }}</pre></div>
-        <textarea v-if="editing" ref="body" v-model="draft" class="tv-body" :readonly="saving" spellcheck="false" autocomplete="off" @scroll="syncGutter"></textarea>
-        <pre v-else ref="body" class="tv-body" tabindex="0" @scroll="syncGutter">{{ file.content }}</pre>
+        <CodeArea v-if="editing" ref="area" v-model="draft" class="tv-body tv-edit" :yaml="yaml" :readonly="saving" @scroll="syncGutter" />
+        <pre v-else ref="pre" class="tv-body" tabindex="0" @scroll="syncGutter"><YamlText v-if="yaml" :text="file.content" /><template v-else>{{ file.content }}</template></pre>
       </template>
     </div>
   </ViewerFrame>
@@ -176,7 +183,7 @@ onUnmounted(() => listen(false))
 .tv-gutter pre { margin: 0; font: inherit; -webkit-user-select: none; user-select: none; }
 .tv-body { flex: 1; min-width: 0; overflow: auto; border: none; border-radius: 0; outline: none; resize: none; background: none; color: #e2e8f0; white-space: pre; }
 .tv.wrap .tv-body { padding: 14px 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
-textarea.tv-body { background: #0e1420; }
+.tv-edit { background: #0e1420; }
 .tv-note { flex: none; font-size: var(--fs-sm); color: var(--c-text-3); }
 .tv-on { color: var(--c-accent-text); }
 </style>

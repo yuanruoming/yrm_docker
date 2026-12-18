@@ -8,6 +8,8 @@ import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
 import EnvEditor from './EnvEditor.vue'
 import { apiFetch } from '../../lib/api'
+import CodeArea from '../CodeArea.vue'
+import YamlText from '../YamlText'
 import { confirmYaml } from '../../lib/composeCheck'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
@@ -99,7 +101,7 @@ async function startEdit() {
   draft.value = yaml.value
   editing.value = true
   await nextTick()
-  editorRef.value?.focus()
+  editorRef.value?.el.focus()
 }
 
 function cancelEdit() {
@@ -110,7 +112,7 @@ async function saveYaml() {
   if (saving.value) return
   saving.value = true
   try {
-    if (!(await confirmYaml({ dir: p.value.dir, content: draft.value, editor: editorRef.value }))) return
+    if (!(await confirmYaml({ dir: p.value.dir, content: draft.value, editor: editorRef.value?.el }))) return
     await apiFetch('/api/docker/compose/save', {
       method: 'POST',
       body: JSON.stringify({ dir: p.value.dir, filename: p.value.file, content: draft.value, mode: 'save' }),
@@ -304,16 +306,16 @@ function showTerminal(c) {
         </template>
       </div>
       <template v-if="p.dir">
-        <textarea
+        <CodeArea
           v-if="editing"
           ref="editorRef"
           v-model="draft"
           class="dt-yaml dt-yaml-edit"
-          spellcheck="false"
-          autocomplete="off"
+          yaml
           @keydown="onEditorKey"
-        ></textarea>
-        <pre v-else class="dt-yaml">{{ yamlLoading && !yaml ? 'Loading…' : (yamlError || yaml) }}</pre>
+        />
+        <pre v-else-if="yaml && !yamlError" class="dt-yaml"><YamlText :text="yaml" /></pre>
+        <pre v-else class="dt-yaml">{{ yamlLoading ? 'Loading…' : yamlError }}</pre>
       </template>
       <div v-else class="empty-ok dt-msg">{{ externalHint(p) }}</div>
     </div>
