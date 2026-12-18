@@ -1,4 +1,5 @@
 import { onUnmounted, ref, watch } from 'vue'
+import { onScreen } from '../../lib/phone'
 
 // One shared live-usage stream (/api/docker/stats/stream) for every Docker page.
 // Pages subscribe while visible; the connection closes a few seconds after the
@@ -59,7 +60,7 @@ export function useLiveStats(active) {
     if (on && !subscribed) { subscribed = true; users++; open() }
     else if (!on && subscribed) { subscribed = false; release() }
   }
-  watch(active, (on) => set(!!on), { immediate: true })
+  watch(() => !!active() && onScreen.value, set, { immediate: true })
   onUnmounted(() => set(false))
   return statsById
 }

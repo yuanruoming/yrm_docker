@@ -11,6 +11,8 @@ import ToastHost from './components/ToastHost.vue'
 import TransferPanel from './components/files/TransferPanel.vue'
 import MusicCard from './components/files/MusicCard.vue'
 import MenuHost from './components/MenuHost.vue'
+import PhoneBar from './components/PhoneBar.vue'
+import PhoneHome from './components/PhoneHome.vue'
 import LoginScreen from './components/LoginScreen.vue'
 import SystemTile from './components/SystemTile.vue'
 import { resumeJobs } from './components/files/jobs'
@@ -20,6 +22,7 @@ import { confirmDialog } from './lib/confirm'
 import { appsChanged } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
 import { useEscape } from './lib/escape'
+import { isPhone } from './lib/phone'
 import { frameOf, frameStyle } from './lib/wallpaper'
 
 const authenticated = ref(false)
@@ -36,6 +39,8 @@ const showDocker = ref(false)
 const showFiles = ref(false)
 const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value)
 const settingsRef = ref(null)
+const dockerRef = ref(null)
+const phoneTab = computed(() => (showDocker.value ? 'docker' : showFiles.value ? 'files' : showSettings.value ? 'settings' : 'home'))
 const desktopRef = ref(null)
 
 // Until the first bootstrap returns we show nothing, to avoid flashing the login page.
@@ -193,7 +198,7 @@ async function launchApp(app) {
   openUrl(app, null)
 }
 
-// target: 'files' | 'docker' | 'settings' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
+// target: 'home' | 'files' | 'docker' | 'settings' | { name: 'docker', tab?, project? } | { name: 'settings', tab?, action?: 'add'|'edit', app? }
 function openTarget(target) {
   if (!target) return
   const t = typeof target === 'string' ? { name: target } : target
@@ -202,6 +207,8 @@ function openTarget(target) {
   showSettings.value = t.name === 'settings'
   showDocker.value = t.name === 'docker'
   showFiles.value = t.name === 'files'
+  if (t.tab && t.name === 'docker') dockerRef.value.goTo(t.tab)
+  if (t.project) dockerRef.value.openFromHome(t.project)
   if (t.name === 'settings') {
     nextTick(() => {
       const m = settingsRef.value
@@ -216,6 +223,12 @@ function openTarget(target) {
       }
     })
   }
+}
+
+// Phone: tapping the open tab again leaves its detail page.
+function goPhone(name) {
+  if (name === 'docker' && showDocker.value) dockerRef.value?.goTo()
+  else openTarget(name)
 }
 
 // Session gone (expired, password changed elsewhere): close everything, show the login page.
@@ -263,9 +276,10 @@ function appContextMenu(ev, app) {
     { label: 'Open in New Tab', icon: 'tab', action: () => window.open(app.url, '_blank', 'noopener,noreferrer') },
     { sep: true },
     { label: 'Edit…', icon: 'edit', action: () => openTarget({ name: 'settings', action: 'edit', app }) },
-    app.pinned
+    // The Dock does not exist on a phone.
+    !isPhone.value && (app.pinned
       ? { label: 'Unpin from Dock', icon: 'unpin', action: () => setPinned(app, false) }
-      : { label: 'Pin to Dock', icon: 'pin', action: () => setPinned(app, true) },
+      : { label: 'Pin to Dock', icon: 'pin', action: () => setPinned(app, true) }),
     { sep: true },
     { label: 'Delete…', icon: 'trash', danger: true, action: () => deleteApp(app) },
   ])
@@ -305,7 +319,7 @@ function onContextMenu(ev) {
   if (!(t instanceof Element)) return
   if (t.closest(NATIVE_MENU)) return
   ev.preventDefault()
-  if (!authenticated.value) return
+  if (!authenticated.value || isPhone.value) return
   if (t === desktopRef.value || DESKTOP_SURFACE.some((c) => t.classList.contains(c))) {
     desktopContextMenu(ev)
   }
@@ -355,7 +369,7 @@ onUnmounted(() => {
   <div ref="desktopRef" class="desktop">
     <Transition name="wp-fade">
       <img
-        v-if="activeWallpaper"
+        v-if="activeWallpaper && !(isPhone && authenticated)"
         :key="activeWallpaper"
         :src="activeWallpaper"
         class="wallpaper-img"
@@ -365,7 +379,7 @@ onUnmounted(() => {
     </Transition>
     <div class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
-    <footer v-if="authenticated" class="dock-shell" :class="{ 'over-window': windowOpen }">
+    <footer v-if="authenticated && !isPhone" class="dock-shell" :class="{ 'over-window': windowOpen }">
       <div class="dock">
         <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
@@ -425,7 +439,21 @@ onUnmounted(() => {
     />
 
     <template v-if="authenticated">
+    <template v-if="isPhone">
+      <PhoneHome
+        :active="!windowOpen"
+        :title="settings.site_title || 'YRM Docker'"
+        :apps="apps"
+        :status-of="statusOf"
+        @go="openTarget"
+        @launch="launchApp"
+        @app-context="appContextMenu"
+      />
+      <PhoneBar :active="phoneTab" @go="goPhone" />
+    </template>
+
     <LaunchpadOverlay
+      v-else
       :open="showLaunchpad"
       :apps="apps"
       :status-of="statusOf"
@@ -445,6 +473,7 @@ onUnmounted(() => {
     />
 
     <DockerModal
+      ref="dockerRef"
       :open="showDocker"
       @close="showDocker = false"
     />

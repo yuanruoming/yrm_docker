@@ -1,6 +1,8 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import ActionMenu from '../ActionMenu.vue'
 import { copyText } from '../../lib/clipboard'
+import { isPhone, onScreen } from '../../lib/phone'
 import { appendCache, cachedLines, lastKey, parseLogLine, sinceParam } from './logCache'
 
 // Live logs of one or more containers, merged by timestamp like `docker compose logs`:
@@ -202,7 +204,7 @@ function fmtTime(t) {
 
 const sourceKey = computed(() => props.sources.map((s) => s.id).join(','))
 
-watch(() => [props.active, sourceKey.value], ([on]) => {
+watch(() => [props.active && onScreen.value, sourceKey.value], ([on]) => {
   if (on && props.sources.length) connect()
   else disconnect()
 }, { immediate: true })
@@ -224,8 +226,11 @@ onUnmounted(disconnect)
       <input v-model="search" class="text-in lv-search" placeholder="Filter lines…" />
       <span class="lv-status" :class="status"></span>
       <button class="btn small" :class="{ primary: follow }" @click="follow = !follow; scrollToEnd()">Follow</button>
-      <button class="btn small" @click="copyVisible">Copy</button>
-      <button class="btn small" @click="downloadVisible">Download</button>
+      <ActionMenu v-if="isPhone" :items="[{ label: 'Copy', icon: 'copy', action: copyVisible }, { label: 'Download', icon: 'pull', action: downloadVisible }]" />
+      <template v-else>
+        <button class="btn small" @click="copyVisible">Copy</button>
+        <button class="btn small" @click="downloadVisible">Download</button>
+      </template>
     </div>
     <div ref="boxRef" class="lv-box selectable" @scroll="onScroll">
       <div v-for="l in visible" :key="l.seq" class="lv-line">
@@ -266,5 +271,10 @@ onUnmounted(disconnect)
 .lv-src { flex: none; font-weight: 600; }
 .lv-pipe { color: rgba(255, 255, 255, 0.25); flex: none; }
 .lv-text { color: #e2e8f0; min-width: 0; }
+/* Long lines get the full width instead of a column next to the time. */
+.phone .lv-spacer { flex: 0 0 100%; margin-bottom: -8px; } /* the tabs get their own line */
+.phone .lv-search, .phone .lv-select { flex: 1; min-width: 0; height: 38px; }
+.phone .lv-line { display: block; }
+.phone .lv-line span { margin-right: 8px; }
 .lv-empty { color: var(--c-text-3); padding: 20px 0; text-align: center; font-family: inherit; }
 </style>

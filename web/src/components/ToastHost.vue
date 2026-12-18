@@ -1,9 +1,50 @@
 <script setup>
-import { toastState, dismiss, pauseToast, resumeToast, splitName } from '../lib/toast'
+import { toastState, dismiss, holdToasts, pauseToast, resumeToast, splitName } from '../lib/toast'
 import Icon from './Icon.vue'
 
+// ---- Swipe to the right to throw a toast away ----
+// The element is moved directly; a running task only gives way a little and springs back.
+let drag = null // { id, el, x, y, dx, at, speed, active }
+let swiped = false // the click that ends a swipe is not a click
+
+function onDown(e, t) {
+  swiped = false
+  if (e.button || e.target.closest('button')) return
+  drag = { id: t.id, el: e.currentTarget, x: e.clientX, y: e.clientY, dx: 0, at: e.timeStamp, speed: 0, active: false }
+}
+function onMove(e, t) {
+  if (!drag || drag.id !== t.id) return
+  const raw = e.clientX - drag.x
+  if (!drag.active) {
+    if (Math.abs(raw) < 6 || Math.abs(raw) < Math.abs(e.clientY - drag.y)) return
+    drag.active = true
+    drag.el.setPointerCapture(e.pointerId)
+    drag.el.style.transition = 'none'
+  }
+  const dx = raw < 0 || t.kind === 'progress' ? raw / 6 : raw
+  drag.speed = (dx - drag.dx) / Math.max(1, e.timeStamp - drag.at)
+  Object.assign(drag, { dx, at: e.timeStamp })
+  drag.el.style.setProperty('--dx', `${dx}px`)
+  drag.el.style.setProperty('--fade', Math.min(1, 1 - dx / drag.el.offsetWidth))
+}
+function onUp(e, t) {
+  const d = drag
+  drag = null
+  if (!d?.active) return
+  swiped = true
+  d.el.style.transition = ''
+  const far = d.dx > d.el.offsetWidth * 0.35 || (d.dx > 24 && d.speed > 0.4)
+  if (e.type === 'pointerup' && t.kind !== 'progress' && far) {
+    d.el.classList.add('swiped')
+    dismiss(t.id)
+  } else {
+    d.el.style.removeProperty('--dx')
+    d.el.style.removeProperty('--fade')
+  }
+}
+
 function clickBody(t) {
-  if (t.onClick) t.onClick()
+  if (t.onClick && !swiped) t.onClick()
 }
 
 // A leaving toast keeps its place while the others move up.
@@ -18,7 +59,7 @@ function runAction(t) {
 </script>
 
 <template>
-  <div class="toast-stack" aria-live="polite">
+  <div class="toast-stack" aria-live="polite" @pointerenter="holdToasts(true)" @pointerleave="holdToasts(false)">
     <TransitionGroup name="tst" @before-leave="holdPlace">
       <div
         v-for="t in toastState.items"
@@ -27,8 +68,12 @@ function runAction(t) {
         :class="[t.kind, { clickable: !!t.onClick }]"
         role="status"
         @click="clickBody(t)"
-        @mouseenter="pauseToast(t.id)"
-        @mouseleave="resumeToast(t.id)"
+        @pointerenter="pauseToast(t.id)"
+        @pointerleave="resumeToast(t.id)"
+        @pointerdown="onDown($event, t)"
+        @pointermove="onMove($event, t)"
+        @pointerup="onUp($event, t)"
+        @pointercancel="onUp($event, t)"
       >
         <span class="tst-ic">
           <span v-if="t.kind === 'progress'" class="tst-spin"></span>
@@ -61,6 +106,10 @@ function runAction(t) {
 }
 .tst {
   pointer-events: auto;
+  touch-action: pan-y;
+  transform: translateX(var(--dx, 0));
+  opacity: var(--fade, 1);
+  transition: opacity 0.18s ease, transform 0.18s ease;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -147,4 +196,5 @@ function runAction(t) {
 .tst-enter-active, .tst-leave-active, .tst-move { transition: opacity 0.18s ease, transform 0.18s ease; }
 .tst-leave-active { position: absolute; }
 .tst-enter-from, .tst-leave-to { opacity: 0; transform: translateY(-12px); }
+.tst.swiped.tst-leave-to { transform: translateX(110%); }
 </style>

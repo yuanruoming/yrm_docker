@@ -1,16 +1,19 @@
-import { onUnmounted, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 
 // Esc closes only the topmost layer. Each open window/dialog pushes its close
 // handler; the most recently opened one wins. ConfirmDialog and MenuHost catch
 // Esc earlier (capture phase) and stop it, so they always come first.
 const stack = []
+export const layers = ref(0) // how many are open
+
+export const closeTop = () => stack[stack.length - 1]?.()
 
 function onKey(e) {
   if (e.key !== 'Escape' || e.defaultPrevented || !stack.length) return
   // Keep Esc for programs running in the web terminal (vim, less, …).
   if (e.target?.closest?.('.xterm')) return
   e.preventDefault()
-  stack[stack.length - 1]()
+  closeTop()
 }
 
 if (typeof window !== 'undefined') window.addEventListener('keydown', onKey)
@@ -22,11 +25,13 @@ export function useEscape(isOpen, onEscape) {
   const remove = () => {
     const i = stack.lastIndexOf(handler)
     if (i >= 0) stack.splice(i, 1)
+    layers.value = stack.length
     active = false
   }
   watch(isOpen, (open) => {
     if (open && !active) {
       stack.push(handler)
+      layers.value = stack.length
       active = true
     } else if (!open && active) {
       remove()

@@ -54,4 +54,5 @@ function toggle() {
 }
 .am-btn:disabled { opacity: 0.5; cursor: default; }
 .am-btn:hover:not(:disabled), .am-btn.on { background: rgba(255, 255, 255, 0.15); color: #fff; }
+.phone .am-btn { width: 40px; height: 38px; }
 </style>

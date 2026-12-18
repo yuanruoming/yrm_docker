@@ -62,7 +62,7 @@ function go(by) {
 .mc {
   position: fixed;
   left: 18px;
-  bottom: 18px;
+  bottom: var(--float-bottom);
   z-index: 67;
   width: min(320px, calc(100vw - 36px));
   padding: 8px 8px 8px 14px;

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { closeMenu, menuState } from '../lib/menu'
+import { isPhone } from '../lib/phone'
 import Icon from './Icon.vue'
 
 const menuRef = ref(null)
@@ -76,6 +77,7 @@ function move(step) {
 }
 
 function onOutside(e) {
+  if (isPhone.value) return // the sheet's backdrop takes the tap, so nothing below it gets a click
   if (menuRef.value?.contains(e.target)) return
   if (menuState.anchor?.contains(e.target)) return // the ••• button toggles itself
   closeMenu()
@@ -143,11 +145,12 @@ onUnmounted(() => listen(false))
 </script>
 
 <template>
+  <div v-if="menuState.open && isPhone" class="mh-backdrop" @click="closeMenu" @contextmenu.prevent></div>
   <div
     v-if="menuState.open"
     ref="menuRef"
     class="mh-menu"
-    :class="{ searchable: menuState.search }"
+    :class="{ searchable: menuState.search, sheet: isPhone }"
     :style="{ top: pos.top + 'px', left: pos.left + 'px', height: lockedHeight ? lockedHeight + 'px' : null }"
     role="menu"
     @contextmenu.prevent
@@ -278,4 +281,14 @@ onUnmounted(() => listen(false))
 .mh-item.danger { color: #fca5a5; }
 .mh-item.danger.active { background: rgba(239, 68, 68, 0.18); }
 .mh-item.disabled { opacity: 0.38; cursor: not-allowed; }
+
+/* Phone: a sheet from the bottom edge. With a search box it sits at the top, clear of the keyboard. */
+.mh-backdrop { position: fixed; inset: 0; z-index: 104; background: rgba(0, 0, 0, 0.5); animation: mh-fade 0.15s ease; }
+.mh-menu.sheet { top: auto !important; left: 0 !important; right: 0; bottom: 0; width: auto; padding: 10px 8px 14px; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation: mh-up 0.18s ease; }
+.mh-menu.sheet.searchable { top: 0 !important; bottom: auto; height: auto !important; border-width: 0 0 1px; border-radius: 0 0 20px 20px; animation: mh-fade 0.15s ease; }
+.sheet .mh-item { min-height: 48px; padding: 0 14px; gap: 14px; font-size: 15px; }
+.sheet .mh-search { height: 42px; }
+.sheet .mh-search input { font-size: 15px; }
+@keyframes mh-up { from { transform: translateY(100%); } }
+@keyframes mh-fade { from { opacity: 0; } }
 </style>

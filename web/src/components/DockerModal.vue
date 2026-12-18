@@ -15,9 +15,10 @@ import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
 import { useLiveStats } from './docker/liveStats'
+import { isPhone } from '../lib/phone'
 import {
-  loading, loadData, composeProjects, containers, projectKey, startEvents, stopEvents,
-  view, closeDetail, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup, imageCheck, checkImageUpdates,
+  loading, loadData, composeProjects, containers, projectKey, useDockerData,
+  view, closeDetail, openProject, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup, imageCheck, checkImageUpdates,
 } from './docker/useDocker'
 
 const props = defineProps({ open: Boolean })
@@ -26,6 +27,7 @@ const emit = defineEmits(['close'])
 // Live usage starts with the window (not with the Overview page), so the numbers are
 // usually there before the page is looked at; it stops a few seconds after closing.
 useLiveStats(() => props.open)
+useDockerData(() => props.open)
 
 const NAV = [
   { key: 'overview', label: 'Overview', icon: 'overview' },
@@ -43,7 +45,7 @@ const tabTitle = computed(() => NAV.find((n) => n.key === tab.value)?.label || '
 const searchable = computed(() => ['compose', 'containers', 'images', 'network'].includes(tab.value))
 
 async function switchTab(next) {
-  if (!(await closeDetail())) return
+  if (!(await closeDetail()) || !next) return
   tab.value = next
   query.value = ''
 }
@@ -64,16 +66,29 @@ const detailMissing = computed(() => inDetail.value && !loading.value && !detail
 
 const detailName = computed(() => detailProject.value?.name || detailContainer.value?.name || '')
 
+// Phone: a project opened from the Home page leads back there.
+const fromHome = ref(false)
+watch(view, (v) => { if (!v) fromHome.value = false })
+async function leaveDetail() {
+  const home = fromHome.value
+  if (await closeDetail() && home) emit('close')
+}
+async function openFromHome(p) {
+  await openProject(p)
+  fromHome.value = true
+}
+
 // Esc inside a detail view goes back to the page it was opened from; otherwise it closes.
 function onEscape() {
-  if (inDetail.value) closeDetail()
+  if (inDetail.value) leaveDetail()
   else emit('close')
 }
 
-const imagesHeaderMenu = [
+const imagesHeaderMenu = computed(() => [
+  isPhone.value && { label: 'Check for Updates', icon: 'update', disabled: imageCheck.checking, action: checkImageUpdates },
   { label: 'Prune Dangling Images', icon: 'trash', action: pruneImages },
   { label: 'Clean Up Disk…', icon: 'broom', action: openCleanup },
-]
+])
 
 function openPull() {
   pullDialog.error = ''
@@ -81,14 +96,7 @@ function openPull() {
 }
 
 // The window is only hidden when closed, so tab / search / detail survive.
-watch(() => props.open, (val) => {
-  if (val) {
-    loadData()
-    startEvents()
-  } else {
-    stopEvents()
-  }
-}, { immediate: true })
+defineExpose({ goTo: switchTab, openFromHome })
 
 // Refresh: icon spins at least one turn, the button keeps its size.
 const spinning = ref(false)
@@ -110,12 +118,13 @@ async function refresh() {
     :active="tab"
     :escape="onEscape"
     :heading="tabTitle"
+    :focused="inDetail"
     @select="switchTab"
     @close="emit('close')"
   >
     <template #heading>
       <template v-if="inDetail">
-        <button class="crumb" @click="closeDetail">{{ tabTitle }}</button>
+        <button class="crumb" @click="leaveDetail"><Icon v-if="isPhone" name="chevron" :size="18" />{{ fromHome ? 'Home' : tabTitle }}</button>
         <Icon name="chevron" :size="14" class="crumb-sep" />
         <span class="crumb-cur">{{ detailName }}</span>
       </template>
@@ -131,7 +140,7 @@ async function refresh() {
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
         <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork"><Icon name="plus" :size="13" /><span>New Network</span></button>
         <template v-if="tab === 'images'">
-          <button class="btn small check-btn" :disabled="imageCheck.checking" @click="checkImageUpdates">
+          <button v-if="!isPhone" class="btn small check-btn" :disabled="imageCheck.checking" @click="checkImageUpdates">
             <span v-if="imageCheck.checking" class="btn-spin"></span><Icon v-else name="update" :size="13" /><span>Check for Updates</span>
           </button>
           <ActionMenu :items="imagesHeaderMenu" />
@@ -193,5 +202,10 @@ async function refresh() {
 }
 .crumb:hover { color: #fff; background: var(--c-hover); }
 .crumb-sep { transform: rotate(-90deg); color: var(--c-text-3); }
+.phone .head-search { order: 1; flex: 0 0 100%; padding: 9px 12px; }
+.phone .refresh-btn { width: 38px; height: 38px; }
+.phone .crumb { display: flex; align-items: center; gap: 4px; padding: 8px 10px 8px 0; }
+.phone .crumb :deep(.ico) { transform: rotate(90deg); }
+.phone .crumb-sep, .phone .crumb-cur { display: none; }
 .crumb-cur { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

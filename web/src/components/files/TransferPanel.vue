@@ -76,7 +76,7 @@ const current = computed(() => list.value.find((i) => i.state !== 'error' && i.s
 .tp {
   position: fixed;
   right: 18px;
-  bottom: 18px;
+  bottom: var(--float-bottom);
   z-index: 67;
   width: min(340px, calc(100vw - 36px));
   border: 1px solid var(--c-border-strong);

@@ -1,15 +1,17 @@
 // Shared state and actions for the Docker window. One instance for the whole app
 // (module scope), so pages, detail views and dialogs all see the same data.
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
+import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, webPort } from '../../lib/homeApps'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
 
 // ---------------------------------------------------------------- data
 export const loading = ref(false)
+export const loaded = ref(false) // the first answer is in
 export const overview = ref({ available: false })
 export const containers = ref([])
 export const composeProjects = ref([])
@@ -73,22 +75,33 @@ async function doLoad(silent) {
   } catch (e) {
     if (!silent) toast.error(e.message || 'Failed to load Docker state')
   } finally {
+    loaded.value = true
     if (!silent) loading.value = false
   }
 }
 
-// Docker events while the window is open: refresh quietly when something changes.
+// Docker events while a page shows this data: refresh quietly when something changes.
 let events = null
+let users = 0
 
-export function startEvents() {
-  if (events) return
-  events = new EventSource('/api/docker/events')
-  events.addEventListener('change', () => loadData(true))
-}
-
-export function stopEvents() {
-  if (events) events.close()
-  events = null
+/** Loads the data when active() turns true and keeps it fresh until it turns false. */
+export function useDockerData(active) {
+  let using = false
+  const set = (on) => {
+    if (on === using) return
+    using = on
+    users += on ? 1 : -1
+    if (on) loadData(isPhone.value && loaded.value)
+    if (users && !events) {
+      events = new EventSource('/api/docker/events')
+      events.addEventListener('change', () => loadData(true))
+    } else if (!users && events) {
+      events.close()
+      events = null
+    }
+  }
+  watch(() => !!active() && onScreen.value, set, { immediate: true })
+  onUnmounted(() => set(false))
 }
 
 // ---------------------------------------------------------------- formatting

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import { about, checkForUpdate, loadAbout, update, versionLabel } from '../lib/about'
 import { updateLabel } from '../lib/updateLabel'
@@ -21,10 +21,9 @@ const CREDITS = [
   { label: 'Dashboard Icons', href: 'https://github.com/homarr-labs/dashboard-icons' },
 ]
 
-onMounted(() => {
-  loadAbout(true)
-  if (!update.next?.available) update.next = null // "Up to date" was true back then
-})
+onMounted(() => loadAbout(true))
+// "Up to date" is only true for now; the next visit asks again.
+onUnmounted(() => { if (!update.next?.available) update.next = null })
 
 const updating = ref(false)
 

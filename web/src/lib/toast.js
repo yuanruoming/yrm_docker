@@ -1,10 +1,30 @@
 import { reactive } from 'vue'
 
-// App-wide toast stack, rendered by <ToastHost /> in App.vue.
+// App-wide toast stack, rendered by <ToastHost /> in App.vue. The newest is on top.
 // kinds: success | error | info | progress
 export const toastState = reactive({ items: [] })
 
 let seq = 0
+
+// While the pointer is on a toast, new ones wait: they would push it away from under it.
+let held = false
+const waiting = []
+const findToast = (id) => toastState.items.find((t) => t.id === id) || waiting.find((t) => t.id === id)
+
+export function holdToasts(on) {
+  held = on
+  if (on) return
+  for (const t of waiting.splice(0)) {
+    toastState.items.unshift(t)
+    countDown(t)
+  }
+}
+
+// Errors stay a little longer; progress stays until it is replaced.
+const TTL = { success: 4000, info: 4000, error: 5000, progress: 0 }
+function countDown(t) {
+  if (t.ttl > 0) timers.set(t.id, { remaining: t.ttl, started: Date.now(), handle: setTimeout(() => dismiss(t.id), t.ttl) })
+}
 
 // opts.replace: id of a toast (usually progress) that turns into this one in place.
 function push(kind, message, opts = {}) {
@@ -14,19 +34,22 @@ function push(kind, message, opts = {}) {
     name: opts.name || '', // part of the message that is shortened when the line is full
     action: opts.action || null, // { label, fn }
     onClick: opts.onClick || null,
+    ttl: opts.duration ?? TTL[kind],
   }
-  const old = opts.replace && toastState.items.find((t) => t.id === opts.replace)
+  const old = opts.replace && findToast(opts.replace)
   const id = old ? old.id : ++seq
   if (old) {
     clearTimeout(timers.get(id)?.handle)
     timers.delete(id)
     Object.assign(old, fields)
+    if (!waiting.includes(old)) countDown(old)
   } else {
-    toastState.items.push(reactive({ id, ...fields }))
-  }
-  const ttl = opts.duration ?? (kind === 'success' || kind === 'info' ? 4000 : kind === 'error' ? 5000 : 0)
-  if (ttl > 0) {
-    timers.set(id, { remaining: ttl, started: Date.now(), handle: setTimeout(() => dismiss(id), ttl) })
+    const t = reactive({ id, ...fields })
+    if (held && toastState.items.length) waiting.push(t)
+    else {
+      toastState.items.unshift(t)
+      countDown(t)
+    }
   }
   return id
 }
@@ -53,13 +76,16 @@ export function dismiss(id) {
   const t = timers.get(id)
   if (t) clearTimeout(t.handle)
   timers.delete(id)
-  const i = toastState.items.findIndex((t) => t.id === id)
-  if (i >= 0) toastState.items.splice(i, 1)
+  for (const list of [toastState.items, waiting]) {
+    const i = list.findIndex((t) => t.id === id)
+    if (i >= 0) list.splice(i, 1)
+  }
+  if (!toastState.items.length) holdToasts(false) // the pointer has nothing left to be on
 }
 
 // Change the text of a toast that is still showing (e.g. progress counts).
 export function updateToast(id, message) {
-  const item = toastState.items.find((t) => t.id === id)
+  const item = findToast(id)
   if (item) item.message = message
 }
 

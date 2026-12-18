@@ -107,6 +107,11 @@ useEscape(() => props.open, () => emit('close'))
   padding: 16px 20px 18px;
 }
 
+.phone .bm-backdrop { padding: 12px; }
+.phone .bm-card { width: 100% !important; }
+.phone .bm-foot { flex-wrap: wrap; }
+.phone .bm-foot .btn { flex: 1; }
+
 .bm-enter-active, .bm-leave-active { transition: opacity 0.15s ease; }
 .bm-enter-active .bm-card, .bm-leave-active .bm-card { transition: transform 0.15s ease; }
 .bm-enter-from, .bm-leave-to { opacity: 0; }

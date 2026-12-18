@@ -61,6 +61,7 @@ export function takeUpdateResult() {
   try {
     const msg = sessionStorage.getItem(KEY)
     sessionStorage.removeItem(KEY)
+    if (msg) update.next = { available: false } // it just got the newest image
     return msg
   } catch {
     return null
