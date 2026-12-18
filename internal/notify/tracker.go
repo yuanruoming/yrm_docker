@@ -29,6 +29,10 @@ func DefaultPrefs() Prefs {
 type Message struct {
 	Title  string
 	Detail string
+	// Set on messages about a failing container: whose log explains it, and up to when.
+	Container string
+	At        time.Time
+	Log       string // end of that log, when it is sent along
 }
 
 func (m Message) Text() string {
@@ -103,6 +107,10 @@ func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
 	id := ev.Actor.ID
 	name := ev.Attr("name")
 	project := ev.Attr("com.docker.compose.project")
+	at := now
+	if ev.TimeNano > 0 {
+		at = time.Unix(0, ev.TimeNano)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -122,7 +130,7 @@ func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
 			pr.startedAt = now
 		}
 	case "die":
-		return t.die(id, name, project, ev.Attr("exitCode"), now, p)
+		return t.die(id, name, project, ev.Attr("exitCode"), now, at, p)
 	case "health_status: unhealthy":
 		pr := t.problems[name]
 		if pr == nil || pr.kind != "unhealthy" {
@@ -131,7 +139,7 @@ func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
 		}
 		if p.Unhealthy && t.allow(name+"|unhealthy", cooldown, now) {
 			pr.notified = true
-			return []Message{{Title: "🟠 " + name + " is unhealthy", Detail: "Its health check is failing" + projectNote(project)}}
+			return []Message{{Title: "🟠 " + name + " is unhealthy", Detail: "Its health check is failing" + projectNote(project), Container: id, At: at}}
 		}
 	case "health_status: healthy":
 		if pr := t.problems[name]; pr != nil && pr.kind == "unhealthy" {
@@ -144,7 +152,7 @@ func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
 	return nil
 }
 
-func (t *Tracker) die(id, name, project, exitCode string, now time.Time, p Prefs) []Message {
+func (t *Tracker) die(id, name, project, exitCode string, now, at time.Time, p Prefs) []Message {
 	if k, ok := t.killed[id]; ok && now.Sub(k) < killGrace {
 		return nil // stopped on purpose (by you, compose, an update…)
 	}
@@ -180,15 +188,16 @@ func (t *Tracker) die(id, name, project, exitCode string, now time.Time, p Prefs
 		if p.Restart && t.allow(name+"|loop", loopCooldown, now) {
 			pr.notified = true
 			return []Message{{
-				Title:  "🔁 " + name + " keeps crashing",
-				Detail: fmt.Sprintf("%d times in %d minutes · %s%s", len(recent), int(loopWindow.Minutes()), reason, projectNote(project)),
+				Title:     "🔁 " + name + " keeps crashing",
+				Detail:    fmt.Sprintf("%d times in %d minutes · %s%s", len(recent), int(loopWindow.Minutes()), reason, projectNote(project)),
+				Container: id, At: at,
 			}}
 		}
 		return nil
 	}
 	if p.Crash && t.allow(name+"|crash", cooldown, now) {
 		pr.notified = true
-		return []Message{{Title: "🔴 " + name + " crashed", Detail: reason + projectNote(project)}}
+		return []Message{{Title: "🔴 " + name + " crashed", Detail: reason + projectNote(project), Container: id, At: at}}
 	}
 	return nil
 }

@@ -27,6 +27,7 @@ type notifyConfig struct {
 	ChatID   string       `json:"chatId"`
 	ChatName string       `json:"chatName"`
 	Events   notify.Prefs `json:"events"`
+	Logs     bool         `json:"logs"` // send the last log lines along; off by default, logs can hold secrets
 }
 
 func (c notifyConfig) enabled() bool {
@@ -89,13 +90,27 @@ func (n *notifier) send(msgs ...notify.Message) {
 		go func(m notify.Message) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			if err := notify.Send(ctx, cfg.Token, cfg.ChatID, m.Text()); err != nil {
+			if cfg.Logs && m.Container != "" {
+				m.Log = n.lastLog(ctx, m)
+			}
+			if err := notify.SendMessage(ctx, cfg.Token, cfg.ChatID, m); err != nil {
 				log.Printf("[notify] %q not sent: %v", m.Title, err)
 				return
 			}
 			log.Printf("[notify] sent: %s", m.Title)
 		}(m)
 	}
+}
+
+// lastLog never holds a message up for long: without a log it is sent as it is.
+func (n *notifier) lastLog(ctx context.Context, m notify.Message) string {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	raw, err := n.s.docker.LastLogs(ctx, m.Container, 50, m.At) // more than shown: blank lines are dropped
+	if err != nil {
+		log.Printf("[notify] log for %q not read: %v", m.Title, err)
+	}
+	return notify.Excerpt(raw)
 }
 
 func (n *notifier) run() {

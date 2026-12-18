@@ -381,6 +381,42 @@ func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int, since 
 	return resp.Body, tty, nil
 }
 
+// LastLogs returns the end of a container's log as plain text, nothing newer than until:
+// a container that restarts by itself is soon writing again.
+func (c *Client) LastLogs(ctx context.Context, id string, lines int, until time.Time) (string, error) {
+	insp, err := c.InspectContainer(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	cfg, _ := insp["Config"].(map[string]any)
+	tty, _ := cfg["Tty"].(bool)
+
+	_, baseURL, hc := c.snapshot()
+	path := fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&tail=%d&until=%d.%09d", url.PathEscape(id), lines, until.Unix(), until.Nanosecond())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return "", apiError(resp.StatusCode, msg)
+	}
+	var out strings.Builder
+	err = ReadDemuxedLogs(io.LimitReader(resp.Body, 4<<20), tty, func(chunk []byte) error {
+		out.Write(chunk)
+		return nil
+	})
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	return out.String(), nil
+}
+
 // ReadDemuxedLogs reads Docker's 8-byte multiplexed stdout/stderr frames and writes clean lines to onChunk.
 func ReadDemuxedLogs(r io.Reader, tty bool, onChunk func([]byte) error) error {
 	if tty {

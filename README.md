@@ -22,7 +22,7 @@ Built for a single admin on a home network. It tells you what changed and leaves
 - Wallpapers with a slideshow; each photo keeps its own position, zoom and dim.
 
 **Around it**
-- Telegram notifications when a container crashes, keeps restarting, turns unhealthy or recovers, and when the disk is almost full.
+- Telegram notifications when a container crashes, keeps restarting, turns unhealthy or recovers, and when the disk is almost full. Optionally with the last log lines.
 - Backup and restore of settings, apps, wallpapers and every project's compose file and `.env`.
 - Full-screen sign-in, "remember me", rate-limited login, CSRF and same-origin checks.
 

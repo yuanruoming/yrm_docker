@@ -76,6 +76,14 @@ async function toggle(key) {
   }
 }
 
+async function toggleLogs() {
+  try {
+    await put({ ...saved.value, logs: !saved.value.logs })
+  } catch (err) {
+    toast.error(err.message)
+  }
+}
+
 // ---- Set up / Change dialog ----
 const dialog = ref(false)
 const form = ref({ token: '', chatId: '', chatName: '' })
@@ -152,6 +160,12 @@ async function save() {
         <span class="nt-name">{{ e.label }}</span>
         <span class="nt-meta">{{ e.hint }}</span>
       </label>
+      <div class="nt-sub nt-sub-2">When a container fails</div>
+      <label class="nt-item">
+        <input type="checkbox" :checked="saved.logs" @change="toggleLogs" />
+        <span class="nt-name">Include the last log lines</span>
+        <span class="nt-meta">Goes through Telegram; passwords are hidden only where recognized</span>
+      </label>
     </div>
 
     <BaseModal :open="dialog" :title="configured ? 'Change Telegram' : 'Set Up Telegram'" :width="480" form :error="dialogError" @close="dialog = false" @submit="save">
@@ -215,6 +229,7 @@ async function save() {
 .nt-gap { flex: 1; }
 .nt-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 0; }
 .nt-sub { padding: 12px 18px 4px; font-size: 11px; color: var(--c-text-3); }
+.nt-sub-2 { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--c-border); }
 .nt-item { display: flex; align-items: center; gap: 12px; padding: 10px 18px; font-size: 13px; cursor: pointer; min-width: 0; }
 .nt-item:hover { background: var(--c-hover); }
 .nt-item input { width: auto; accent-color: var(--c-accent); flex: none; }

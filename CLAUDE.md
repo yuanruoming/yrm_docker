@@ -565,7 +565,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
       - 手机界面单独放在 `web/src/components/phone/`，`App.vue` 用 `defineAsyncComponent` 加载，电脑不会下载它（约 35 KB）；手机不加载壁纸。外观和电脑版分开写，逻辑共用：`docker/useProject.js`（项目详情、YAML 编辑）、`docker/useContainerInfo.js`、`useDocker.js` 的菜单。
       - `PhoneApp.vue`（入口，管返回顺序）、`PhoneScreen.vue`（标题栏 + 内容）、`PhoneRow.vue` / `RunButton.vue` / `ActionGrid.vue` / `PhoneTiles.vue`（零件）。Docker 点标题切换页面；项目里 YAML、.env、Terminal、Logs 各是一页。改 Docker 功能时，电脑和手机两边都要看。
       - 手机的 Toast 在底部栏上方（顶部是标题和返回键）。菜单 item 新增 `checked`（右侧打勾）。
-    - **第 3 批：手机的 Files + Settings + 终端按键**（🧪 已推送，等待实测）
+    - **第 3 批：手机的 Files + Settings + 终端按键**（🧪 用户说「大部分都通过」，没有指出哪条不通过）
       - `phone/PhoneSettings.vue`：列表（账号、Apps、Notifications、Backup、About），每项一页；没有壁纸页，也没有 Pin。点应用 = 打开编辑弹窗，Delete 在弹窗里。Notifications / Backup / About 和电脑共用组件，手机的样式写在各组件的 `.phone` 规则里（整页滚动，不是卡片里滚动）。
       - `phone/PhoneFiles.vue`：先是 Locations + Favorites，再一层层进文件夹；完整文件名，第二行是日期和大小；长按多选，底部栏换成 Download / Copy / Move / Delete / More。返回顺序：多选 → 搜索 → 上一个文件夹 → Locations → Home。手机不在列表里展开文件夹（`useFiles.js` 的 `nested`）。
       - 两边共用的部分拆出来：`components/settings/AppDialog.vue`、`AccountDialog.vue`、`lib/account.js`、`lib/notifications.js`、`files/FileLayers.vue`（Files 的弹窗和查看器，挂在 App.vue，换布局时没保存的文本不会丢）。电脑的 Docker / Files / Settings 窗口在手机上不再加载。
@@ -574,7 +574,10 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
       - 键盘弹出时页面缩短、底部栏隐藏（`lib/phone.js` 的 `.typing`，只限手机，平板不改）。
       - `useEscape` 的 `page: true`：页面永远排在弹窗和查看器下面。
     - 手机上不做：拖放、上传文件夹、壁纸设置。
-- **1.3.0 的想法**（还没开始）：崩溃通知附上最后几行日志（做成开关，日志里可能有密码）；硬盘健康 SMART（要有实体服务器才能测）。已定不做：版本回退。PWA 等 NPM + 域名（需要 HTTPS）之后再做；不做 Flutter。
+  - **第 5 批：崩溃通知附日志**（🧪 已推送，等待实测；用户决定并入 1.2.0）
+    - 开关 `Include the last log lines`（`notify_config.logs`，默认关）：crash / keeps crashing / unhealthy 的消息下面附最后 10 行，Telegram 里显示为代码块（用 `entities`，不用转义）。
+    - `docker.LastLogs` 用 `until` = 事件时间，不会混进重启后的日志。`internal/notify/excerpt.go`：去颜色、截断、遮住认得出来的密码和 token（先遮再截断；有测试）。读不到日志或 Telegram 拒收时，照常发没有日志的消息。
+- **以后的想法**：硬盘健康 SMART（要有实体服务器才能测）。已定不做：版本回退。PWA 等 NPM + 域名（需要 HTTPS）之后再做，手机 Chrome 下载时的「无法安全地下载文件」也要 HTTPS 才会消失；不做 Flutter。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。
 - **注释规则**：不写改版历史（「第 X 批」「不再使用…」「以前是…」）和一看代码就懂的注释；只写说明「为什么」的注释。（第 14 批已全盘清理一次）

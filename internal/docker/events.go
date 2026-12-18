@@ -17,6 +17,7 @@ type Event struct {
 		ID         string            `json:"ID"`
 		Attributes map[string]string `json:"Attributes"`
 	} `json:"Actor"`
+	TimeNano int64 `json:"timeNano"`
 }
 
 // Attr returns one actor attribute ("name", "exitCode", "com.docker.compose.project"…).

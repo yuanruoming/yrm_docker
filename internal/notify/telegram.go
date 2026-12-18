@@ -19,6 +19,9 @@ var TelegramAPI = "https://api.telegram.org"
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
 
+// errRefused: Telegram was reached but did not accept the request.
+var errRefused = errors.New("Telegram")
+
 type botReply struct {
 	OK          bool            `json:"ok"`
 	Description string          `json:"description"`
@@ -57,21 +60,45 @@ func callBot(ctx context.Context, token, method string, body any) (json.RawMessa
 		case strings.Contains(reply.Description, "bot was blocked"):
 			return nil, errors.New("You blocked the bot in Telegram; unblock it first")
 		}
-		return nil, fmt.Errorf("Telegram: %s", reply.Description)
+		return nil, fmt.Errorf("%w: %s", errRefused, reply.Description)
 	}
 	return reply.Result, nil
 }
 
 // Send posts a plain-text message to one chat.
 func Send(ctx context.Context, token, chatID, text string) error {
+	return send(ctx, token, chatID, text, nil)
+}
+
+// SendMessage sends a notification, its log as a block of code below the text.
+func SendMessage(ctx context.Context, token, chatID string, m Message) error {
+	if m.Log == "" {
+		return Send(ctx, token, chatID, m.Text())
+	}
+	head := m.Text() + "\n\n"
+	err := send(ctx, token, chatID, head+m.Log, []map[string]any{
+		{"type": "pre", "offset": utf16Len(head), "length": utf16Len(m.Log)},
+	})
+	if errors.Is(err, errRefused) {
+		// The problem matters more than its log.
+		return Send(ctx, token, chatID, m.Text())
+	}
+	return err
+}
+
+func send(ctx context.Context, token, chatID, text string, entities []map[string]any) error {
 	if strings.TrimSpace(chatID) == "" {
 		return errors.New("Enter the chat ID first")
 	}
-	_, err := callBot(ctx, token, "sendMessage", map[string]any{
+	body := map[string]any{
 		"chat_id":                  strings.TrimSpace(chatID),
 		"text":                     text,
 		"disable_web_page_preview": true,
-	})
+	}
+	if entities != nil {
+		body["entities"] = entities
+	}
+	_, err := callBot(ctx, token, "sendMessage", body)
 	return err
 }
 

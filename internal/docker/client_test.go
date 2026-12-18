@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPullImage(t *testing.T) {
@@ -29,5 +30,27 @@ func TestPullImage(t *testing.T) {
 	body = "{\"status\":\"Pull"
 	if err := c.PullImage(context.Background(), "nginx"); err == nil {
 		t.Error("a broken download counts as pulled")
+	}
+}
+
+func TestLastLogs(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/json") {
+			_, _ = w.Write([]byte(`{"Config":{"Tty":false}}`))
+			return
+		}
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte("\x01\x00\x00\x00\x00\x00\x00\x03ab\n\x02\x00\x00\x00\x00\x00\x00\x03cd\n"))
+	}))
+	defer srv.Close()
+	c := NewClient()
+	c.SetHost("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	got, err := c.LastLogs(context.Background(), "x", 50, time.Unix(1700000000, 5))
+	if err != nil || got != "ab\ncd\n" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if !strings.Contains(query, "until=1700000000.000000005") || strings.Contains(query, "follow") {
+		t.Fatalf("query %s", query)
 	}
 }
