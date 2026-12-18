@@ -23,9 +23,9 @@ ARG BUILD_DATE=
 RUN CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X yrm_docker/internal/version.Version=${VERSION} -X yrm_docker/internal/version.Commit=${COMMIT} -X yrm_docker/internal/version.Date=${BUILD_DATE}"     -o /out/yrm_docker ./cmd/server
 
 # Stage 3: Minimal runtime with docker-cli & docker-compose plugin
-# Latest Alpine 3.x: package security fixes come with every rebuild.
+# Latest Alpine 3.x. The upgrade brings fixes for the packages the base image already has.
 FROM alpine:3
-RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 WORKDIR /app
 COPY --from=go-builder /out/yrm_docker /app/yrm_docker
 
