@@ -542,7 +542,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 不做：备份超过 512 MB 无法还原（壁纸总量到不了）。
   - **`v1.1.0` 已打 tag**（2026-12-18）。Actions 的 Node.js 20 弃用提醒只是警告，以后改 workflow 时顺便升级各 action 的大版本。
 - **1.1.1（安全）**：不单独发布，并入 1.2.0（给旧 commit 打 tag 会把 `:latest` 也推回旧代码）。Dockerfile 加 `apk upgrade`，基础镜像自带的包（busybox CVE-2026-124747）也会在每次构建时升级；Actions 的 image 扫描已变绿。
-- **1.2.0**：About 更新、YAML 颜色、手机版攒在一起，全部实测通过后只打一个 tag `v1.2.0`（用户还没有部署正式服务器，不用催着更新 `:1`）。
+- **1.2.0**：About 更新、YAML 颜色、手机版攒在一起，全部实测通过，已打 tag `v1.2.0`（2026-12-19；用户还没有部署正式服务器，不用催着更新 `:1`）。
   - 以后也这样：小改动留在 `main`，凑成完整功能再打 tag；安全漏洞和会丢数据的 bug 例外。
   - **About 里检查更新**（✅ 通过，包括真正的 Update）
     - Settings › About 加 Update 行：`Check for Updates`（只手动）→ `Up to date` / `v1.2.0 available` / `New build available`（版本号相同的新构建，VM 的 `:latest` 常见）→ `Update` 走现有的 `selfUpdate`。
@@ -578,7 +578,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **第 5 批：崩溃通知附日志**（✅ 通过；用户决定并入 1.2.0）
     - 开关 `Include the last log lines`（`notify_config.logs`，默认关）：crash / keeps crashing / unhealthy 的消息下面附最后 10 行，Telegram 里显示为代码块（用 `entities`，不用转义）。
     - `docker.LastLogs` 用 `until` = 事件时间，不会混进重启后的日志。`internal/notify/excerpt.go`：去颜色、截断、遮住认得出来的密码和 token（先遮再截断；有测试）。读不到日志或 Telegram 拒收时，照常发没有日志的消息。
-  - **第 6 批：停止服务**（🧪 已推送，等待实测；通过后打 tag `v1.2.0`）
+  - **第 6 批：停止服务**（✅ 通过）
     - 已定不做：部分运行时一键停掉整个项目的按钮（试过放进 •••，用户不满意：按钮时有时无，或者出现两个 Stop；这种情况很少）。需要时用 `Down` 或逐个停。
     - 同一项目可以同时停止不同的服务（`tasks.go` 的 `separateStops`）；其他操作仍然一次一个，因为 up / restart 可能会动到依赖的服务。
 - **以后的想法**：硬盘健康 SMART（要有实体服务器才能测）。已定不做：版本回退、内置 BT 下载（用 qBittorrent 容器）。PWA 等 NPM + 域名（需要 HTTPS）之后再做，手机 Chrome 下载时的「无法安全地下载文件」也要 HTTPS 才会消失；不做 Flutter。
