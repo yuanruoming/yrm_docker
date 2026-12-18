@@ -460,4 +460,6 @@ select.text-in option { background: #161d2d; color: #fff; }
 .ce-actions { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1; }
 .msg-err { color: var(--c-danger-text); font-size: 12px; }
+.phone .ce-actions { flex-wrap: wrap; }
+.phone .ce-home, .phone .ce-exists { order: -1; flex: 1 0 100%; margin: 0; }
 </style>

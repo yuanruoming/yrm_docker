@@ -116,7 +116,7 @@ onUnmounted(stop)
 .tv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .tv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
 .tv-spacer { flex: 1; }
-.phone .tv-spacer { flex: 0 0 100%; margin-bottom: -8px; }
+.phone .tv-spacer { display: none; }
 .phone .tv-status { flex: 1; }
 .tv-status { font-size: 12px; color: var(--c-text-3); }
 .tv-status.on { color: var(--c-success-text); }

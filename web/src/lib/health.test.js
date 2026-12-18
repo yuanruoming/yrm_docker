@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { homeRows, homeStatus, issueText, sortForHome, summarize } from './health.js'
+import { homeStatus, issueText, sortForHome, summarize } from './health.js'
 
 const up = { name: 'up', state: 'running', status: 'Up 2 hours' }
 const stopped = { name: 'whoami', state: 'exited', status: 'Exited (2) 5 minutes ago', manualStop: true }
@@ -32,15 +32,13 @@ test('phone home: what matters comes first', () => {
   const of = (x) => (x.name === 'sick' ? [unhealthy] : [up])
   const sorted = sortForHome(all, of)
   assert.deepEqual(sorted.map((x) => x.name), ['sick', 'new', 'part', 'web', 'a', 'b'])
-  assert.equal(homeRows(sorted), 5)
-  assert.equal(homeRows(sorted, 2), 3)
 })
 
 test('phone home: the status line', () => {
   const on = { name: 'a', running: 1, total: 1 }
   const off = { name: 'b', running: 0, total: 1 }
-  assert.deepEqual(homeStatus([on], [up]), { level: 'ok', text: 'Everything is running' })
-  assert.deepEqual(homeStatus([on, off], [up, stopped]), { level: 'warn', text: '1 project not running' })
+  assert.deepEqual(homeStatus([on], [up]), { level: '', text: '1 of 1 project running' })
+  assert.deepEqual(homeStatus([on, off], [up, stopped]), { level: '', text: '1 of 2 projects running' })
   assert.deepEqual(homeStatus([on, off], [crashed, unhealthy]), { level: 'bad', text: '2 containers need attention' })
   assert.equal(homeStatus([], []).text, 'No projects yet')
 })

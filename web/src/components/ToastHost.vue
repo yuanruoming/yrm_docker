@@ -197,4 +197,10 @@ function runAction(t) {
 .tst-leave-active { position: absolute; }
 .tst-enter-from, .tst-leave-to { opacity: 0; transform: translateY(-12px); }
 .tst.swiped.tst-leave-to { transform: translateX(110%); }
+
+/* Phone: above the bottom bar, because the top holds the title and the way back. */
+.phone .toast-stack { top: auto; bottom: var(--float-bottom); width: calc(100vw - 28px); max-width: 420px; }
+.phone .tst { font-size: 14px; min-height: 48px; }
+.phone .tst-x { width: 34px; height: 34px; }
+.phone .tst-leave-active { position: static; }
 </style>

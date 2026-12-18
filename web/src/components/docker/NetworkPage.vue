@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
-import { networks, occupiedPorts, removeNetwork } from './useDocker'
+import { networks, occupiedPorts, networkMenu } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
 const sub = defineModel('sub', { type: String, default: 'networks' })
@@ -34,17 +34,6 @@ function toggle(n) {
 
 function portHref(p) {
   return p.protocol === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${p.hostPort}` : ''
-}
-
-function networkMenu(n) {
-  const inUse = n.containers.length > 0
-  return [{
-    label: 'Delete',
-    icon: 'trash',
-    danger: true,
-    disabled: n.system || inUse,
-    action: () => removeNetwork(n),
-  }]
 }
 </script>
 

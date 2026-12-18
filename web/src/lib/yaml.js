@@ -117,3 +117,20 @@ export function yamlTokens(text) {
   })
   return out
 }
+
+const NUMBER = /^(?:true|false|null|~|-?\d+(?:\.\d+)?)$/
+const VARIABLE = /(\$\$|\$\{(?:[^{}]|\{[^{}]{0,200}\}){0,400}\}|\$[A-Za-z_]\w*)/ // $$ is a plain dollar sign
+
+/** yamlTokens, with the numbers and ${VARIABLES} inside the values picked out. */
+export function yamlColors(text) {
+  const tokens = yamlTokens(text)
+  // "4 items" is text: a number stands alone between its neighbours.
+  const joined = (space, other) => tokens[space]?.[0] === '' && /^[ \t]+$/.test(tokens[space][1]) && tokens[other]?.[0] === 'value'
+  return tokens.flatMap((token, i) => {
+    const [type, s] = token
+    if (type !== 'value') return [token]
+    if (NUMBER.test(s)) return [joined(i - 1, i - 2) || joined(i + 1, i + 2) ? token : ['number', s]]
+    if (!s.includes('$')) return [token]
+    return s.split(VARIABLE).filter(Boolean).map((part) => [part[0] === '$' && part.length > 1 && part !== '$$' && VARIABLE.test(part) ? 'var' : 'value', part])
+  })
+}

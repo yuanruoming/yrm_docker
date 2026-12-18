@@ -172,7 +172,7 @@ export function clearLeaveGuard(fn) {
   if (leaveGuard === fn) leaveGuard = null
 }
 
-async function mayLeave() {
+export async function mayLeave() {
   return leaveGuard ? leaveGuard() : true
 }
 
@@ -806,6 +806,14 @@ export async function checkImageUpdates() {
   }
 }
 
+export function imageMenu(img) {
+  return [
+    img.update === 'available' && { label: 'Pull Update', icon: 'pull', action: () => pullImageUpdate(img) },
+    img.update === 'available' && { sep: true },
+    { label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) },
+  ]
+}
+
 // Pull the newer version of a tag. Containers keep the old image until their project is updated.
 export async function pullImageUpdate(img) {
   const tag = img.repoTags[0]
@@ -989,3 +997,12 @@ export async function removeNetwork(n) {
   }
 }
 
+export function networkMenu(n) {
+  return [{
+    label: 'Delete',
+    icon: 'trash',
+    danger: true,
+    disabled: n.system || n.containers.length > 0,
+    action: () => removeNetwork(n),
+  }]
+}

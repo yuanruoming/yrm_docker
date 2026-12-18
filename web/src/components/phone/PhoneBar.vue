@@ -1,6 +1,6 @@
 <script setup>
 // The bottom bar of the phone layout, in place of the Dock.
-import Icon from './Icon.vue'
+import Icon from '../Icon.vue'
 
 defineProps({ active: { type: String, required: true } })
 const emit = defineEmits(['go'])
@@ -31,7 +31,7 @@ const TABS = [
   z-index: 65;
   height: var(--bar-h);
   display: flex;
-  background: #0e131e;
+  background: #0a0e16;
   border-top: 1px solid var(--c-border);
 }
 .pb button {

@@ -139,9 +139,11 @@ code { font-family: inherit; font-size: inherit; }
 }
 
 /* YAML (YamlText) */
-.y-key { color: #569cd6; }
-.y-value { color: #ce9178; }
-.y-comment { color: #6a9955; }
+.y-key { color: #7dcfff; }
+.y-value { color: #9ece6a; }
+.y-number { color: #ff9e64; }
+.y-var { color: #bb9af7; }
+.y-comment { color: #6b7694; }
 
 .muted { color: var(--c-text-3); }
 .form-error { color: var(--c-danger-text); font-size: var(--fs-sm); }

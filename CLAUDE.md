@@ -64,7 +64,7 @@ web/src/components/
   Icon.vue          内置 SVG 图标集（按 name 取 path）
   ActionMenu.vue    ••• 按钮，调用共享菜单
   MenuHost.vue (+ lib/menu.js)  全局唯一弹出菜单：右键用 openContextMenu(ev, items)，按钮用 openMenuForAnchor(el, items, opts)；item 支持 sep / heading / disabled + hint / danger / status / meta；opts.search 开启搜索
-  ToastHost.vue (+ lib/toast.js) 全局 Toast（顶部居中，离顶 18px，位置不随窗口变；新的在最上面，可以往右滑掉；宽 340，成功 / 进行中固定一行，只有错误可以两行，悬停显示全文；文字用短句 `Stopping x…` → `x stopped`，失败 `Could not stop x: 原因`，名字传 `{ name }`，太长时只截断名字；右上角是窗口按钮，右下角是传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈；结束时用 `toast.success / error(msg, { replace: id })` 在原位换成结果，不要先 dismiss 再新建）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
+  ToastHost.vue (+ lib/toast.js) 全局 Toast（顶部居中，离顶 18px，位置不随窗口变，手机上在底部栏上方；新的在最上面，可以往右滑掉；宽 340，成功 / 进行中固定一行，只有错误可以两行，悬停显示全文；文字用短句 `Stopping x…` → `x stopped`，失败 `Could not stop x: 原因`，名字传 `{ name }`，太长时只截断名字；右上角是窗口按钮，右下角是传输卡片）：toast.success（4s）/ error（5s，鼠标悬停暂停，可带 action）/ progress（转圈；结束时用 `toast.success / error(msg, { replace: id })` 在原位换成结果，不要先 dismiss 再新建）。**所有操作提示都用它，不要再在窗口里写 statusMsg/errorMsg**
   TaskProgressModal.vue  Compose 操作进度窗口（步骤 + 结论 + 可展开原始输出），取代旧的 ComposeOutputDrawer
   WindowShell.vue   Settings / Docker 共用的大窗口外壳（左侧边栏 + logo + 顶栏 actions 插槽 + 最大化/关闭）
   BaseModal.vue     共用小弹窗（标题 + × + body + footer 插槽；form 模式回车提交；不点背景关闭）。新弹窗一律用它
@@ -547,21 +547,25 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
   - **About 里检查更新**（✅ 通过，包括真正的 Update）
     - Settings › About 加 Update 行：`Check for Updates`（只手动）→ `Up to date` / `v1.2.0 available` / `New build available`（版本号相同的新构建，VM 的 `:latest` 常见）→ `Update` 走现有的 `selfUpdate`。
     - `POST /api/about/update-check`（`internal/api/about_update.go`）：比较运行中镜像的 digest 和仓库里同一 tag 的 digest；结果写入 `image_updates`，Compose / Images 页显示一致。版本名读镜像标签 `org.opencontainers.image.version`（`docker.RemoteLabels`，不下载镜像），由 workflow 写入；1.1.x 的镜像里是 `1` / `latest`，会被忽略。
-  - **第 1 批：YAML 颜色**（✅ 通过）：键名蓝、值橙、注释绿。用在 Compose 的 YAML 标签页、New Compose、Files 里的 `.yml` / `.yaml`。
+  - **第 1 批：YAML 颜色**（✅ 通过）：Tokyo Night 配色（键名青、值绿、数字和布尔橙、变量紫、注释灰，样式是 `base.css` 的 `.y-*`）。用在 Compose 的 YAML 标签页、New Compose、Files 里的 `.yml` / `.yaml`。
     - `lib/yaml.js`（切分，有测试）、`YamlText.js`（只读显示，放在 `<pre>` 里）、`CodeArea.vue`（编辑：透明文字的 textarea 下面垫一层彩色文字，撤销和输入法都是浏览器自带的）。超过 40 KB 不上色，保证打字不卡。不引入编辑器库，没有折叠和补全。
   - **第 2–4 批：手机版**。起因：人在外面要临时启动某个 Compose 项目；已有 VPN，用安卓。
     - 同一个网址，用媒体查询判断：`(max-width: 720px), (pointer: coarse) and (max-height: 500px)`。iPad 用电脑布局；触屏一律支持长按 = 右键菜单。
     - 手机独有的 Home 页：整体状态、CPU / 内存圆环、项目启停（停止的、有问题的在前）、应用图标。没有壁纸、Dock、Launchpad；不显示磁盘、GPU、温度、网速。
     - 底部切换 Home / Docker / Files / Settings；后三个用同一套页面换布局，不另写。
-    - **第 2 批：外壳 + Home + Docker**（🧪 已推送，等待实测）
+    - **第 2 批：外壳 + Home + Docker**（实测能用，但明显是电脑版硬塞进手机，开页面时还会先闪一秒壁纸 → 2R 重做）
       - `lib/phone.js` 是唯一判断手机的地方：`isPhone` 和 `<html class="phone">`。样式写 `.phone .xxx`（共用的在 `styles/phone.css`，组件自己的写在组件里），不要另写媒体查询。
-      - `PhoneHome.vue`（排序和状态文字在 `lib/health.js`，有测试；打开页面时排一次，之后行不跳动）、`PhoneBar.vue`（底部切换）。`WindowShell` 在手机上是整页，侧边栏变成横向滑动的一条；共用菜单变成底部弹出。
+      - 首页打开时排一次序，之后行不跳动（状态文字在 `lib/health.js`，有测试）。`WindowShell` 在手机上是整页，侧边栏变成横向滑动的一条（现在只剩 Files / Settings 用）；共用菜单变成底部弹出。
       - `lib/back.js`：安卓返回键 = Esc，关最上面一层（CloseWatcher，Chrome 才有）。从 Home 点进的项目返回 Home。
       - `lib/longPress.js`：触屏长按 = 右键，手机和平板都有；屏蔽浏览器自己的那一次和松手后的点击。
       - 手机切到后台时断开实时数据，回来重新连（`onScreen`）。数据加载和 Docker 事件改为 `useDockerData(active)`，首页和 Docker 窗口共用。
     - Toast：新的在最上面；往右滑掉（进行中的不行）；鼠标或手指在 Toast 上时，新的先等着（`holdToasts`）。
     - 从 About / Compose 更新自己后，About 直接显示 `Up to date`。
-    - 第 3 批：Files；第 4 批：Settings、YAML 编辑、终端（加一排 Ctrl / Tab / Esc / 方向键）。
+    - **第 2R 批：手机界面重做**（🧪 已推送，等待实测；先做 HTML 样稿，用户看过满意）
+      - 手机界面单独放在 `web/src/components/phone/`，`App.vue` 用 `defineAsyncComponent` 加载，电脑不会下载它（约 35 KB）；手机不加载壁纸。外观和电脑版分开写，逻辑共用：`docker/useProject.js`（项目详情、YAML 编辑）、`docker/useContainerInfo.js`、`useDocker.js` 的菜单。
+      - `PhoneApp.vue`（入口，管返回顺序）、`PhoneScreen.vue`（标题栏 + 内容）、`PhoneRow.vue` / `RunButton.vue` / `ActionGrid.vue` / `PhoneTiles.vue`（零件）。Docker 点标题切换页面；项目里 YAML、.env、Terminal、Logs 各是一页。改 Docker 功能时，电脑和手机两边都要看。
+      - 手机的 Toast 在底部栏上方（顶部是标题和返回键）。菜单 item 新增 `checked`（右侧打勾）。
+    - 下一批：Files（一行一个文件、完整名字、`+`、长按多选）、Settings（列表式）、终端加一排 Ctrl / Tab / Esc / 方向键。
     - 手机上不做：拖放、上传文件夹、壁纸位置调整。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。
 - **测试清单规则**：不改界面、不改 Docker 行为的批次（测试、注释、重构），测试清单只写「更新后能正常打开」或不写；逻辑靠 `go test ./...` + `npm test` 自检。只有改了界面或 Docker 相关行为才列具体步骤。

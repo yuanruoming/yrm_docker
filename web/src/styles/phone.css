@@ -1,74 +1,27 @@
 /* Phone layout of the shared controls. lib/phone.js sets .phone on <html>. */
 .phone {
-  --bar-h: 60px;
+  --bar-h: 62px;
+  --ph-bg: #0d121c;
+  --ph-card: #171e2c;
+  --ph-card-2: #222b3c;
   --dock-space: 0px;
   --float-bottom: calc(var(--bar-h) + 10px);
   overscroll-behavior: none; /* pulling down would reload the page */
 }
-.phone body { overscroll-behavior: none; }
+html.phone, .phone body, .phone #app { overscroll-behavior: none; background: var(--ph-bg); }
 .phone .btn { min-height: 38px; }
 .phone .btn.small { padding: 7px 12px; font-size: 13px; }
 .phone .icon-btn { width: 38px; height: 38px; }
 .phone .text-in { font-size: 15px; }
 .phone .check { min-height: 34px; }
 
-/* Docker pages */
-.phone .dk .item-main { flex-wrap: wrap; gap: 10px; padding: 12px; }
-.phone .dk .item-icon { display: none; }
-.phone .dk .item-main > .ports { order: 1; flex: 0 0 100%; max-width: none; justify-content: flex-start; }
-.phone .dk .item-main > .ports:empty { display: none; }
-.phone .dk .c-title { flex-wrap: wrap; gap: 4px 8px; font-size: 15px; }
-.phone .dk .c-sub { font-size: 12px; margin-top: 4px; }
-.phone .dk .port { padding: 7px 11px; font-size: 13px; border-radius: 9px; }
-.phone .dk .prim-btn { min-width: 82px; height: 38px; font-size: 13.5px; }
+/* .env and log pages borrowed from the desktop */
+.phone .dk .dt-body { gap: 12px; }
+.phone .dk .dt-bar { flex-wrap: wrap; gap: 8px; }
+.phone .dk .seg button { padding: 9px 13px; font-size: 13px; }
 .phone .dk .mini-btn { width: 38px; height: 38px; }
-.phone .dk .badge.clickable, .phone .dk .pill-btn { padding: 5px 10px; }
-.phone .dk .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.phone .dk .seg button { flex: none; padding: 9px 13px; font-size: 13px; }
-.phone .dk .net-ip { font-size: 12px; }
-.phone .dk .item-detail { padding-left: 14px; }
 
-/* Overview: one column, every part at its own height */
-.phone .dk .ov-banner { flex-wrap: wrap; height: auto; min-height: 68px; padding: 12px 14px; }
-.phone .dk .bn-text { flex-basis: 60%; }
-.phone .dk .bn-detail { white-space: normal; }
-.phone .dk .kpi { padding: 12px; column-gap: 10px; }
-.phone .dk .kpi-num { font-size: 18px; }
-.phone .dk .ov-grid { flex: none; min-height: 0; }
-.phone .dk .us-total { flex: none; height: 150px; }
-
-/* Detail pages */
-.phone .dk .dt { gap: 12px; }
-.phone .dk .dt-bar { flex-wrap: wrap; gap: 8px 10px; }
-.phone .dk .dt-bar > .dt-spacer { display: none; }
-.phone .dk .ip-table th, .phone .dk .ip-table td { padding-right: 14px; }
-.phone .dk .ip-row { gap: 10px; }
-/* A service: name and buttons, then status, image, ports and usage below each other. */
-.phone .dk .svc-headrow { display: none; }
-.phone .dk .svc-headrow + .svc-row { border-top: none; }
-.phone .dk .svc-row {
-  grid-template: 'dot name name acts' auto '. status status status' auto '. img img img' auto '. ports ports ports' auto '. cpu mem mem' auto / 10px auto 1fr auto;
-  gap: 4px 10px;
-  padding: 10px 12px;
-}
-.phone .dk .svc-row > :nth-child(1) { grid-area: dot; }
-.phone .dk .svc-row > :nth-child(2) { grid-area: name; font-size: 15px; padding: 8px 0; justify-self: stretch; text-align: left; }
-.phone .dk .svc-row > :nth-child(3) { grid-area: status; }
-.phone .dk .svc-row > :nth-child(4) { grid-area: img; }
-.phone .dk .svc-row > :nth-child(5) { grid-area: ports; margin: 4px 0; }
-.phone .dk .svc-row > :nth-child(5):not(:has(.port)) { display: none; }
-.phone .dk .svc-row > :nth-child(6) { grid-area: cpu; }
-.phone .dk .svc-row > :nth-child(7) { grid-area: mem; }
-.phone .dk .svc-row > :nth-child(8) { grid-area: acts; }
-.phone .dk .svc-row .num { text-align: left; }
-.phone .dk .svc-row .num::before { color: var(--c-text-3); }
-.phone .dk .svc-row > :nth-child(6)::before { content: 'CPU '; }
-.phone .dk .svc-row > :nth-child(7)::before { content: 'Memory '; }
-
-/* Held sideways there is little height: detail pages keep theirs and the page scrolls. */
 @media (max-height: 500px) {
-  .phone { --bar-h: 48px; }
-  .phone .dk { flex: none; min-height: 100%; }
-  .phone .dk .dt { min-height: 440px; }
+  .phone { --bar-h: 50px; }
   .phone .ws-body { overflow-y: auto; }
 }

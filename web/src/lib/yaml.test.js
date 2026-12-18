@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { isYaml, yamlTokens } from './yaml.js'
+import { isYaml, yamlColors, yamlTokens } from './yaml.js'
 
 // The pieces that carry a colour, without the spaces around them.
 const colored = (s) => yamlTokens(s).filter(([t, v]) => t && v.trim()).map(([t, v]) => `${t}:${v.trim()}`)
@@ -60,6 +60,22 @@ test('a long odd line stays fast', () => {
   yamlTokens(`k: ${'{a: '.repeat(20_000)}`)
   yamlTokens(`"${'\\"'.repeat(50_000)}`)
   assert.ok(performance.now() - start < 1500)
+})
+
+test('numbers and variables get their own colour', () => {
+  const parts = (t) => yamlColors(t).filter(([k, v]) => k && v.trim()).map(([k, v]) => `${k}:${v}`)
+  assert.deepEqual(parts('a: 4 # 5'), ['key:a', 'number:4', 'comment:# 5'])
+  assert.deepEqual(parts('a: true\nb: "4"\nc: 80:80\nd: 4 items\ne: [1, 2]'), [
+    'key:a', 'number:true', 'key:b', 'value:"4"', 'key:c', 'value:80:80', 'key:d', 'value:4', 'value:items', 'key:e', 'number:1', 'number:2',
+  ])
+  assert.deepEqual(parts('a: x/${B:-${C}}:$D\ne: $$F $5'), ['key:a', 'value:x/', 'var:${B:-${C}}', 'value::', 'var:$D', 'key:e', 'value:$$', 'value:F', 'value:$5'])
+})
+
+test('colours lose nothing and stay fast', () => {
+  const odd = '${'.repeat(19_000)
+  const start = performance.now()
+  for (const s of [odd, `a: ${odd}`, 'a: $', 'a: ${', '$$$$A', `a: \${${'x'.repeat(39_000)}`]) assert.equal(yamlColors(s).map((t) => t[1]).join(''), s)
+  assert.ok(performance.now() - start < 500)
 })
 
 test('isYaml', () => {

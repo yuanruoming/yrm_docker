@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
-import { images, formatBytes, removeImage, imageCheck, pullImageUpdate, timeAgo } from './useDocker'
+import { images, formatBytes, imageCheck, imageMenu, timeAgo } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
 
@@ -16,14 +16,6 @@ const filtered = computed(() => {
 })
 
 const availableCount = computed(() => images.value.filter((img) => img.update === 'available').length)
-
-function imageMenu(img) {
-  return [
-    img.update === 'available' && { label: 'Pull Update', icon: 'pull', action: () => pullImageUpdate(img) },
-    img.update === 'available' && { sep: true },
-    { label: 'Delete', icon: 'trash', danger: true, action: () => removeImage(img) },
-  ]
-}
 </script>
 
 <template>

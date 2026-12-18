@@ -318,4 +318,12 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
   gap: 12px;
 }
 .env-empty p { margin: 0; font-size: 13px; }
+/* Phone: the value below the name, both over the full width. */
+.phone .env-state { display: none; }
+.phone .env-head { display: none; }
+.phone .env-row { grid-template: 'key del' auto 'val val' auto / 1fr 38px; gap: 6px 8px; padding: 12px 14px; }
+.phone .env-row + .env-row { border-top: 1px solid var(--c-border); }
+.phone .env-valcell { grid-area: val; }
+.phone .env-row .text-in { height: 42px; font-size: 14px; }
+.phone .env-key, .phone .ghost .env-key { border-color: transparent; background: none; padding-left: 0; }
 </style>

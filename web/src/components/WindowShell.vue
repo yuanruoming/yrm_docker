@@ -15,7 +15,6 @@ const props = defineProps({
   navBottom: { type: Array, default: () => [] },
   active: { type: String, default: '' },
   heading: { type: String, default: '' }, // page title in the top bar
-  focused: Boolean, // phone: a detail page is open, the page list makes room for it
   escape: { type: Function, default: null }, // optional Esc handler (e.g. go back from a detail view)
 })
 const emit = defineEmits(['select', 'close', 'menu']) // menu: right click on a nav entry (event, key)
@@ -35,7 +34,7 @@ watch(() => [props.active, props.open, isPhone.value], async () => {
 <template>
   <!-- v-show, not v-if: hiding keeps page, scroll and search state for the next open. -->
   <div v-show="open" class="ws-backdrop" :class="{ maximized }">
-    <div class="ws-window" :class="{ maximized, focused }">
+    <div class="ws-window" :class="{ maximized }">
       <aside ref="sidebar" class="ws-sidebar">
         <div class="ws-brand">
           <SystemTile :name="logo" :size="30" />
@@ -183,7 +182,7 @@ watch(() => [props.active, props.open, isPhone.value], async () => {
 
 /* Phone: a full page above the bottom bar. Title and actions, then the pages as a strip. */
 .phone .ws-backdrop, .phone .ws-backdrop.maximized { inset: 0 0 var(--bar-h); padding: 0; z-index: 60; backdrop-filter: none; }
-.phone .ws-window, .phone .ws-window.maximized { width: 100%; height: 100%; flex-direction: column; border: none; border-radius: 0; background: #121826; transition: none; }
+.phone .ws-window, .phone .ws-window.maximized { width: 100%; height: 100%; flex-direction: column; border: none; border-radius: 0; background: var(--ph-bg); transition: none; }
 .phone .ws-main { display: contents; }
 .phone .ws-head { order: -1; flex-wrap: wrap; min-height: 54px; padding: 8px 12px 6px 16px; border: none; }
 .phone .ws-heading { flex: 1 1 0; font-size: 18px; }
@@ -200,7 +199,7 @@ watch(() => [props.active, props.open, isPhone.value], async () => {
   overflow-x: auto;
   scrollbar-width: none;
 }
-.phone .ws-window.focused .ws-sidebar, .phone .ws-brand, .phone .ws-nav-head { display: none; }
+.phone .ws-brand, .phone .ws-nav-head { display: none; }
 .phone .ws-nav { flex: none; flex-direction: row; gap: 6px; margin: 0; padding: 0; border: none; overflow: visible; }
 .phone .ws-nav button { padding: 9px 13px; }
 .phone .ws-body { padding: 12px; }

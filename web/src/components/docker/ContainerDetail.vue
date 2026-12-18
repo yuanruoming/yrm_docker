@@ -1,17 +1,12 @@
-<script>
-// container id → restart policy; module-wide so it survives leaving the page
-const restartCache = new Map()
-</script>
-
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
 import TerminalView from './TerminalView.vue'
-import { apiFetch } from '../../lib/api'
 import { useLiveStats } from './liveStats'
+import { useContainerInfo } from './useContainerInfo'
 import {
   view, overview, composeProjects, containerStatus, containerMenu, isSelf, runContainerAction, openProject,
   formatMem,
@@ -33,7 +28,7 @@ const tab = computed({
   set: (v) => { if (view.value) view.value = { ...view.value, tab: v } },
 })
 
-const c = computed(() => props.container)
+const { c, error: infoError, portRows, details } = useContainerInfo(() => props.container, () => props.active && tab.value === 'info')
 const running = computed(() => c.value.state === 'running')
 const logSources = computed(() => [{ id: c.value.id, label: c.value.composeService || c.value.name }])
 
@@ -42,28 +37,7 @@ function goProject() {
   if (p) openProject(p)
 }
 
-// ---- Info: the basics only (the full config is in the compose YAML) ----
-// Every row is drawn from the container list right away; inspect only adds the
-// restart policy, so the panel never changes height while it loads.
-const restartPolicy = ref(restartCache.get(props.container.id) || '')
-const infoError = ref('')
-
-async function loadInfo() {
-  infoError.value = ''
-  try {
-    const i = await apiFetch(`/api/docker/containers/${encodeURIComponent(c.value.id)}`)
-    const name = i.HostConfig?.RestartPolicy?.Name || 'no'
-    restartPolicy.value = RESTART_LABELS[name] || name
-    restartCache.set(c.value.id, restartPolicy.value)
-  } catch (e) {
-    infoError.value = e.message
-  }
-}
-
-watch(() => [tab.value, props.active, c.value.id, c.value.state], ([t, on]) => {
-  if (t === 'info' && on) loadInfo()
-}, { immediate: true })
-
+// ---- Info ----
 const statsById = useLiveStats(() => props.active && tab.value === 'info' && running.value)
 const st = computed(() => statsById.value[c.value.id] || null)
 
@@ -71,38 +45,8 @@ const cpuBar = computed(() => Math.min(100, (st.value?.cpuPercent || 0) / (overv
 const memLimit = computed(() => st.value?.memLimit || overview.value.memTotalBytes || 0)
 const memBar = computed(() => (memLimit.value && st.value ? Math.min(100, (st.value.memUsage / memLimit.value) * 100) : 0))
 
-function fmtDate(unix) {
-  return unix ? new Date(unix * 1000).toLocaleString() : '—'
-}
-
-const RESTART_LABELS = {
-  'no': 'Never',
-  'always': 'Always',
-  'unless-stopped': 'Unless stopped',
-  'on-failure': 'On failure',
-}
-
-// "8080→80/tcp" (published) or "80/tcp" (exposed only) → one table row each.
-const portRows = computed(() => (c.value.ports || []).map((p) => {
-  let m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
-  if (m) {
-    const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
-    return { key: p, host: m[1], container: m[2], proto: m[3], href }
-  }
-  m = /^(\d+)\/(\w+)$/.exec(p)
-  if (m) return { key: p, host: '—', container: m[1], proto: m[2], href: '' }
-  return { key: p, host: p, container: '', proto: '', href: '' }
-}))
-
-const hasConn = computed(() => portRows.value.length > 0 || (details.value?.nets.length || 0) > 0)
-const hasStorage = computed(() => (details.value?.mounts.length || 0) > 0)
-
-const details = computed(() => ({
-  created: fmtDate(c.value.created),
-  restart: restartPolicy.value || '…',
-  nets: (c.value.networks || []).map((n) => ({ name: n.name, ip: n.ip || '' })),
-  mounts: c.value.mounts || [],
-}))
+const hasConn = computed(() => portRows.value.length > 0 || details.value.nets.length > 0)
+const hasStorage = computed(() => details.value.mounts.length > 0)
 </script>
 
 <template>

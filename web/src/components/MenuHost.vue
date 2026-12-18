@@ -180,6 +180,7 @@ onUnmounted(() => listen(false))
           <span class="mh-label">{{ item.label }}</span>
           <span v-if="item.meta" class="mh-meta">{{ item.meta }}</span>
           <i v-if="item.dot" class="mh-dot"></i>
+          <Icon v-if="item.checked" name="check" :size="16" class="mh-check" />
         </button>
       </template>
     </div>
@@ -277,6 +278,7 @@ onUnmounted(() => listen(false))
 .mh-state.stopped { background: transparent; border: 1.5px solid rgba(255, 255, 255, 0.35); }
 .mh-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--c-warn, #f59e0b); flex: none; }
 .mh-meta + .mh-dot { margin-left: 8px; }
+.mh-check { margin-left: auto; color: var(--c-accent-text); }
 .mh-item.active { background: rgba(255, 255, 255, 0.1); }
 .mh-item.danger { color: #fca5a5; }
 .mh-item.danger.active { background: rgba(239, 68, 68, 0.18); }

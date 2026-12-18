@@ -272,7 +272,8 @@ onUnmounted(disconnect)
 .lv-pipe { color: rgba(255, 255, 255, 0.25); flex: none; }
 .lv-text { color: #e2e8f0; min-width: 0; }
 /* Long lines get the full width instead of a column next to the time. */
-.phone .lv-spacer { flex: 0 0 100%; margin-bottom: -8px; } /* the tabs get their own line */
+.phone .lv-spacer { display: none; }
+.phone .lv-box { border: none; border-radius: 0; margin: 0 -14px; }
 .phone .lv-search, .phone .lv-select { flex: 1; min-width: 0; height: 38px; }
 .phone .lv-line { display: block; }
 .phone .lv-line span { margin-right: 8px; }

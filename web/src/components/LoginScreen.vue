@@ -154,6 +154,9 @@ async function setup() {
 .ls-remember { align-self: flex-start; font-size: 13px; }
 .ls-err { color: var(--c-danger-text); font-size: var(--fs-sm); }
 .ls-btn { margin-top: 4px; padding: 11px; border-radius: 11px; font-size: 14px; font-weight: 500; }
+.phone .ls { background: var(--ph-bg); backdrop-filter: none; }
+.phone .ls-card { background: var(--ph-card); border: none; }
+.phone .ls-in { font-size: 16px; }
 @media (max-height: 560px) {
   .ls-clock { display: none; }
 }
