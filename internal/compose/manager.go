@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"yrm_docker/internal/files"
 )
 
 var composeFilenames = []string{"docker-compose.yaml", "compose.yaml", "docker-compose.yml", "compose.yml"}
@@ -77,9 +79,9 @@ func (m *Manager) IsAllowedPath(target string) bool {
 	return false
 }
 
-// RemoveProjectDir deletes a project folder. It must sit inside a stack root
-// and can never be a root itself.
-func (m *Manager) RemoveProjectDir(dir string) error {
+// CheckRemovable says why a project folder may not be deleted: it must sit inside a
+// stack root, never be a root itself, and have no other disk mounted in it.
+func (m *Manager) CheckRemovable(dir string) error {
 	cleaned := filepath.Clean(dir)
 	if !m.IsAllowedPath(cleaned) {
 		return fmt.Errorf("path outside allowed stack roots")
@@ -94,7 +96,15 @@ func (m *Manager) RemoveProjectDir(dir string) error {
 	if _, ok := FindComposeFile(cleaned); !ok {
 		return fmt.Errorf("no compose file found in %s", cleaned)
 	}
-	return os.RemoveAll(cleaned)
+	return files.CheckMounts(cleaned)
+}
+
+// RemoveProjectDir deletes a project folder.
+func (m *Manager) RemoveProjectDir(dir string) error {
+	if err := m.CheckRemovable(dir); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Clean(dir))
 }
 
 func within(path, root string) bool {
@@ -278,7 +288,7 @@ func (m *Manager) SaveYAML(dir, filename, content string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, filename), []byte(content), 0o644); err != nil {
+	if err := files.ReplaceFile(filepath.Join(dir, filename), []byte(content), 0o644); err != nil {
 		return "", err
 	}
 	return filename, nil
@@ -450,12 +460,7 @@ func (m *Manager) SaveEnv(dir, content string) error {
 	if _, ok := FindComposeFile(dir); !ok {
 		return fmt.Errorf("no compose file found in %s", dir)
 	}
-	path := filepath.Join(dir, ".env")
-	mode := os.FileMode(0o644)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm() // keep whatever the user chose (e.g. 600)
-	}
-	return os.WriteFile(path, []byte(content), mode)
+	return files.ReplaceFile(filepath.Join(dir, ".env"), []byte(content), 0o644)
 }
 
 var envKeyRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)

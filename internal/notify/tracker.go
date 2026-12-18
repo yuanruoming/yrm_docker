@@ -115,6 +115,9 @@ func (t *Tracker) Event(ev docker.Event, now time.Time, p Prefs) []Message {
 		delete(t.killed, id)
 		delete(t.oom, id)
 	case "start":
+		// A restart: what happens from here on is no longer part of the stop.
+		delete(t.killed, id)
+		delete(t.oom, id)
 		if pr := t.problems[name]; pr != nil && pr.kind == "crash" {
 			pr.startedAt = now
 		}
@@ -262,7 +265,7 @@ func (d *DiskWatch) Check(path string, usedPct float64, freeBytes uint64, p Pref
 		if p.Disk {
 			return &Message{
 				Title:  fmt.Sprintf("💾 Disk %.0f%% full", usedPct),
-				Detail: fmt.Sprintf("%s free on the disk of %s · Docker › Overview › Clean Up can free space", formatBytes(freeBytes), path),
+				Detail: fmt.Sprintf("%s free on the disk of %s", formatBytes(freeBytes), path),
 			}
 		}
 	case usedPct < diskReset:

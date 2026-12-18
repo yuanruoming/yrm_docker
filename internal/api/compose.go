@@ -284,6 +284,11 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 	if body.Volumes {
 		action = "down-volumes"
 	}
+	// Before anything is stopped, not after the containers are gone.
+	if err := s.compose.CheckRemovable(dir); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	s.runTask(w, r, dir, 5*time.Minute, func(ctx context.Context, fw io.Writer) {
 		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
 		if err := s.compose.RunCompose(ctx, dir, "", action, nil, fw); err != nil {

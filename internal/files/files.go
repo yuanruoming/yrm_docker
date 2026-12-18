@@ -356,7 +356,7 @@ func (m *Manager) Rename(path, name string, g Guard) error {
 		return err
 	}
 	if src.IsDir() {
-		if err := checkMounts(path); err != nil {
+		if err := CheckMounts(path); err != nil {
 			return err
 		}
 	}
@@ -395,15 +395,15 @@ func (m *Manager) Delete(path string, g Guard) error {
 	if !info.IsDir() {
 		return root.Remove(rel)
 	}
-	if err := checkMounts(path); err != nil {
+	if err := CheckMounts(path); err != nil {
 		return err
 	}
 	return root.RemoveAll(rel)
 }
 
-// checkMounts refuses folders that are, or contain, the mount point of another disk:
+// CheckMounts refuses folders that are, or contain, the mount point of another disk:
 // deleting them would empty that disk.
-func checkMounts(path string) error {
+func CheckMounts(path string) error {
 	real := realPath(path)
 	for _, mp := range mountPoints() {
 		if within(mp, real) {

@@ -353,3 +353,8 @@ func TestRealArchives(t *testing.T) {
 	}
 	noTemps(t, out)
 }
+
+func testJob(m *Manager, dest string) *job {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &job{m: m, ctx: ctx, cancel: cancel, dest: dest}
+}

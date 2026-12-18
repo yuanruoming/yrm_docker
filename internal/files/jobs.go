@@ -354,7 +354,7 @@ func (m *Manager) checkTransfer(src string, req JobRequest, g Guard) error {
 	if resolved(filepath.Dir(src)) == resolved(req.Dest) {
 		return errors.New("it is already in this folder")
 	}
-	return checkMounts(src)
+	return CheckMounts(src)
 }
 
 func (m *Manager) transfer(j *job, req JobRequest) error {
@@ -460,7 +460,7 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	tmp, done := j.newTemp(dst, dstRel, n)
 	defer done()
 	skipped := j.snapshot().Skipped
-	c := copier{j: j, src: src, dst: dst, like: like, keep: move}
+	c := copier{j: j, src: src, dst: dst, like: like, keep: move, seen: map[string]os.FileInfo{}}
 	if err := c.copy(rel, tmp); err != nil {
 		return err
 	}
@@ -487,7 +487,15 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	if j.snapshot().Skipped > skipped {
 		return errors.New("copied, but the original was kept: it contains special files that cannot be moved")
 	}
-	if err := src.RemoveAll(rel); err != nil {
+	// First look at everything, so that a changed folder is kept as a whole.
+	err = c.removeCopied(rel, false)
+	if err == nil {
+		err = c.removeCopied(rel, true)
+	}
+	if errors.Is(err, errSourceChanged) {
+		return err
+	}
+	if err != nil {
 		return fmt.Errorf("copied, but the original could not be removed: %w", err)
 	}
 	m.moved(it.Path, filepath.Join(j.dest, name))
@@ -557,8 +565,78 @@ func readNames(root *os.Root, rel string) ([]string, error) {
 type copier struct {
 	j        *job
 	src, dst *os.Root
-	like     os.FileInfo // destination folder: new items get its owner
-	keep     bool        // move: owner and mode stay as they were
+	like     os.FileInfo            // destination folder: new items get its owner
+	keep     bool                   // move: owner and mode stay as they were
+	seen     map[string]os.FileInfo // move: what was copied, as it was before copying
+}
+
+var errSourceChanged = errors.New("copied, but the original was kept: it changed during the move")
+
+// removeCopied deletes the original after a move to another disk, but only what was
+// copied: a file that was added or written to meanwhile exists nowhere else. Without
+// remove it only checks.
+func (c copier) removeCopied(rel string, remove bool) error {
+	info, err := c.src.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	was := c.seen[rel]
+	if was == nil || was.Mode().Type() != info.Mode().Type() {
+		return errSourceChanged
+	}
+	if !info.IsDir() {
+		if info.Size() != was.Size() || !info.ModTime().Equal(was.ModTime()) {
+			return errSourceChanged
+		}
+		if remove {
+			return c.src.Remove(rel)
+		}
+		return nil
+	}
+	names, err := readNames(c.src, rel)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := c.removeCopied(filepath.Join(rel, name), remove); err != nil {
+			return err
+		}
+	}
+	if !remove {
+		return nil
+	}
+	if err := removeParts(c.src, rel); err != nil {
+		return err
+	}
+	err = c.src.Remove(rel)
+	if errors.Is(err, fs.ErrExist) { // not empty: something was added just now
+		return errSourceChanged
+	}
+	return err
+}
+
+// removeParts deletes the panel's own temporary files in a folder that is going away.
+func removeParts(root *os.Root, rel string) error {
+	f, err := root.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	all, err := f.Readdirnames(-1)
+	if err != nil {
+		return err
+	}
+	for _, n := range all {
+		if strings.HasPrefix(n, partPrefix) {
+			if err := root.RemoveAll(filepath.Join(rel, n)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (c copier) finish(rel string, info os.FileInfo) {
@@ -566,8 +644,26 @@ func (c copier) finish(rel string, info os.FileInfo) {
 		applyOwner(c.dst, rel, info, info.Mode()&(fs.ModePerm|fs.ModeSetgid|fs.ModeSetuid|fs.ModeSticky))
 	} else {
 		inheritFrom(c.dst, rel, c.like, info.IsDir(), info.Mode()&0o100 != 0)
+		c.keepPrivate(rel, info)
 	}
 	_ = c.dst.Chtimes(rel, info.ModTime(), info.ModTime())
+}
+
+// keepPrivate: a copy follows its new folder, but what was closed to the group or to
+// others (a key with mode 600) stays closed to them.
+func (c copier) keepPrivate(rel string, info os.FileInfo) {
+	var closed fs.FileMode
+	for _, who := range []fs.FileMode{0o070, 0o007} {
+		if info.Mode().Perm()&who == 0 {
+			closed |= who
+		}
+	}
+	if closed == 0 {
+		return
+	}
+	if now, err := c.dst.Lstat(rel); err == nil && now.Mode().Perm()&closed != 0 {
+		_ = c.dst.Chmod(rel, now.Mode()&(fs.ModePerm|fs.ModeSetgid)&^closed)
+	}
 }
 
 func (c copier) copy(from, to string) error {
@@ -577,6 +673,9 @@ func (c copier) copy(from, to string) error {
 	info, err := c.src.Lstat(from)
 	if err != nil {
 		return err
+	}
+	if c.keep {
+		c.seen[from] = info
 	}
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:

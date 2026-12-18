@@ -160,12 +160,14 @@ func (n *notifier) periodic() {
 	}
 }
 
-// checkDisk looks at the disks holding the data folder and the stack roots
+// checkDisk looks at the disks holding the data folder, the stack roots and the Files locations
 // (inside the container those are mounts from the host).
 func (n *notifier) checkDisk(cfg notifyConfig) {
+	dockerPaths := 1 + len(n.s.compose.Roots)
 	paths := append([]string{n.s.store.DataDir}, n.s.compose.Roots...)
+	paths = append(paths, n.s.files.Roots...)
 	seen := map[[2]uint64]bool{}
-	for _, p := range paths {
+	for i, p := range paths {
 		total, free, err := diskSpace(p)
 		if err != nil || total == 0 {
 			continue
@@ -177,6 +179,9 @@ func (n *notifier) checkDisk(cfg notifyConfig) {
 		seen[key] = true
 		used := float64(total-free) / float64(total) * 100
 		if m := n.disk.Check(p, used, free, cfg.Events); m != nil {
+			if i < dockerPaths {
+				m.Detail += " · Docker › Overview › Clean Up can free space"
+			}
 			n.send(*m)
 		}
 	}

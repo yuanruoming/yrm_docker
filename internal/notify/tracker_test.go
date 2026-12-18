@@ -210,3 +210,16 @@ func TestHelperContainersIgnored(t *testing.T) {
 		t.Fatalf("helper reported: %s", titles(got))
 	}
 }
+
+func TestCrashRightAfterRestart(t *testing.T) {
+	tr := NewTracker()
+	p := DefaultPrefs()
+	tr.Event(ev("kill", "a1", "kuma", "signal", "15"), t0, p)
+	if got := tr.Event(ev("die", "a1", "kuma", "exitCode", "143"), t0.Add(time.Second), p); len(got) != 0 {
+		t.Fatalf("restart announced: %+v", got)
+	}
+	tr.Event(ev("start", "a1", "kuma"), t0.Add(2*time.Second), p)
+	if got := tr.Event(ev("die", "a1", "kuma", "exitCode", "1"), t0.Add(10*time.Second), p); titles(got) != "🔴 kuma crashed" {
+		t.Fatalf("got %+v", got)
+	}
+}

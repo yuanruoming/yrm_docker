@@ -17,7 +17,37 @@ permissions:
   contents: read
 
 jobs:
+  # Nothing is published unless these pass.
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Web tests and build (the Go code embeds web/dist)
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Go tests
+        run: |
+          go vet ./...
+          go test ./...
+
   docker:
+    needs: test
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:

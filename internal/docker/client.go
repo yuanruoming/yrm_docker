@@ -321,16 +321,17 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 	return out, nil
 }
 
-// ContainerAction runs start, stop, restart, or remove on a container.
+// ContainerAction runs start, stop, restart, or remove on a container. Stopping gives it
+// the time it was created with (stop_grace_period, 10 seconds by default).
 func (c *Client) ContainerAction(ctx context.Context, id, action string) error {
 	id = url.PathEscape(id)
 	switch action {
 	case "start":
 		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil)
 	case "stop":
-		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/stop?t=10", nil, nil)
+		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/stop", nil, nil)
 	case "restart":
-		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/restart?t=10", nil, nil)
+		return c.doJSON(ctx, http.MethodPost, "/containers/"+id+"/restart", nil, nil)
 	case "remove":
 		return c.doJSON(ctx, http.MethodDelete, "/containers/"+id+"?force=1", nil, nil)
 	default:
@@ -572,10 +573,10 @@ func (c *Client) PruneImages(ctx context.Context) (int64, error) {
 	return res.SpaceReclaimed, nil
 }
 
-// PullImage pulls an image reference (e.g. nginx:latest) from registry.
+// PullImage pulls an image. Without a tag Docker would download every tag, so :latest is added.
 func (c *Client) PullImage(ctx context.Context, ref string) error {
 	_, baseURL, hc := c.snapshot()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/images/create?fromImage="+url.QueryEscape(ref), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/images/create?fromImage="+url.QueryEscape(NormalizeRef(ref)), nil)
 	if err != nil {
 		return err
 	}
@@ -588,8 +589,21 @@ func (c *Client) PullImage(ctx context.Context, ref string) error {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return fmt.Errorf("pull failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return nil
+	// The status is sent before the download starts; what fails later is in the stream.
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var line struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&line); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("the download was interrupted: %w", err)
+		}
+		if line.Error != "" {
+			return errors.New(line.Error)
+		}
+	}
 }
 
 // ListNetworks returns Docker networks (without attached containers).

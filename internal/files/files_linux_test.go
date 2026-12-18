@@ -82,3 +82,37 @@ func TestNamedPipeDoesNotBlock(t *testing.T) {
 		t.Errorf("open = %v", err)
 	}
 }
+
+func TestCopyKeepsPrivateFilesPrivate(t *testing.T) {
+	m, a, b := twoRoots(t)
+	_ = os.Chmod(b, 0o775)
+	for name, modes := range map[string][2]os.FileMode{"key": {0o600, 0o600}, "doc": {0o644, 0o664}, "group": {0o640, 0o660}} {
+		p := filepath.Join(a, name)
+		write(t, p, "x")
+		_ = os.Chmod(p, modes[0])
+		runJob(t, m, JobRequest{Kind: "copy", Items: items("", p), Dest: b}, Guard{})
+		if info, err := os.Stat(filepath.Join(b, name)); err != nil || info.Mode().Perm() != modes[1] {
+			t.Errorf("%s: %v %v, want %v", name, info.Mode(), err, modes[1])
+		}
+	}
+}
+
+func TestReplaceFileOnFullDisk(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root")
+	}
+	_, root := setup(t)
+	if err := syscall.Mount("tmpfs", root, "tmpfs", 0, "size=64k"); err != nil {
+		t.Skip("cannot mount:", err)
+	}
+	defer syscall.Unmount(root, 0)
+	p := filepath.Join(root, "compose.yaml")
+	write(t, p, "old")
+	if ReplaceFile(p, make([]byte, 1<<20), 0o644) == nil {
+		t.Fatal("no error on a full disk")
+	}
+	if read(t, p) != "old" {
+		t.Error("the old file was damaged")
+	}
+	noTemps(t, root)
+}

@@ -146,7 +146,7 @@ func (s *Server) handleComposeExternalAction(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
 	defer cancel()
 	list, err := s.docker.ListContainers(ctx)
 	if err != nil {

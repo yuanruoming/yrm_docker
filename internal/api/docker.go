@@ -74,7 +74,8 @@ func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDockerContainerAction(w http.ResponseWriter, r *http.Request) {
 	id := pathParam(r, "id")
 	action := pathParam(r, "action")
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	// Some containers need minutes to stop. Closing the page must not cut a restart in half.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 	defer cancel()
 
 	if err := s.docker.ContainerAction(ctx, id, action); err != nil {
@@ -226,7 +227,7 @@ func (s *Server) handleDockerPullImage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "image reference required"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
 
 	if err := s.docker.PullImage(ctx, strings.TrimSpace(body.Image)); err != nil {
