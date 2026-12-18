@@ -579,7 +579,7 @@ Claude 用 `go test ./...`、`go vet ./...`、`npm test`、`npm run build` 自�
     - 开关 `Include the last log lines`（`notify_config.logs`，默认关）：crash / keeps crashing / unhealthy 的消息下面附最后 10 行，Telegram 里显示为代码块（用 `entities`，不用转义）。
     - `docker.LastLogs` 用 `until` = 事件时间，不会混进重启后的日志。`internal/notify/excerpt.go`：去颜色、截断、遮住认得出来的密码和 token（先遮再截断；有测试）。读不到日志或 Telegram 拒收时，照常发没有日志的消息。
   - **第 6 批：停止服务**（🧪 已推送，等待实测；通过后打 tag `v1.2.0`）
-    - 部分运行（含不断重启）的项目，••• 和右键菜单多一个 `Stop`，电脑和手机共用 `composeMenu`。
+    - 已定不做：部分运行时一键停掉整个项目的按钮（试过放进 •••，用户不满意：按钮时有时无，或者出现两个 Stop；这种情况很少）。需要时用 `Down` 或逐个停。
     - 同一项目可以同时停止不同的服务（`tasks.go` 的 `separateStops`）；其他操作仍然一次一个，因为 up / restart 可能会动到依赖的服务。
 - **以后的想法**：硬盘健康 SMART（要有实体服务器才能测）。已定不做：版本回退、内置 BT 下载（用 qBittorrent 容器）。PWA 等 NPM + 域名（需要 HTTPS）之后再做，手机 Chrome 下载时的「无法安全地下载文件」也要 HTTPS 才会消失；不做 Flutter。
 - **版本号规则**：需要用户手动改 compose / 数据不能自动迁移 / 旧备份不能还原 / 删掉在用的功能 → 2.0.0（正式服务器用 `:1`，不会自动升到 2）。修 bug → 1.0.x，新功能 → 1.x.0。不为换数据库、多主机、多用户预先设计（以当前单人单机为准）。

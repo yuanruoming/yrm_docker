@@ -199,12 +199,6 @@ export function allRunning(p) {
   return (p.total || 0) > 0 && p.running === p.total
 }
 
-// Start is the main button while only some containers run, so Stop moves to the menu.
-// A container that keeps restarting counts as up, although it is rarely "running".
-function partlyUp(p) {
-  return !allRunning(p) && containersOf(p).some((c) => ['running', 'restarting', 'paused'].includes(c.state))
-}
-
 // Services whose container was created from an older version of the YAML.
 // { [projectKey]: ['web', ...] } — filled by checkPending (detail view).
 export const pending = ref({})
@@ -670,7 +664,6 @@ export function composeMenu(p, inDetail = false) {
       disabled: ext,
       action: () => runComposeAction(p, 'build'),
     },
-    ...(partlyUp(p) ? [{ label: 'Stop', icon: 'stop', action: () => runComposeAction(p, 'stop') }] : []),
     { label: 'Restart', icon: 'restart', disabled: !running, action: () => runComposeAction(p, 'restart') },
     { label: 'Update', icon: 'update', disabled: ext || !running, action: () => runComposeAction(p, 'update') },
     ...views,
