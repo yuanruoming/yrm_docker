@@ -323,6 +323,10 @@ func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, di
 	if len(services) > 0 {
 		target += " " + strings.Join(services, " ")
 	}
+	var stops []string
+	if action == "stop" {
+		stops = services
+	}
 	s.runTask(w, r, dir, 15*time.Minute, func(ctx context.Context, fw io.Writer) {
 		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", target, dir)
 		if err := s.compose.RunCompose(ctx, dir, filename, action, services, fw); err != nil {
@@ -330,5 +334,5 @@ func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, di
 			return
 		}
 		_, _ = fmt.Fprintln(fw, "\n[done]")
-	})
+	}, stops...)
 }

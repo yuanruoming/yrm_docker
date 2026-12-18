@@ -15,6 +15,22 @@ func TestTaskManager(t *testing.T) {
 		t.Error("a task for another folder should start")
 	}
 
+	if _, ok := m.start("/docker/lab", "", "web"); !ok {
+		t.Error("stopping a service should start")
+	}
+	if _, ok := m.start("/docker/lab", "", "ticker"); !ok {
+		t.Error("stopping another service at the same time should start")
+	}
+	if _, ok := m.start("/docker/lab", "", "web"); ok {
+		t.Error("stopping the same service twice should be refused")
+	}
+	if _, ok := m.start("/docker/lab", ""); ok {
+		t.Error("a project task should be refused while services are stopping")
+	}
+	if _, ok := m.start("/docker/app", "", "web"); ok {
+		t.Error("stopping a service should be refused during a project task")
+	}
+
 	_, _ = a.Write([]byte("hello "))
 	_, _ = a.Write([]byte("world"))
 	out, done, _ := a.read(0)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type task struct {
 	Dir     string
 	Label   string // opaque JSON from the UI (kind, title…), echoed back when listing
 	Started time.Time
+	stops   []string // set when the task only stops these services
 
 	mu       sync.Mutex
 	out      []byte
@@ -83,7 +85,9 @@ func newTaskManager() *taskManager {
 }
 
 // start registers a task, refusing a second one for the same project folder.
-func (m *taskManager) start(dir, label string) (*task, bool) {
+// Stopping different services (stops) is the exception: those cannot get in each
+// other's way, while up / restart may touch the services they depend on.
+func (m *taskManager) start(dir, label string, stops ...string) (*task, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, t := range m.tasks {
@@ -94,7 +98,7 @@ func (m *taskManager) start(dir, label string) (*task, bool) {
 			delete(m.tasks, id)
 			continue
 		}
-		if !done && dir != "" && t.Dir == dir {
+		if !done && dir != "" && t.Dir == dir && !separateStops(t.stops, stops) {
 			return nil, false
 		}
 	}
@@ -103,9 +107,22 @@ func (m *taskManager) start(dir, label string) (*task, bool) {
 	if len(label) > 2048 {
 		label = ""
 	}
-	t := &task{ID: hex.EncodeToString(b), Dir: dir, Label: label, Started: time.Now(), wake: make(chan struct{})}
+	t := &task{ID: hex.EncodeToString(b), Dir: dir, Label: label, Started: time.Now(), stops: stops, wake: make(chan struct{})}
 	m.tasks[t.ID] = t
 	return t, true
+}
+
+// separateStops reports whether both tasks only stop services, and different ones.
+func separateStops(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	for _, name := range a {
+		if slices.Contains(b, name) {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *taskManager) get(id string) *task {
@@ -116,10 +133,10 @@ func (m *taskManager) get(id string) *task {
 
 // runTask starts fn in the background (detached from the request, with its own
 // timeout) and streams its output to this request while the client stays.
-func (s *Server) runTask(w http.ResponseWriter, r *http.Request, dir string, timeout time.Duration, fn func(ctx context.Context, out io.Writer)) {
-	t, ok := s.tasks.start(dir, r.Header.Get("X-Task-Label"))
+func (s *Server) runTask(w http.ResponseWriter, r *http.Request, dir string, timeout time.Duration, fn func(ctx context.Context, out io.Writer), stops ...string) {
+	t, ok := s.tasks.start(dir, r.Header.Get("X-Task-Label"), stops...)
 	if !ok {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Another task is still running for this project."})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Another task is running."})
 		return
 	}
 	go func() {
