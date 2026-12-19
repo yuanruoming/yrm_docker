@@ -17,7 +17,7 @@ const appForm = reactive({
   url: '',
   icon: '',
   pinned: true,
-  openNewTab: true,
+  builtInWindow: false,
   sortOrder: 0,
   dockerContainer: '',
 })
@@ -144,7 +144,7 @@ function add() {
     url: '',
     icon: '',
     pinned: true,
-    openNewTab: true,
+    builtInWindow: false,
     sortOrder: 0,
     dockerContainer: '',
   })
@@ -162,7 +162,7 @@ function edit(app) {
     url: app.url,
     icon: app.icon || '',
     pinned: !!app.pinned,
-    openNewTab: app.openNewTab !== false,
+    builtInWindow: !!app.builtInWindow,
     sortOrder: app.sortOrder || 0,
     dockerContainer: app.dockerContainer || '',
   })
@@ -214,7 +214,7 @@ async function saveApp() {
     url: appForm.url.trim(),
     icon: appForm.icon.trim() || '🌐',
     pinned: appForm.pinned,
-    openNewTab: appForm.openNewTab,
+    builtInWindow: appForm.builtInWindow,
     sortOrder: Number(appForm.sortOrder) || 0,
     dockerContainer: appForm.dockerContainer.trim(),
   }
@@ -281,10 +281,17 @@ defineExpose({ add, edit })
         <button type="button" class="link-btn" @click="openContainerMenu">{{ appForm.dockerContainer ? 'Change' : 'Link…' }}</button>
       </div>
     </div>
-    <div class="row checks">
-      <label v-if="!isPhone" class="check"><input type="checkbox" v-model="appForm.pinned" /> Pin to Dock</label>
-      <label class="check"><input type="checkbox" v-model="appForm.openNewTab" /> Open in new tab</label>
-    </div>
+    <!-- A phone has no Dock and always opens a new tab. -->
+    <template v-if="!isPhone">
+      <div class="field">
+        <span>Open in</span>
+        <div class="seg">
+          <button type="button" :class="{ on: !appForm.builtInWindow }" @click="appForm.builtInWindow = false">New tab</button>
+          <button type="button" :class="{ on: appForm.builtInWindow }" @click="appForm.builtInWindow = true">Built-in window</button>
+        </div>
+      </div>
+      <label class="check pin"><input type="checkbox" v-model="appForm.pinned" /> Pin to Dock</label>
+    </template>
     <template #footer>
       <button v-if="isPhone && editing" type="button" class="btn danger" @click="remove">Delete</button>
       <button type="button" class="btn" @click="open = false">Cancel</button>
@@ -325,5 +332,5 @@ defineExpose({ add, edit })
 .ct-none { color: var(--c-text-3); }
 .ct-line .link-btn { margin-left: auto; align-self: center; }
 .row { display: flex; gap: 8px; align-items: center; }
-.checks { gap: 22px; padding-top: 2px; }
+.pin { align-self: flex-start; padding-top: 2px; }
 </style>

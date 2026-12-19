@@ -141,6 +141,7 @@ func checkWSOrigin(r *http.Request) bool {
 	return false
 }
 
+// frame-src: apps can open in a built-in window, from any address.
 const appCSP = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
@@ -148,6 +149,7 @@ const appCSP = "default-src 'self'; " +
 	"media-src * data: blob:; " +
 	"font-src 'self' data:; " +
 	"connect-src 'self' ws: wss:; " +
+	"frame-src 'self' http: https:; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
 	"form-action 'self'; " +

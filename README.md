@@ -18,7 +18,7 @@ Built for a single admin on a home network. It tells you what changed and leaves
 - Browse, upload, download, rename and delete in the folders you choose. Broken uploads and downloads continue where they stopped, and new files get the owner of the folder they are in.
 
 **Home**
-- Dock and Launchpad of your apps, with icons fetched automatically and a status dot from the linked container.
+- Dock and Launchpad of your apps, with icons fetched automatically and a status dot from the linked container. Each app opens in a new tab or in a window inside the panel.
 - Wallpapers with a slideshow; each photo keeps its own position, zoom and dim.
 
 **Around it**

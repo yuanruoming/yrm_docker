@@ -6,6 +6,7 @@ import LaunchpadOverlay from './components/LaunchpadOverlay.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import DockerModal from './components/DockerModal.vue'
 import FilesModal from './components/FilesModal.vue'
+import AppWindow from './components/AppWindow.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import ToastHost from './components/ToastHost.vue'
 import FileLayers from './components/files/FileLayers.vue'
@@ -21,6 +22,7 @@ import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
 import { appsChanged, deleteApp } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
+import { opensInWindow } from './lib/builtInWindow'
 import { useEscape } from './lib/escape'
 import { isPhone } from './lib/phone'
 import { frameOf, frameStyle } from './lib/wallpaper'
@@ -42,7 +44,14 @@ const showLaunchpad = ref(false)
 const showSettings = ref(false)
 const showDocker = ref(false)
 const showFiles = ref(false)
-const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value)
+const inWindow = (app) => opensInWindow(app, window.location.href, isPhone.value)
+// The app in the built-in window. Like the other windows it is only hidden while another
+// one is shown; closing it, or opening another app, ends it.
+const showApp = ref(false)
+const appWindowId = ref(0)
+const appInWindow = computed(() => apps.value.find((a) => a.id === appWindowId.value && inWindow(a)))
+watch(appInWindow, (app) => { if (!app) closeAppWindow() })
+const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value || showApp.value)
 const settingsRef = ref(null)
 const phoneRef = ref(null)
 const phoneTab = computed(() => (showDocker.value ? 'docker' : showFiles.value ? 'files' : showSettings.value ? 'settings' : 'home'))
@@ -162,15 +171,23 @@ watch(appsChanged, () => loadBootstrap())
 // Docker window closed: something may have been started / stopped there.
 watch(showDocker, (on) => { if (!on) loadAppStatus() })
 
+const openTab = (app) => window.open(app.url, '_blank', 'noopener,noreferrer')
+
 function openUrl(app, win) {
   if (win) {
     win.opener = null
     win.location.href = app.url
-  } else if (app.openNewTab !== false) {
-    window.open(app.url, '_blank', 'noopener,noreferrer')
+  } else if (inWindow(app)) {
+    openTarget('app')
+    appWindowId.value = app.id
   } else {
-    window.location.href = app.url
+    openTab(app)
   }
+}
+
+function closeAppWindow() {
+  showApp.value = false
+  appWindowId.value = 0
 }
 
 async function launchApp(app) {
@@ -184,7 +201,7 @@ async function launchApp(app) {
     })
     if (!ok) return
     // Open the tab right away (still counts as a user click), point it at the app once started.
-    const win = app.openNewTab !== false ? window.open('', '_blank') : null
+    const win = inWindow(app) ? null : window.open('', '_blank')
     const pending = toast.progress(`Starting ${app.name}…`, { name: app.name })
     try {
       await apiFetch(`/api/docker/containers/${encodeURIComponent(st.containerId)}/start`, { method: 'POST' })
@@ -202,7 +219,7 @@ async function launchApp(app) {
   openUrl(app, null)
 }
 
-// target: 'home' | 'files' | 'docker' | 'settings' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
+// target: 'home' | 'files' | 'docker' | 'settings' | 'app' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
 function openTarget(target) {
   if (!target) return
   const t = typeof target === 'string' ? { name: target } : target
@@ -211,6 +228,7 @@ function openTarget(target) {
   showSettings.value = t.name === 'settings'
   showDocker.value = t.name === 'docker'
   showFiles.value = t.name === 'files'
+  showApp.value = t.name === 'app'
   if (t.name === 'settings') {
     nextTick(() => {
       const m = settingsRef.value
@@ -235,6 +253,7 @@ function handleLoggedOut() {
   showSettings.value = false
   showDocker.value = false
   showFiles.value = false
+  closeAppWindow()
   showLaunchpad.value = false
   apps.value = []
   loadBootstrap()
@@ -253,7 +272,8 @@ async function setPinned(app, pinned) {
 function appContextMenu(ev, app) {
   openContextMenu(ev, [
     { label: 'Open', icon: 'link', action: () => launchApp(app) },
-    { label: 'Open in New Tab', icon: 'tab', action: () => window.open(app.url, '_blank', 'noopener,noreferrer') },
+    // Otherwise Open already does this.
+    inWindow(app) && { label: 'Open in New Tab', icon: 'tab', action: () => openTab(app) },
     { sep: true },
     { label: 'Edit…', icon: 'edit', action: () => (isPhone.value ? phoneRef.value.editApp(app) : openTarget({ name: 'settings', action: 'edit', app })) },
     // The Dock does not exist on a phone.
@@ -307,6 +327,7 @@ function toggleLaunchpad() {
     showSettings.value = false
     showDocker.value = false
     showFiles.value = false
+    showApp.value = false
   }
   showLaunchpad.value = !showLaunchpad.value
 }
@@ -440,6 +461,7 @@ onUnmounted(() => {
       />
       <DockerModal :open="showDocker" @close="showDocker = false" />
       <FilesModal :open="showFiles" @close="showFiles = false" />
+      <AppWindow v-if="appInWindow" :key="appWindowId" :open="showApp" :app="appInWindow" @close="closeAppWindow" />
       <SettingsModal
         ref="settingsRef"
         :open="showSettings"

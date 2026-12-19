@@ -6,10 +6,12 @@ import { useEscape } from '../lib/escape'
 
 // Shared frame for the big app windows (Files, Docker, Settings):
 // left sidebar with logo + nav, top bar with page title + actions, scrolling body.
+// `bare`: no sidebar and no padding, the content fills the window (built-in app window).
 const props = defineProps({
   open: Boolean,
-  logo: { type: String, required: true }, // SystemTile name
-  title: { type: String, required: true }, // window name next to the logo
+  bare: Boolean,
+  logo: { type: String, default: '' }, // SystemTile name
+  title: { type: String, default: '' }, // window name next to the logo
   nav: { type: Array, default: () => [] }, // [{ key, label, icon }] or { heading }
   navBottom: { type: Array, default: () => [] },
   active: { type: String, default: '' },
@@ -26,7 +28,7 @@ const maximized = ref(false)
   <!-- v-show, not v-if: hiding keeps page, scroll and search state for the next open. -->
   <div v-show="open" class="ws-backdrop" :class="{ maximized }">
     <div class="ws-window" :class="{ maximized }">
-      <aside class="ws-sidebar">
+      <aside v-if="!bare" class="ws-sidebar">
         <div class="ws-brand">
           <SystemTile :name="logo" :size="30" />
           <span>{{ title }}</span>
@@ -74,7 +76,7 @@ const maximized = ref(false)
           </div>
         </header>
 
-        <div class="ws-body">
+        <div class="ws-body" :class="{ bare }">
           <slot />
         </div>
       </div>
@@ -170,4 +172,5 @@ const maximized = ref(false)
 .ws-actions { display: flex; align-items: center; gap: 8px; }
 .ws-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }
 .ws-body { flex: 1; min-height: 0; padding: 18px 20px; display: flex; flex-direction: column; }
+.ws-body.bare { padding: 0; }
 </style>

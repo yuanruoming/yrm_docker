@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS apps (
 	pinned INTEGER NOT NULL DEFAULT 0,
 	docker_container TEXT NOT NULL DEFAULT '',
 	sort_order INTEGER NOT NULL DEFAULT 0,
-	open_new_tab INTEGER NOT NULL DEFAULT 1,
+	open_new_tab INTEGER NOT NULL DEFAULT 1, -- unused, v1.2 and older read it
+	built_in_window INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -103,6 +104,16 @@ CREATE TABLE IF NOT EXISTS stopped_containers (
 `
 	if _, err := s.DB.Exec(schema); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+	// Added after v1.2: CREATE TABLE IF NOT EXISTS leaves an existing table as it is.
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name = 'built_in_window'`).Scan(&n); err != nil {
+		return fmt.Errorf("migrate apps: %w", err)
+	}
+	if n == 0 {
+		if _, err := s.DB.Exec(`ALTER TABLE apps ADD COLUMN built_in_window INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("migrate apps: %w", err)
+		}
 	}
 	return nil
 }

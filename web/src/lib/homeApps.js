@@ -97,7 +97,7 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
           url,
           icon: '🌐',
           pinned: true,
-          openNewTab: true,
+          builtInWindow: false,
           sortOrder: 0,
           dockerContainer: c.name,
         }),

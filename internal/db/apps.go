@@ -27,7 +27,7 @@ type App struct {
 	Pinned          bool   `json:"pinned"`
 	DockerContainer string `json:"dockerContainer"`
 	SortOrder       int    `json:"sortOrder"`
-	OpenNewTab      bool   `json:"openNewTab"`
+	BuiltInWindow   bool   `json:"builtInWindow"` // in a window of the panel instead of a new tab
 }
 
 // SetSetting upserts a setting key/value pair.
@@ -93,7 +93,7 @@ func (s *Store) DeleteCategory(id int64) error {
 // ListApps returns all apps ordered by pinned DESC, sort_order, id.
 func (s *Store) ListApps() ([]App, error) {
 	rows, err := s.DB.Query(`
-		SELECT id, category_id, name, description, url, icon, pinned, docker_container, sort_order, open_new_tab
+		SELECT id, category_id, name, description, url, icon, pinned, docker_container, sort_order, built_in_window
 		FROM apps
 		ORDER BY pinned DESC, sort_order, id
 	`)
@@ -106,8 +106,8 @@ func (s *Store) ListApps() ([]App, error) {
 	for rows.Next() {
 		var a App
 		var catID sql.NullInt64
-		var pinnedInt, newTabInt int
-		if err := rows.Scan(&a.ID, &catID, &a.Name, &a.Description, &a.URL, &a.Icon, &pinnedInt, &a.DockerContainer, &a.SortOrder, &newTabInt); err != nil {
+		var pinnedInt, windowInt int
+		if err := rows.Scan(&a.ID, &catID, &a.Name, &a.Description, &a.URL, &a.Icon, &pinnedInt, &a.DockerContainer, &a.SortOrder, &windowInt); err != nil {
 			return nil, err
 		}
 		if catID.Valid {
@@ -115,7 +115,7 @@ func (s *Store) ListApps() ([]App, error) {
 			a.CategoryID = &v
 		}
 		a.Pinned = pinnedInt != 0
-		a.OpenNewTab = newTabInt != 0
+		a.BuiltInWindow = windowInt != 0
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -127,9 +127,9 @@ func (s *Store) CreateApp(a App) (App, error) {
 		a.Icon = "🌐"
 	}
 	res, err := s.DB.Exec(`
-		INSERT INTO apps(category_id, name, description, url, icon, pinned, docker_container, sort_order, open_new_tab)
+		INSERT INTO apps(category_id, name, description, url, icon, pinned, docker_container, sort_order, built_in_window)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.OpenNewTab),
+		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.BuiltInWindow),
 	)
 	if err != nil {
 		return a, err
@@ -142,9 +142,9 @@ func (s *Store) CreateApp(a App) (App, error) {
 func (s *Store) UpdateApp(a App) error {
 	_, err := s.DB.Exec(`
 		UPDATE apps
-		SET category_id = ?, name = ?, description = ?, url = ?, icon = ?, pinned = ?, docker_container = ?, sort_order = ?, open_new_tab = ?, updated_at = CURRENT_TIMESTAMP
+		SET category_id = ?, name = ?, description = ?, url = ?, icon = ?, pinned = ?, docker_container = ?, sort_order = ?, built_in_window = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?`,
-		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.OpenNewTab), a.ID,
+		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.BuiltInWindow), a.ID,
 	)
 	return err
 }
