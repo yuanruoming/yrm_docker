@@ -18,6 +18,7 @@ import SystemTile from './components/SystemTile.vue'
 import { resumeJobs } from './components/files/jobs'
 import { toast } from './lib/toast'
 import { takeUpdateResult } from './lib/about'
+import { loadServerAddress } from './lib/serverAddress'
 import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
 import { appsChanged, deleteApp } from './lib/homeApps'
@@ -64,9 +65,19 @@ const setupRequired = ref(false)
 const setupTokenRequired = ref(false)
 
 // Open apps that are not pinned are in the Dock until their tab is closed.
+// A new one waits until the window has been drawn: that takes as long as the icon's
+// animation, which would be over before it shows.
+const dockTabs = ref(tabs.value.map((t) => t.id))
+const whenIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 300))
+watch(() => tabs.value.map((t) => t.id), (ids) => {
+  dockTabs.value = dockTabs.value.filter((id) => ids.includes(id))
+  if (ids.length > dockTabs.value.length) {
+    setTimeout(() => whenIdle(() => { dockTabs.value = tabs.value.map((t) => t.id) }, { timeout: 500 }), 100)
+  }
+})
 const dockApps = computed(() => [
   ...apps.value.filter((a) => a.pinned),
-  ...tabs.value.map((t) => apps.value.find((a) => a.id === t.id)).filter((a) => a && !a.pinned),
+  ...dockTabs.value.map((id) => apps.value.find((a) => a.id === id)).filter((a) => a && !a.pinned),
 ])
 
 // Each wallpaper has its own position, zoom and dim (Settings › Personalize › ✎).
@@ -125,6 +136,7 @@ async function loadBootstrap() {
   if (authenticated.value) pruneTabs((id) => canEmbed(apps.value.find((a) => a.id === id), window.location.href))
   wallpapers.value = data.wallpapers || []
   resetSlideTimer()
+  if (authenticated.value) loadServerAddress(settings.value.server_address)
   // Back from a self-update reload: say what changed.
   if (authenticated.value) {
     const msg = takeUpdateResult()
@@ -404,12 +416,13 @@ onUnmounted(() => {
           </div>
         </button>
 
-        <div class="dock-sep" v-if="dockApps.length"></div>
+        <TransitionGroup name="dock-app">
+        <div v-if="dockApps.length" key="sep" class="dock-sep"></div>
 
         <button
           v-for="app in dockApps"
           :key="app.id"
-          class="dock-btn"
+          class="dock-btn dock-app"
           :class="{ running: hasTab(app.id) }"
           :data-label="app.name"
           @click="launchApp(app)"
@@ -417,6 +430,7 @@ onUnmounted(() => {
         >
           <AppIcon :icon="app.icon" :name="app.name" :size="46" :status="statusOf(app)" />
         </button>
+        </TransitionGroup>
 
         <div class="dock-sep"></div>
 
@@ -576,7 +590,8 @@ input, textarea, select, [contenteditable="true"], pre, code {
   cursor: pointer;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.dock-btn.running::before {
+.dock-app { flex: none; width: 46px; }
+.dock-app::before {
   content: '';
   position: absolute;
   bottom: -6px;
@@ -585,7 +600,10 @@ input, textarea, select, [contenteditable="true"], pre, code {
   height: 3px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  transition: opacity 0.2s ease;
 }
+.dock-app.running::before { opacity: 1; }
 .dock-btn:hover {
   transform: translateY(-7px) scale(1.14);
 }
@@ -602,6 +620,20 @@ input, textarea, select, [contenteditable="true"], pre, code {
   border-radius: 8px;
   white-space: nowrap;
   pointer-events: none;
+}
+/* An icon grows in and out, and the Dock widens with it: -10px takes the gap along. */
+.dock-app-enter-active, .dock-app-leave-active {
+  transition: width 0.22s ease, margin 0.22s ease, opacity 0.22s ease, transform 0.22s ease;
+  pointer-events: none;
+}
+.dock-app-enter-from, .dock-app-leave-to {
+  width: 0;
+  margin-right: -10px;
+  opacity: 0;
+  transform: scale(0.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-app-enter-active, .dock-app-leave-active { transition: none; }
 }
 .system-tile {
   width: 46px;

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { portUrl } from '../../lib/serverAddress'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
@@ -33,7 +34,7 @@ function toggle(n) {
 }
 
 function portHref(p) {
-  return p.protocol === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${p.hostPort}` : ''
+  return p.protocol === 'tcp' ? portUrl(p.hostPort) : ''
 }
 </script>
 

@@ -10,10 +10,12 @@ import NotificationsPage from '../NotificationsPage.vue'
 import PhoneRow from './PhoneRow.vue'
 import PhoneScreen from './PhoneScreen.vue'
 import AccountDialog from '../settings/AccountDialog.vue'
+import ServerAddressDialog from '../settings/ServerAddressDialog.vue'
 import { about, loadAbout } from '../../lib/about'
 import { accountUser, endAllSessions, endSession, loadAccount } from '../../lib/account'
 import { useEscape } from '../../lib/escape'
 import { configured, loadNotifications, saved } from '../../lib/notifications'
+import { serverAddress } from '../../lib/serverAddress'
 
 const props = defineProps({ active: Boolean, apps: { type: Array, default: () => [] } })
 const emit = defineEmits(['home', 'add-app', 'edit-app', 'app-context', 'refresh', 'logged-out'])
@@ -39,6 +41,7 @@ watch(() => props.active, async (on) => {
 const notifyState = computed(() => (!saved.value ? '' : configured.value && saved.value.enabled ? 'On' : 'Off'))
 
 const accountDialog = ref('')
+const addressDialog = ref(false)
 async function signOut() {
   await endSession()
   emit('logged-out')
@@ -72,13 +75,18 @@ async function signOutAll() {
         <button v-if="page === 'apps'" class="ps-btn" aria-label="Add App" @click="emit('add-app')"><Icon name="plus" :size="22" /></button>
       </template>
 
-      <div v-if="page === 'apps'" class="pu-list">
+      <template v-if="page === 'apps'">
+      <div class="pu-list">
         <div v-for="a in apps" :key="a.id" class="st-app" @click="emit('edit-app', a)" @contextmenu="emit('app-context', $event, a)">
           <AppIcon :icon="a.icon" :name="a.name" :size="38" />
           <PhoneRow :title="a.name" :sub="a.url" go />
         </div>
         <div v-if="!apps.length" class="pu-empty">No apps yet.</div>
       </div>
+      <div class="pu-list st-gap">
+        <PhoneRow title="Server address" :value="serverAddress || 'Not set'" go @click="addressDialog = true" />
+      </div>
+      </template>
 
       <template v-else-if="page === 'account'">
         <div class="pu-list">
@@ -95,6 +103,7 @@ async function signOutAll() {
     </PhoneScreen>
 
     <AccountDialog v-model="accountDialog" />
+    <ServerAddressDialog v-model="addressDialog" />
   </div>
 </template>
 

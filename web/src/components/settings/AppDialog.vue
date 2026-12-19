@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import BaseModal from '../BaseModal.vue'
 import { apiFetch } from '../../lib/api'
+import { completeUrl } from '../../lib/appUrl'
 import { appsChanged, deleteApp, lookupIcon, prettyName } from '../../lib/homeApps'
 import { openMenuForAnchor } from '../../lib/menu'
 import { isPhone } from '../../lib/phone'
@@ -109,7 +110,8 @@ function openContainerMenu(ev) {
 // Paste a URL → fill container, icon and name (only fields that are still empty).
 let lastAutoUrl = ''
 async function autoFill() {
-  const url = appForm.url.trim()
+  appForm.url = completeUrl(appForm.url)
+  const { url } = appForm
   if (!/^https?:\/\/[^/]+/i.test(url) || url === lastAutoUrl) return
   lastAutoUrl = url
   if (containerOptions.value.length === 0) await loadContainerOptions()
@@ -173,6 +175,7 @@ function edit(app) {
 }
 
 async function fetchFavicon() {
+  appForm.url = completeUrl(appForm.url)
   if (!appForm.url) return
   fetchingIcon.value = true
   appError.value = ''
@@ -209,9 +212,10 @@ async function uploadAppIcon(ev) {
 }
 
 async function saveApp() {
+  appForm.url = completeUrl(appForm.url)
   const payload = {
     name: appForm.name.trim(),
-    url: appForm.url.trim(),
+    url: appForm.url,
     icon: appForm.icon.trim() || '🌐',
     pinned: appForm.pinned,
     builtInWindow: appForm.builtInWindow,

@@ -7,7 +7,7 @@ import TaskProgressModal from '../TaskProgressModal.vue'
 import {
   netDialog, createNetwork, pullDialog, pullImage,
   cleanup, cleanupTotal, runCleanup, disk, DISK_KINDS, formatBytes,
-  editor, handleComposeSaved, defaultComposeRoot, openExistingProject,
+  domainPick, pickDomain, editor, handleComposeSaved, defaultComposeRoot, openExistingProject,
   task, hideTask, deleteDialog, deleteProject,
 } from './useDocker'
 
@@ -76,6 +76,21 @@ function closeEditor() {
     </template>
   </BaseModal>
 
+  <!-- New Compose with a domain: whose is it? -->
+  <BaseModal :open="domainPick.open" title="Which service uses this domain?" :width="460" form @close="pickDomain('')" @submit="pickDomain(domainPick.choice)">
+    <p class="form-hint dp-url">{{ domainPick.url }}</p>
+    <div class="cu-list dp-list">
+      <label v-for="c in domainPick.options" :key="c.name" class="cu-row">
+        <input v-model="domainPick.choice" type="radio" name="domain-service" :value="c.name" />
+        <span class="cu-meta cu-name">{{ c.composeService || c.name }}</span>
+      </label>
+    </div>
+    <template #footer>
+      <button type="button" class="btn" @click="pickDomain('')">Skip</button>
+      <button type="submit" class="btn primary">Add to Home</button>
+    </template>
+  </BaseModal>
+
   <!-- Delete Project -->
   <BaseModal :open="deleteDialog.open" :title="`Delete project “${deleteDialog.project?.name || ''}”?`" :width="460" form @close="deleteDialog.open = false" @submit="deleteProject">
     <p class="form-hint del-text">Containers and networks will be removed, and the project folder will be deleted:</p>
@@ -116,6 +131,8 @@ function closeEditor() {
 .del-warn { margin: 0; color: var(--c-warn-text, #fcd34d); }
 .nf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cu-list { display: flex; flex-direction: column; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
+.dp-url { overflow-wrap: anywhere; }
+.dp-list { flex: none; }
 .cu-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
 .cu-row + .cu-row { border-top: 1px solid var(--c-border); }
 .cu-row:hover { background: var(--c-hover); }

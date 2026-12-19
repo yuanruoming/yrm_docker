@@ -4,9 +4,11 @@ import { yamlVariables, serializeEnv, newEntry, suggestedValue, isSecretKey } fr
 import CodeArea from './CodeArea.vue'
 import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
+import { domainUrl } from '../lib/appUrl'
 import { confirmYaml } from '../lib/composeCheck'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
+import { isPhone } from '../lib/phone'
 import FolderPickerModal from './FolderPickerModal.vue'
 
 const props = defineProps({
@@ -168,12 +170,17 @@ function hasBuildSection(yamlText) {
 
 // After Save & Start, create home apps for services that publish a web port.
 const addToHome = ref(true)
+const domain = ref('') // optional: the address it will have behind the reverse proxy
+const builtInWindow = ref(false)
 
 const yamlRef = ref(null)
 const checking = ref('') // '' | 'save' | 'start'
 
 async function submit(start) {
   if (checking.value) return
+  const home = start && props.isNew && addToHome.value ? { url: domainUrl(domain.value), builtInWindow: builtInWindow.value } : null
+  errorMsg.value = home?.url === null ? 'This is not a domain: ' + domain.value.trim() : ''
+  if (errorMsg.value) return
   if (existing.value && existing.value.dir === form.dir.trim().replace(/\/+$/, '') && !(await confirmDialog({
     title: 'Replace the existing compose file?',
     message: `${existing.value.dir}/${existing.value.filename} will be overwritten.`,
@@ -199,7 +206,7 @@ async function submit(start) {
     content,
     mode,
     env,
-    addToHome: start && props.isNew && addToHome.value,
+    home,
   })
 }
 
@@ -220,6 +227,8 @@ watch(() => props.open, (val) => {
   errorMsg.value = ''
   dirManuallyEdited.value = false
   pane.value = 'yaml'
+  domain.value = ''
+  builtInWindow.value = false
   varsSource.value = ''
   for (const k of Object.keys(envVals)) delete envVals[k]
   revealed.value = new Set()
@@ -301,12 +310,20 @@ watch(() => props.open, (val) => {
       </div>
       <p v-if="errorMsg" class="msg-err">{{ errorMsg }}</p>
 
-      <div class="ce-actions">
-        <button class="btn" @click="emit('close')">Cancel</button>
-        <label v-if="isNew" class="check ce-home">
+      <div v-if="isNew" class="ce-home">
+        <label class="check">
           <input v-model="addToHome" type="checkbox" />
           <span>Add web services to Home</span>
         </label>
+        <input v-model="domain" class="text-in" placeholder="Domain (optional)" :disabled="!addToHome" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
+          <input v-model="builtInWindow" type="checkbox" :disabled="!addToHome" />
+          <span>Open in built-in window</span>
+        </label>
+      </div>
+
+      <div class="ce-actions">
+        <button class="btn" @click="emit('close')">Cancel</button>
         <div class="spacer"></div>
         <span v-if="existing" class="ce-exists">
           Folder already has {{ existing.filename }} ·
@@ -327,7 +344,10 @@ watch(() => props.open, (val) => {
 </template>
 
 <style scoped>
-.ce-home { margin-left: 8px; font-size: var(--fs-sm); color: var(--c-text-2); }
+.ce-home { display: flex; align-items: center; gap: 16px; font-size: var(--fs-sm); color: var(--c-text-2); }
+.ce-home .check { flex: none; }
+.ce-home .check.off { opacity: 0.5; }
+.ce-home .text-in { flex: 1; min-width: 0; }
 .ce-exists { margin-right: 6px; font-size: var(--fs-sm); color: var(--c-warn-text); white-space: nowrap; }
 .ce-link { padding: 0; border: 0; background: none; color: var(--c-accent-text); font: inherit; cursor: pointer; }
 .ce-link:hover { text-decoration: underline; }
@@ -461,5 +481,7 @@ select.text-in option { background: #161d2d; color: #fff; }
 .spacer { flex: 1; }
 .msg-err { color: var(--c-danger-text); font-size: 12px; }
 .phone .ce-actions { flex-wrap: wrap; }
-.phone .ce-home, .phone .ce-exists { order: -1; flex: 1 0 100%; margin: 0; }
+.phone .ce-home { flex-wrap: wrap; gap: 8px; }
+.phone .ce-home .text-in { flex: 1 0 100%; }
+.phone .ce-exists { order: -1; flex: 1 0 100%; margin: 0; }
 </style>

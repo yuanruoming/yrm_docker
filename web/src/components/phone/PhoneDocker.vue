@@ -1,6 +1,7 @@
 <script setup>
 // Docker on the phone: the five list pages, with project and container pages on top.
 import { computed, nextTick, ref, watch } from 'vue'
+import { portUrl } from '../../lib/serverAddress'
 import ActionMenu from '../ActionMenu.vue'
 import Icon from '../Icon.vue'
 import PhoneContainer from './PhoneContainer.vue'
@@ -99,7 +100,7 @@ function networkSub(n) {
   const count = n.containers.length
   return [n.subnet, `${count} container${count === 1 ? '' : 's'}`].filter(Boolean).join(' · ')
 }
-const portHref = (p) => (p.protocol === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${p.hostPort}` : '')
+const portHref = (p) => (p.protocol === 'tcp' ? portUrl(p.hostPort) : '')
 
 // ---- Detail pages ----
 const project = computed(() => (view.value?.kind === 'project' && composeProjects.value.find((p) => projectKey(p) === view.value.key)) || null)

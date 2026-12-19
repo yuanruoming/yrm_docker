@@ -194,6 +194,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		"wallpaper_interval": true,
 		"wallpaper_playlist": true,
 		"wallpaper_frames":   true,
+		"server_address":     true,
 	}
 	for k, v := range body {
 		if !allowed[k] {

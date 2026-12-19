@@ -5,12 +5,14 @@ import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
 import { accountUser, endAllSessions, endSession, loadAccount } from '../lib/account'
 import { deleteApp } from '../lib/homeApps'
+import { serverAddress } from '../lib/serverAddress'
 import AppIcon from './AppIcon.vue'
 import WallpaperEditor from './WallpaperEditor.vue'
 import { frameOf, frameStyle, parseFrames, wallpaperName } from '../lib/wallpaper'
 import WindowShell from './WindowShell.vue'
 import AccountDialog from './settings/AccountDialog.vue'
 import AppDialog from './settings/AppDialog.vue'
+import ServerAddressDialog from './settings/ServerAddressDialog.vue'
 import Icon from './Icon.vue'
 import AboutPage from './AboutPage.vue'
 import BackupPage from './BackupPage.vue'
@@ -63,6 +65,7 @@ async function signOutAll() {
 }
 
 const appDialog = ref(null)
+const addressDialog = ref(false)
 
 watch(() => props.open, (val) => {
   if (val) {
@@ -260,6 +263,11 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
         </div>
         <div v-if="!apps.length" class="empty">No apps yet. Click <strong>Add App</strong> to create one.</div>
       </div>
+      <div class="card acc-row srv">
+        <span class="acc-key">Server address</span>
+        <span class="acc-val">{{ serverAddress || 'Not set' }}</span>
+        <button class="btn small" @click="addressDialog = true">Change</button>
+      </div>
     </div>
 
     <!-- PERSONALIZE -->
@@ -344,6 +352,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 
   <AccountDialog v-model="accountDialog" />
   <AppDialog ref="appDialog" />
+  <ServerAddressDialog v-model="addressDialog" />
 
   <WallpaperEditor
     :open="!!editing"
@@ -437,6 +446,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 .acc-list { width: min(520px, 100%); }
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
 .acc-row + .acc-row { border-top: 1px solid var(--c-border); }
+.srv { flex: none; padding: 10px 18px; }
 .acc-key { width: 96px; flex: none; font-size: var(--fs-md); color: var(--c-text-2); }
 .acc-out { display: flex; gap: 8px; margin-top: 10px; }
 .acc-val { flex: 1; min-width: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

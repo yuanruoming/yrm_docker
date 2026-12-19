@@ -7,6 +7,7 @@ import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
 import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, webPort } from '../../lib/homeApps'
+import { portUrl } from '../../lib/serverAddress'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
 
 // ---------------------------------------------------------------- data
@@ -152,7 +153,7 @@ export function portLinks(c) {
   return (c.ports || []).map((p) => {
     const m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
     if (!m) return { label: p, href: '' }
-    const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
+    const href = m[3] === 'tcp' ? portUrl(m[1]) : ''
     return { label: `${m[1]}→${m[2]}`, href, title: p }
   })
 }
@@ -272,7 +273,7 @@ export function openEditCompose(p) {
   Object.assign(editor, { open: true, isNew: false, dir: p.dir })
 }
 
-export async function handleComposeSaved({ dir, filename, content, mode, env, addToHome }) {
+export async function handleComposeSaved({ dir, filename, content, mode, env, home }) {
   editor.open = false
   if (mode === 'save') {
     try {
@@ -288,10 +289,37 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ad
     return
   }
   const ok = await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode, env })
-  if (ok && addToHome) {
+  if (ok && home) {
     const p = composeProjects.value.find((x) => x.dir === dir)
-    if (p) await addContainersToHome(containersOf(p), { silentWhenNone: true })
+    if (!p) return
+    const list = containersOf(p)
+    const container = home.url ? await domainContainer(home.url, list) : ''
+    await addContainersToHome(list, {
+      silentWhenNone: true,
+      builtInWindow: home.builtInWindow,
+      address: container ? { container, url: home.url } : null,
+    })
   }
+}
+
+// The domain from New Compose belongs to one service. With several candidates only the
+// user knows which. Resolves to a container name, '' = skipped.
+export const domainPick = reactive({ open: false, url: '', options: [], choice: '' })
+let domainPicked = null
+
+function domainContainer(url, list) {
+  const web = list.filter((c) => webPort(c))
+  const options = web.length ? web : list // behind a proxy a service needs no published port
+  if (options.length < 2) return options[0]?.name || ''
+  hideTask() // it would cover the question
+  Object.assign(domainPick, { open: true, url, options, choice: options[0].name })
+  return new Promise((resolve) => { domainPicked = resolve })
+}
+
+export function pickDomain(name) {
+  domainPick.open = false
+  domainPicked?.(name)
+  domainPicked = null
 }
 
 // ---------------------------------------------------------------- task runner (progress modal)

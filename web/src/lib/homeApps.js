@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { apiFetch } from './api'
 import { confirmDialog } from './confirm'
+import { portUrl } from './serverAddress'
 import { toast } from './toast'
 
 // Bumped whenever apps change, so App.vue loads them again.
@@ -53,11 +54,6 @@ export function prettyName(s) {
     .replace(/\b\w/g, (ch) => ch.toUpperCase())
 }
 
-export function appUrlFor(port) {
-  // Services publish plain HTTP on their port; the panel itself may sit behind HTTPS.
-  return `http://${window.location.hostname}:${port}`
-}
-
 // Fetch the best icon (site → icon library) and the page title. Never throws.
 // container: linked container name, lets the server reach the app over the Docker network.
 export async function lookupIcon(url, name, image, container = '') {
@@ -70,8 +66,10 @@ export async function lookupIcon(url, name, image, container = '') {
 
 // Create home apps for containers that serve a web page.
 // Skips containers without a web port and ones already linked to an app.
+// address: { container, url } gives one container its own address; it needs no web port.
+// Not pinned: the Launchpad has them, and the Dock shows an app while it is open.
 // Returns { created: [app], skipped: [{ name, reason }] } and shows one toast with Undo.
-export async function addContainersToHome(list, { silentWhenNone = false } = {}) {
+export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, address = null } = {}) {
   const created = []
   const skipped = []
   let existing = []
@@ -84,10 +82,13 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
   const pending = []
   for (const c of list) {
     const port = webPort(c)
-    if (!port) { skipped.push({ name: c.name, reason: 'no web port' }); continue }
+    const own = address?.container === c.name ? address.url : ''
+    if (!port && !own) { skipped.push({ name: c.name, reason: 'no web port' }); continue }
     if (linked.has(c.name.toLowerCase())) { skipped.push({ name: c.name, reason: 'already on Home' }); continue }
 
-    const url = appUrlFor(port)
+    const url = own || portUrl(port)
+    // The icon comes from the container: the domain may not work yet, or show the proxy's page.
+    const iconUrl = port ? portUrl(port) : `http://${c.name}`
     const base = c.composeService || c.name
     try {
       const app = await apiFetch('/api/apps', {
@@ -96,14 +97,14 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
           name: prettyName(base),
           url,
           icon: '🌐',
-          pinned: true,
-          builtInWindow: false,
+          pinned: false,
+          builtInWindow,
           sortOrder: 0,
           dockerContainer: c.name,
         }),
       })
       created.push(app)
-      pending.push({ app, c, base })
+      pending.push({ app, c, base, iconUrl })
       linked.add(c.name.toLowerCase())
     } catch (e) {
       skipped.push({ name: c.name, reason: e.message })
@@ -112,8 +113,8 @@ export async function addContainersToHome(list, { silentWhenNone = false } = {})
   if (created.length) appsChanged.value++
 
   // 2. Fill in icons (and a better name for generic services) in the background.
-  Promise.all(pending.map(async ({ app, c, base }) => {
-    const found = await lookupIcon(app.url, base, c.image, c.name)
+  Promise.all(pending.map(async ({ app, c, base, iconUrl }) => {
+    const found = await lookupIcon(iconUrl, base, c.image, c.name)
     const name = GENERIC.has(base.toLowerCase()) && found.title ? found.title : app.name
     if (!found.icon && name === app.name) return
     Object.assign(app, { icon: found.icon || app.icon, name })

@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
+import { portUrl } from '../../lib/serverAddress'
 
 const RESTART_LABELS = {
   'no': 'Never',
@@ -36,7 +37,7 @@ export function useContainerInfo(container, active) {
   const portRows = computed(() => (c.value.ports || []).map((p) => {
     let m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
     if (m) {
-      const href = m[3] === 'tcp' ? `${window.location.protocol}//${window.location.hostname}:${m[1]}` : ''
+      const href = m[3] === 'tcp' ? portUrl(m[1]) : ''
       return { key: p, host: m[1], container: m[2], proto: m[3], href }
     }
     m = /^(\d+)\/(\w+)$/.exec(p)
