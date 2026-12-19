@@ -56,21 +56,6 @@ const containerTotals = computed(() => {
 watch(() => props.active, (on) => {
   if (on) loadDiskUsage() // slow-ish, so only on entering the page
 }, { immediate: true })
-
-// ---- Storage donut ----
-const diskSegments = computed(() => {
-  const total = diskTotal.value.size
-  if (!disk.value || !total) return []
-  let start = 0
-  const out = []
-  for (const k of DISK_KINDS) {
-    const pct = ((disk.value[k.key]?.size || 0) / total) * 100
-    if (pct <= 0) continue
-    out.push({ key: k.key, color: k.color, pct, start })
-    start += pct
-  }
-  return out
-})
 </script>
 
 <template>
@@ -152,40 +137,9 @@ const diskSegments = computed(() => {
               <button class="btn small" :disabled="!disk" @click="openCleanup"><Icon name="broom" :size="13" /><span>Clean Up</span></button>
             </div>
             <div v-if="!disk" class="st-empty">{{ diskError || 'Calculating…' }}</div>
-            <template v-else>
-              <div class="st-body">
-                <div class="st-donut">
-                  <svg viewBox="0 0 42 42" aria-hidden="true">
-                    <circle cx="21" cy="21" r="15.915" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="5" />
-                    <circle
-                      v-for="seg in diskSegments"
-                      :key="seg.key"
-                      cx="21" cy="21" r="15.915"
-                      fill="none"
-                      :stroke="seg.color"
-                      stroke-width="5"
-                      :stroke-dasharray="`${seg.pct} ${100 - seg.pct}`"
-                      :stroke-dashoffset="25 - seg.start"
-                    />
-                  </svg>
-                  <div class="st-donut-label">
-                    <b>{{ formatBytes(diskTotal.size) }}</b>
-                    <span>used</span>
-                  </div>
-                </div>
-                <div class="st-rows">
-                  <div v-for="k in DISK_KINDS" :key="k.key" class="st-row">
-                    <span class="st-swatch" :style="{ background: k.color }"></span>
-                    <span class="st-name">{{ k.label }} <em>{{ disk[k.key].count }}</em></span>
-                    <b>{{ formatBytes(disk[k.key].size) }}</b>
-                  </div>
-                </div>
-              </div>
-              <div class="st-free">
-                <template v-if="diskTotal.reclaimable"><b>{{ formatBytes(diskTotal.reclaimable) }}</b> can be freed</template>
-                <template v-else>Nothing to clean up</template>
-              </div>
-            </template>
+            <dl v-else class="eng-list">
+              <div v-for="k in DISK_KINDS" :key="k.key"><dt>{{ k.label }}</dt><dd>{{ formatBytes(disk[k.key].size) }}</dd></div>
+            </dl>
           </section>
 
           <!-- Engine -->

@@ -172,6 +172,7 @@ async function refresh() {
 .refresh-btn.spinning :deep(svg) { animation: refresh-spin 0.7s linear; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .head-search { width: 210px; padding: 6px 10px; font-size: 12px; }
+@media (max-width: 980px) { .head-search { width: 130px; } }
 .crumb {
   border: none;
   background: none;

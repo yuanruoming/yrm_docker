@@ -282,7 +282,7 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
 </template>
 
 <style scoped>
-.env-state { min-width: 96px; text-align: right; }
+.env-state { flex: 0 1 96px; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-table { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
 .env-row {
   display: grid;

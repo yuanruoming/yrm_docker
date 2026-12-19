@@ -883,10 +883,10 @@ export const diskError = ref('')
 let diskLoading = false
 
 export const DISK_KINDS = [
-  { key: 'images', label: 'Images', color: '#60a5fa', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
-  { key: 'containers', label: 'Containers', color: '#a78bfa', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
-  { key: 'volumes', label: 'Volumes', color: '#2dd4bf', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
-  { key: 'buildCache', label: 'Build Cache', color: '#f59e0b', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
+  { key: 'images', label: 'Images', prune: 'images', pruneLabel: 'Unused images', hint: 'Not used by any container' },
+  { key: 'containers', label: 'Containers', prune: 'containers', pruneLabel: 'Stopped containers', hint: 'Their writable layers' },
+  { key: 'volumes', label: 'Volumes', prune: 'volumes', pruneLabel: 'Unused volumes', hint: 'Deletes the data stored in them', risky: true },
+  { key: 'buildCache', label: 'Build Cache', prune: 'buildcache', pruneLabel: 'Build cache', hint: 'Rebuilt automatically when needed' },
 ]
 
 export const diskTotal = computed(() => {

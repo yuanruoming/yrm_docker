@@ -73,7 +73,7 @@ const hasStorage = computed(() => details.value.mounts.length > 0)
     <!-- INFO -->
     <div v-if="tab === 'info'" class="dt-body">
       <div class="dt-bar"><DetailTabs v-model="tab" :tabs="TABS" /></div>
-      <div class="dt-scroll ip-host">
+      <div class="dt-scroll">
         <div v-if="infoError" class="empty-ok">{{ infoError }}</div>
         <!-- Status | Ports + Networks side by side; Storage (long paths) full width below. -->
         <div v-else class="ip-grid" :class="{ 'has-storage': hasStorage }">

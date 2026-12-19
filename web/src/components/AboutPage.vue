@@ -70,7 +70,7 @@ async function install() {
 </template>
 
 <style scoped>
-.about { align-items: center; justify-content: center; gap: 22px; overflow-y: auto; }
+.about { align-items: center; justify-content: safe center; gap: 22px; overflow-y: auto; }
 .ab-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
 .ab-logo { width: 64px; height: 64px; margin-bottom: 6px; filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35)); }
 .ab-hero h3 { font-size: 20px; font-weight: 600; }

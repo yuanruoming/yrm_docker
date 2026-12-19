@@ -417,7 +417,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 .wp-pick.on { background: var(--c-accent); border-color: var(--c-accent-border); }
 
 /* Account */
-.account { align-items: center; justify-content: center; gap: 22px; overflow-y: auto; }
+.account { align-items: center; justify-content: safe center; gap: 22px; overflow-y: auto; }
 .acc-head { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .acc-avatar {
   width: 72px;
