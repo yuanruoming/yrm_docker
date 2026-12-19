@@ -6,10 +6,11 @@ import { useEscape } from '../lib/escape'
 
 // Shared frame for the big app windows (Files, Docker, Settings):
 // left sidebar with logo + nav, top bar with page title + actions, scrolling body.
-// `bare`: no sidebar and no padding, the content fills the window (built-in app window).
+// `bare`: no sidebar, no padding and a low top bar, the content gets the room (built-in app window).
 const props = defineProps({
   open: Boolean,
   bare: Boolean,
+  minimizable: Boolean, // only where closing is more than hiding
   logo: { type: String, default: '' }, // SystemTile name
   title: { type: String, default: '' }, // window name next to the logo
   nav: { type: Array, default: () => [] }, // [{ key, label, icon }] or { heading }
@@ -18,7 +19,7 @@ const props = defineProps({
   heading: { type: String, default: '' }, // page title in the top bar
   escape: { type: Function, default: null }, // optional Esc handler (e.g. go back from a detail view)
 })
-const emit = defineEmits(['select', 'close', 'menu']) // menu: right click on a nav entry (event, key)
+const emit = defineEmits(['select', 'close', 'minimize', 'menu']) // menu: right click on a nav entry (event, key)
 useEscape(() => props.open, () => (props.escape ? props.escape() : emit('close')), { page: true })
 
 const maximized = ref(false)
@@ -53,11 +54,16 @@ const maximized = ref(false)
       </aside>
 
       <div class="ws-main">
-        <header class="ws-head">
+        <header class="ws-head" :class="{ bare }">
           <h2 class="ws-heading"><slot name="heading">{{ heading }}</slot></h2>
           <div class="ws-actions">
             <slot name="actions" />
             <span v-if="$slots.actions" class="ws-sep"></span>
+            <button v-if="minimizable" class="icon-btn ws-frame" @click="emit('minimize')">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
             <button class="icon-btn ws-frame" @click="maximized = !maximized">
               <svg v-if="!maximized" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
@@ -168,6 +174,8 @@ const maximized = ref(false)
   border-bottom: 1px solid var(--c-border);
   flex-shrink: 0;
 }
+.ws-head.bare { min-height: 40px; padding: 4px 12px 4px 10px; }
+.ws-head.bare .ws-actions { gap: 4px; }
 .ws-heading { font-size: var(--fs-lg); font-weight: 600; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .ws-actions { display: flex; align-items: center; gap: 8px; }
 .ws-sep { width: 1px; height: 18px; background: var(--c-border-strong); margin: 0 2px; }

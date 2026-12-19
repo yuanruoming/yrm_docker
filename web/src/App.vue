@@ -22,7 +22,8 @@ import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
 import { appsChanged, deleteApp } from './lib/homeApps'
 import { openContextMenu } from './lib/menu'
-import { opensInWindow } from './lib/builtInWindow'
+import { canEmbed, opensInWindow } from './lib/builtInWindow'
+import { closeAllTabs, hasTab, pruneTabs, selectTab, tabs } from './lib/appTabs'
 import { useEscape } from './lib/escape'
 import { isPhone } from './lib/phone'
 import { frameOf, frameStyle } from './lib/wallpaper'
@@ -44,13 +45,13 @@ const showLaunchpad = ref(false)
 const showSettings = ref(false)
 const showDocker = ref(false)
 const showFiles = ref(false)
-const inWindow = (app) => opensInWindow(app, window.location.href, isPhone.value)
-// The app in the built-in window. Like the other windows it is only hidden while another
-// one is shown; closing it, or opening another app, ends it.
+const embeddable = (app) => canEmbed(app, window.location.href, isPhone.value)
+// An app that already has a tab goes back to it, whatever it is set to.
+const inWindow = (app) => embeddable(app) && (hasTab(app.id) || opensInWindow(app, window.location.href))
+// The built-in window with its app tabs. Like the other windows it is only hidden while
+// another one is shown or when minimized; closing it ends the apps in it.
 const showApp = ref(false)
-const appWindowId = ref(0)
-const appInWindow = computed(() => apps.value.find((a) => a.id === appWindowId.value && inWindow(a)))
-watch(appInWindow, (app) => { if (!app) closeAppWindow() })
+watch(() => tabs.value.length, (n) => { if (!n) showApp.value = false })
 const windowOpen = computed(() => showSettings.value || showDocker.value || showFiles.value || showApp.value)
 const settingsRef = ref(null)
 const phoneRef = ref(null)
@@ -62,7 +63,11 @@ const ready = ref(false)
 const setupRequired = ref(false)
 const setupTokenRequired = ref(false)
 
-const pinnedApps = computed(() => apps.value.filter((a) => a.pinned))
+// Open apps that are not pinned are in the Dock until their tab is closed.
+const dockApps = computed(() => [
+  ...apps.value.filter((a) => a.pinned),
+  ...tabs.value.map((t) => apps.value.find((a) => a.id === t.id)).filter((a) => a && !a.pinned),
+])
 
 // Each wallpaper has its own position, zoom and dim (Settings › Personalize › ✎).
 const activeFrame = computed(() => frameOf(settings.value, activeWallpaper.value))
@@ -117,6 +122,7 @@ async function loadBootstrap() {
   setCsrfToken(data.csrfToken || '')
   settings.value = data.settings || {}
   apps.value = data.apps || []
+  if (authenticated.value) pruneTabs((id) => canEmbed(apps.value.find((a) => a.id === id), window.location.href))
   wallpapers.value = data.wallpapers || []
   resetSlideTimer()
   // Back from a self-update reload: say what changed.
@@ -173,13 +179,13 @@ watch(showDocker, (on) => { if (!on) loadAppStatus() })
 
 const openTab = (app) => window.open(app.url, '_blank', 'noopener,noreferrer')
 
-function openUrl(app, win) {
+function openUrl(app, win, asWindow) {
   if (win) {
     win.opener = null
     win.location.href = app.url
-  } else if (inWindow(app)) {
+  } else if (asWindow) {
+    selectTab(app.id)
     openTarget('app')
-    appWindowId.value = app.id
   } else {
     openTab(app)
   }
@@ -187,10 +193,10 @@ function openUrl(app, win) {
 
 function closeAppWindow() {
   showApp.value = false
-  appWindowId.value = 0
+  closeAllTabs()
 }
 
-async function launchApp(app) {
+async function launchApp(app, asWindow = inWindow(app)) {
   if (!app?.url) return
   const st = appStatus.value[app.id]
   if (st && (st.state === 'stopped') && st.containerId) {
@@ -201,14 +207,14 @@ async function launchApp(app) {
     })
     if (!ok) return
     // Open the tab right away (still counts as a user click), point it at the app once started.
-    const win = inWindow(app) ? null : window.open('', '_blank')
+    const win = asWindow ? null : window.open('', '_blank')
     const pending = toast.progress(`Starting ${app.name}…`, { name: app.name })
     try {
       await apiFetch(`/api/docker/containers/${encodeURIComponent(st.containerId)}/start`, { method: 'POST' })
       await new Promise((r) => setTimeout(r, 1500)) // give the service a moment to listen
       toast.dismiss(pending)
       appStatus.value = { ...appStatus.value, [app.id]: { ...st, state: 'running' } }
-      openUrl(app, win)
+      openUrl(app, win, asWindow)
       loadAppStatus()
     } catch (e) {
       win?.close()
@@ -216,7 +222,7 @@ async function launchApp(app) {
     }
     return
   }
-  openUrl(app, null)
+  openUrl(app, null, asWindow)
 }
 
 // target: 'home' | 'files' | 'docker' | 'settings' | 'app' | { name: 'settings', tab?, action?: 'add'|'edit', app? }
@@ -272,8 +278,10 @@ async function setPinned(app, pinned) {
 function appContextMenu(ev, app) {
   openContextMenu(ev, [
     { label: 'Open', icon: 'link', action: () => launchApp(app) },
-    // Otherwise Open already does this.
-    inWindow(app) && { label: 'Open in New Tab', icon: 'tab', action: () => openTab(app) },
+    // The way Open does not use.
+    inWindow(app)
+      ? { label: 'Open in New Tab', icon: 'tab', action: () => openTab(app) }
+      : embeddable(app) && { label: 'Open in Built-in Window', icon: 'window', action: () => launchApp(app, true) },
     { sep: true },
     { label: 'Edit…', icon: 'edit', action: () => (isPhone.value ? phoneRef.value.editApp(app) : openTarget({ name: 'settings', action: 'edit', app })) },
     // The Dock does not exist on a phone.
@@ -396,12 +404,13 @@ onUnmounted(() => {
           </div>
         </button>
 
-        <div class="dock-sep" v-if="pinnedApps.length"></div>
+        <div class="dock-sep" v-if="dockApps.length"></div>
 
         <button
-          v-for="app in pinnedApps"
+          v-for="app in dockApps"
           :key="app.id"
           class="dock-btn"
+          :class="{ running: hasTab(app.id) }"
           :data-label="app.name"
           @click="launchApp(app)"
           @contextmenu="appContextMenu($event, app)"
@@ -461,7 +470,7 @@ onUnmounted(() => {
       />
       <DockerModal :open="showDocker" @close="showDocker = false" />
       <FilesModal :open="showFiles" @close="showFiles = false" />
-      <AppWindow v-if="appInWindow" :key="appWindowId" :open="showApp" :app="appInWindow" @close="closeAppWindow" />
+      <AppWindow v-if="tabs.length" :open="showApp" :apps="apps" @minimize="showApp = false" @close="closeAppWindow" />
       <SettingsModal
         ref="settingsRef"
         :open="showSettings"
@@ -566,6 +575,16 @@ input, textarea, select, [contenteditable="true"], pre, code {
   padding: 0;
   cursor: pointer;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-btn.running::before {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.85);
 }
 .dock-btn:hover {
   transform: translateY(-7px) scale(1.14);
