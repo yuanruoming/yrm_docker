@@ -10,10 +10,13 @@ import NotificationsPage from '../NotificationsPage.vue'
 import PhoneRow from './PhoneRow.vue'
 import PhoneScreen from './PhoneScreen.vue'
 import AccountDialog from '../settings/AccountDialog.vue'
+import CategoryDialog from '../settings/CategoryDialog.vue'
 import ServerAddressDialog from '../settings/ServerAddressDialog.vue'
 import { about, loadAbout } from '../../lib/about'
 import { accountUser, endAllSessions, endSession, loadAccount } from '../../lib/account'
+import { categories, groupApps } from '../../lib/categories'
 import { useEscape } from '../../lib/escape'
+import { openMenuForAnchor } from '../../lib/menu'
 import { configured, loadNotifications, saved } from '../../lib/notifications'
 import { serverAddress } from '../../lib/serverAddress'
 
@@ -39,6 +42,9 @@ watch(() => props.active, async (on) => {
 }, { immediate: true })
 
 const notifyState = computed(() => (!saved.value ? '' : configured.value && saved.value.enabled ? 'On' : 'Off'))
+
+const categoryDialog = ref(null)
+const appGroups = computed(() => groupApps(props.apps, categories.value, { empty: true }))
 
 const accountDialog = ref('')
 const addressDialog = ref(false)
@@ -75,13 +81,22 @@ async function signOutAll() {
         <button v-if="page === 'apps'" class="ps-btn" aria-label="Add App" @click="emit('add-app')"><Icon name="plus" :size="22" /></button>
       </template>
 
-      <div v-if="page === 'apps'" class="pu-list">
-        <div v-for="a in apps" :key="a.id" class="st-app" @click="emit('edit-app', a)" @contextmenu="emit('app-context', $event, a)">
-          <AppIcon :icon="a.icon" :name="a.name" :size="38" />
-          <PhoneRow :title="a.name" :sub="a.url" go />
-        </div>
-        <div v-if="!apps.length" class="pu-empty">No apps yet.</div>
-      </div>
+      <template v-if="page === 'apps'">
+        <template v-for="g in appGroups" :key="g.id">
+          <div v-if="g.name" class="pu-group">
+            <span>{{ g.name }}</span>
+            <button v-if="g.category" :aria-label="`${g.name} menu`" @click="openMenuForAnchor($event.currentTarget, categoryDialog.menu(g.category))"><Icon name="more" :size="18" /></button>
+          </div>
+          <div class="pu-list">
+            <div v-for="a in g.apps" :key="a.id" class="st-app" @click="emit('edit-app', a)" @contextmenu="emit('app-context', $event, a)">
+              <AppIcon :icon="a.icon" :name="a.name" :size="38" />
+              <PhoneRow :title="a.name" :sub="a.url" go />
+            </div>
+            <div v-if="!g.apps.length" class="pu-empty">No apps</div>
+          </div>
+        </template>
+        <div v-if="!appGroups.length" class="pu-list"><div class="pu-empty">No apps yet.</div></div>
+      </template>
 
       <template v-else-if="page === 'account'">
         <div class="pu-list">
@@ -100,6 +115,7 @@ async function signOutAll() {
 
     <AccountDialog v-model="accountDialog" />
     <ServerAddressDialog v-model="addressDialog" />
+    <CategoryDialog ref="categoryDialog" />
   </div>
 </template>
 

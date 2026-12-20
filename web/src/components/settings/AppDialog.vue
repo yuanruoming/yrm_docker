@@ -3,8 +3,11 @@
 import { computed, reactive, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import BaseModal from '../BaseModal.vue'
+import CategoryDialog from './CategoryDialog.vue'
+import Icon from '../Icon.vue'
 import { apiFetch } from '../../lib/api'
 import { completeUrl } from '../../lib/appUrl'
+import { categories, sortedCategories } from '../../lib/categories'
 import { appsChanged, deleteApp, lookupIcon, prettyName } from '../../lib/homeApps'
 import { openMenuForAnchor } from '../../lib/menu'
 import { isPhone } from '../../lib/phone'
@@ -17,11 +20,34 @@ const appForm = reactive({
   name: '',
   url: '',
   icon: '',
+  categoryId: null,
   pinned: true,
   builtInWindow: false,
   sortOrder: 0,
   dockerContainer: '',
 })
+
+const categoryDialog = ref(null)
+const categoryName = computed(() => categories.value.find((c) => c.id === appForm.categoryId)?.name || '')
+function openCategoryMenu(ev) {
+  const item = (id, label) => ({
+    label,
+    icon: id === (categoryName.value ? appForm.categoryId : null) ? 'check' : undefined,
+    action: () => { appForm.categoryId = id },
+  })
+  openMenuForAnchor(ev.currentTarget, [
+    { label: 'New Category…', icon: 'plus', always: true, action: newCategory },
+    { sep: true },
+    item(null, 'None'),
+    ...sortedCategories(categories.value).map((c) => item(c.id, c.name)),
+  ], { search: categories.value.length > 8, placeholder: 'Search categories…', empty: 'No matching categories' })
+}
+async function newCategory() {
+  const c = await categoryDialog.value.create()
+  if (!c) return
+  if (!categories.value.some((x) => x.id === c.id)) categories.value.push(c) // before the reload brings it
+  appForm.categoryId = c.id
+}
 
 // Containers to link an app to (state dot on its icon). Loaded when the dialog opens.
 const containerOptions = ref([])
@@ -145,6 +171,7 @@ function add() {
     name: '',
     url: '',
     icon: '',
+    categoryId: null,
     pinned: true,
     builtInWindow: false,
     sortOrder: 0,
@@ -163,6 +190,7 @@ function edit(app) {
     name: app.name,
     url: app.url,
     icon: app.icon || '',
+    categoryId: app.categoryId || null,
     pinned: !!app.pinned,
     builtInWindow: !!app.builtInWindow,
     sortOrder: app.sortOrder || 0,
@@ -217,6 +245,7 @@ async function saveApp() {
     name: appForm.name.trim(),
     url: appForm.url,
     icon: appForm.icon.trim() || '🌐',
+    categoryId: categoryName.value ? appForm.categoryId : null,
     pinned: appForm.pinned,
     builtInWindow: appForm.builtInWindow,
     sortOrder: Number(appForm.sortOrder) || 0,
@@ -254,10 +283,18 @@ defineExpose({ add, edit })
         <button type="button" class="btn" :class="{ busy: fetchingIcon }" :disabled="fetchingIcon || !appForm.url" @click="fetchFavicon">Fetch Icon</button>
       </div>
     </label>
-    <label class="field">
-      <span>Name</span>
-      <input v-model="appForm.name" class="text-in" placeholder="My App" required />
-    </label>
+    <div class="two">
+      <label class="field">
+        <span>Name</span>
+        <input v-model="appForm.name" class="text-in" placeholder="My App" required />
+      </label>
+      <div class="field">
+        <span>Category</span>
+        <button type="button" class="text-in cat-btn" @click="openCategoryMenu">
+          <span :class="{ none: !categoryName }">{{ categoryName || 'None' }}</span><Icon name="chevron" :size="14" />
+        </button>
+      </div>
+    </div>
     <div class="field">
       <span>Icon <em>(emoji or image URL)</em></span>
       <div class="row">
@@ -302,6 +339,7 @@ defineExpose({ add, edit })
       <button type="submit" class="btn primary">{{ editing ? 'Save' : 'Add App' }}</button>
     </template>
   </BaseModal>
+  <CategoryDialog ref="categoryDialog" />
 </template>
 
 <style scoped>
@@ -336,5 +374,9 @@ defineExpose({ add, edit })
 .ct-none { color: var(--c-text-3); }
 .ct-line .link-btn { margin-left: auto; align-self: center; }
 .row { display: flex; gap: 8px; align-items: center; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.cat-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.cat-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-btn .none { color: var(--c-text-3); }
 .pin { align-self: flex-start; padding-top: 2px; }
 </style>

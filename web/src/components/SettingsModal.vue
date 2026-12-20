@@ -5,13 +5,16 @@ import { confirmDialog } from '../lib/confirm'
 import { toast } from '../lib/toast'
 import { accountUser, endAllSessions, endSession, loadAccount } from '../lib/account'
 import { deleteApp } from '../lib/homeApps'
+import { categories, groupApps } from '../lib/categories'
 import { serverAddress } from '../lib/serverAddress'
+import ActionMenu from './ActionMenu.vue'
 import AppIcon from './AppIcon.vue'
 import WallpaperEditor from './WallpaperEditor.vue'
 import { frameOf, frameStyle, parseFrames, wallpaperName } from '../lib/wallpaper'
 import WindowShell from './WindowShell.vue'
 import AccountDialog from './settings/AccountDialog.vue'
 import AppDialog from './settings/AppDialog.vue'
+import CategoryDialog from './settings/CategoryDialog.vue'
 import ServerAddressDialog from './settings/ServerAddressDialog.vue'
 import Icon from './Icon.vue'
 import AboutPage from './AboutPage.vue'
@@ -65,6 +68,8 @@ async function signOutAll() {
 }
 
 const appDialog = ref(null)
+const categoryDialog = ref(null)
+const appGroups = computed(() => groupApps(props.apps, categories.value, { empty: true }))
 const addressDialog = ref(false)
 
 watch(() => props.open, (val) => {
@@ -249,7 +254,13 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
     <!-- APPS -->
     <div v-if="tab === 'apps'" class="page">
       <div class="card list">
-        <div v-for="app in apps" :key="app.id" class="app-row">
+        <template v-for="g in appGroups" :key="g.id">
+        <div v-if="g.name" class="cat-row">
+          <span>{{ g.name }}</span>
+          <em v-if="!g.apps.length">No apps</em>
+          <ActionMenu v-if="g.category" :items="categoryDialog?.menu(g.category)" />
+        </div>
+        <div v-for="app in g.apps" :key="app.id" class="app-row">
           <AppIcon :icon="app.icon" :name="app.name" :size="36" />
           <div class="app-meta">
             <div class="app-title">{{ app.name }}</div>
@@ -261,7 +272,8 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
           <button class="btn small" @click="appDialog.edit(app)"><Icon name="edit" :size="13" /><span>Edit</span></button>
           <button class="btn small danger" @click="deleteApp(app)"><Icon name="trash" :size="13" /><span>Delete</span></button>
         </div>
-        <div v-if="!apps.length" class="empty">No apps yet. Click <strong>Add App</strong> to create one.</div>
+        </template>
+        <div v-if="!appGroups.length" class="empty">No apps yet. Click <strong>Add App</strong> to create one.</div>
       </div>
     </div>
 
@@ -352,6 +364,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 
   <AccountDialog v-model="accountDialog" />
   <AppDialog ref="appDialog" />
+  <CategoryDialog ref="categoryDialog" />
   <ServerAddressDialog v-model="addressDialog" />
 
   <WallpaperEditor
@@ -380,6 +393,10 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 }
 .app-row + .app-row { border-top: 1px solid var(--c-border); border-radius: 0; }
 .app-row:hover { background: var(--c-hover); }
+.cat-row { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px; font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); }
+.cat-row:not(:first-child) { margin-top: 10px; }
+.cat-row em { font-style: normal; font-weight: 400; color: var(--c-text-3); }
+.cat-row > :last-child:not(span, em) { margin-left: auto; }
 .app-meta { flex: 1; min-width: 0; }
 .app-title { font-size: var(--fs-md); font-weight: 500; }
 .app-sub { font-size: 12px; color: var(--c-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

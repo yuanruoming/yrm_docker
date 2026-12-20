@@ -22,6 +22,7 @@ import { loadServerAddress } from './lib/serverAddress'
 import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
 import { appsChanged, deleteApp } from './lib/homeApps'
+import { categories } from './lib/categories'
 import { openContextMenu } from './lib/menu'
 import { canEmbed, opensInWindow } from './lib/builtInWindow'
 import { closeAllTabs, hasTab, pruneTabs, selectTab, tabs } from './lib/appTabs'
@@ -80,6 +81,16 @@ const dockApps = computed(() => [
   ...dockTabs.value.map((id) => apps.value.find((a) => a.id === id)).filter((a) => a && !a.pinned),
 ])
 
+// The name above the icon under the mouse. Outside .dock, which cuts off what leaves it.
+const dockLabel = ref(null) // { text, x }
+function hoverDock(ev) {
+  const btn = ev.pointerType === 'mouse' && ev.target.closest('.dock-btn')
+  if (!btn) return (dockLabel.value = null)
+  const icon = btn.getBoundingClientRect()
+  dockLabel.value = { text: btn.dataset.label, x: icon.left + icon.width / 2 - ev.currentTarget.parentElement.getBoundingClientRect().left }
+}
+watch(dockApps, () => { dockLabel.value = null })
+
 // Each wallpaper has its own position, zoom and dim (Settings › Personalize › ✎).
 const activeFrame = computed(() => frameOf(settings.value, activeWallpaper.value))
 const wallpaperStyle = computed(() => frameStyle(activeFrame.value))
@@ -133,6 +144,7 @@ async function loadBootstrap() {
   setCsrfToken(data.csrfToken || '')
   settings.value = data.settings || {}
   apps.value = data.apps || []
+  categories.value = data.categories || []
   if (authenticated.value) pruneTabs((id) => canEmbed(apps.value.find((a) => a.id === id), window.location.href))
   wallpapers.value = data.wallpapers || []
   resetSlideTimer()
@@ -398,7 +410,8 @@ onUnmounted(() => {
     <div v-if="!isPhone" class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
     <footer v-if="authenticated && !isPhone" class="dock-shell" :class="{ 'over-window': windowOpen }">
-      <div class="dock">
+      <div v-if="dockLabel" class="dock-label" :style="{ left: `${dockLabel.x}px` }">{{ dockLabel.text }}</div>
+      <div class="dock" @pointerover="hoverDock" @pointerleave="dockLabel = null" @contextmenu="dockLabel = null" @scroll="dockLabel = null">
         <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
           <div class="system-tile all-tile">
@@ -607,16 +620,18 @@ input, textarea, select, [contenteditable="true"], pre, code {
 .dock-btn:hover {
   transform: translateY(-7px) scale(1.14);
 }
-.dock-btn:hover::after {
-  content: attr(data-label);
-  position: fixed;
-  transform: translate(-50%, -12px);
-  bottom: 78px;
-  background: rgba(15, 19, 30, 0.88);
+.dock-label {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(15, 19, 30, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #fff;
-  font-size: 11px;
-  padding: 4px 9px;
+  font-size: 12px;
+  padding: 4px 10px;
   border-radius: 8px;
   white-space: nowrap;
   pointer-events: none;

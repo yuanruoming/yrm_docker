@@ -115,7 +115,8 @@ async function refresh() {
 
     <template #actions>
       <input v-if="searchable && !inDetail" v-model="query" class="text-in head-search" placeholder="Search..." />
-      <button class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" @click="refresh">
+      <!-- Not on Images: Docker reports every change there, and it looks like Check for Updates. -->
+      <button v-if="inDetail || tab !== 'images'" class="icon-btn refresh-btn" :class="{ spinning }" :disabled="spinning" @click="refresh">
         <Icon name="restart" :size="15" />
       </button>
       <template v-if="!inDetail">

@@ -5,6 +5,7 @@ import AppIcon from '../AppIcon.vue'
 import PhoneRow from './PhoneRow.vue'
 import PhoneTiles from './PhoneTiles.vue'
 import RunButton from './RunButton.vue'
+import { categories, groupApps } from '../../lib/categories'
 import { homeStatus, sortForHome } from '../../lib/health'
 import { busy, projectRow, toggleProject } from './run'
 import {
@@ -18,6 +19,10 @@ const props = defineProps({
   statusOf: { type: Function, required: true },
 })
 const emit = defineEmits(['page', 'launch', 'app-context'])
+
+const groups = computed(() => groupApps(props.apps, categories.value))
+const grouped = computed(() => !!groups.value[0]?.name)
+const goTo = (g) => document.getElementById(`ph-cat-${g.id}`)?.scrollIntoView({ behavior: 'smooth' })
 
 const status = computed(() => {
   if (!loaded.value) return { level: '', text: 'Loading…' }
@@ -55,12 +60,18 @@ const rows = computed(() => order.value.map((k) => composeProjects.value.find((p
 
     <template v-if="apps.length">
       <div class="pu-group"><span>Apps</span></div>
-      <div class="ph-apps">
-        <button v-for="a in apps" :key="a.id" @click="emit('launch', a)" @contextmenu="emit('app-context', $event, a)">
-          <AppIcon :icon="a.icon" :name="a.name" :size="54" :status="statusOf(a)" />
-          <span>{{ a.name }}</span>
-        </button>
+      <div v-if="grouped" class="ph-cats">
+        <button v-for="g in groups" :key="g.id" @click="goTo(g)">{{ g.name }}</button>
       </div>
+      <section v-for="g in groups" :id="`ph-cat-${g.id}`" :key="g.id" class="ph-cat">
+        <h2 v-if="g.name">{{ g.name }}</h2>
+        <div class="ph-apps">
+          <button v-for="a in g.apps" :key="a.id" @click="emit('launch', a)" @contextmenu="emit('app-context', $event, a)">
+            <AppIcon :icon="a.icon" :name="a.name" :size="54" :status="statusOf(a)" />
+            <span>{{ a.name }}</span>
+          </button>
+        </div>
+      </section>
     </template>
   </main>
 </template>
@@ -71,6 +82,11 @@ const rows = computed(() => order.value.map((k) => composeProjects.value.find((p
 .ph-head h1 { font-size: 26px; font-weight: 600; line-height: 1.25; }
 .ph-head p { margin-top: 2px; font-size: 14.5px; color: var(--c-text-2); }
 .ph-head .bad { color: #f87171; }
+.ph-cats { position: sticky; top: -22px; z-index: 1; display: flex; gap: 8px; margin: 0 -14px; padding: 8px 14px; overflow-x: auto; scrollbar-width: none; background: var(--ph-bg); }
+.ph-cats::-webkit-scrollbar { display: none; }
+.ph-cats button { flex: none; height: 36px; padding: 0 15px; border: none; border-radius: 99px; background: var(--ph-card-2); color: var(--c-text-2); font-size: 13.5px; }
+.ph-cat { scroll-margin-top: 56px; }
+.ph-cat h2 { padding: 12px 6px 8px; font-size: 13px; font-weight: 600; color: var(--c-text-2); }
 .ph-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 16px 4px; padding-top: 4px; }
 .ph-apps button { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; border: none; background: none; color: var(--c-text-2); font-size: 12.5px; }
 .ph-apps button > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

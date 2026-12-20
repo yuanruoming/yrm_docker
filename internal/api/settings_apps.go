@@ -25,11 +25,12 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	body.Name = strings.TrimSpace(body.Name)
-	if body.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "category name required"})
+	name, err := s.checkCategoryName(body.Name, 0)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	body.Name = name
 	created, err := s.store.CreateCategory(body)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create category"})
@@ -50,11 +51,12 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.ID = id
-	body.Name = strings.TrimSpace(body.Name)
-	if body.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "category name required"})
+	name, err := s.checkCategoryName(body.Name, id)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	body.Name = name
 	if err := s.store.UpdateCategory(body); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update category"})
 		return
