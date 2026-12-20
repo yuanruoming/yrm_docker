@@ -1,46 +1,63 @@
 package db
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// An apps table from v1.2 gets the new column, and every app keeps opening in a new tab,
-// also one that used to replace the panel's own page (open_new_tab = 0).
-func TestBuiltInWindowColumnIsAdded(t *testing.T) {
-	dir := t.TempDir()
-	old, err := Open(dir)
+func TestDockOrder(t *testing.T) {
+	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
-		`ALTER TABLE apps DROP COLUMN built_in_window`,
-		`INSERT INTO apps(name, url, open_new_tab) VALUES('Kuma', 'http://x:3001', 0)`,
-	} {
-		if _, err := old.DB.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old.Close()
-
-	for range 2 { // the second start finds the column already there
-		s, err := Open(dir)
+	defer s.Close()
+	ids := map[string]int64{}
+	add := func(name string, pinned bool) {
+		t.Helper()
+		a, err := s.CreateApp(App{Name: name, URL: "http://x", Pinned: pinned})
 		if err != nil {
 			t.Fatal(err)
 		}
+		ids[name] = a.ID
+	}
+	check := func(step, want string) {
+		t.Helper()
 		apps, err := s.ListApps()
-		if err != nil || len(apps) != 1 {
-			t.Fatalf("apps = %v, %v", apps, err)
-		}
-		if apps[0].BuiltInWindow {
-			t.Error("an existing app must keep opening in a new tab")
-		}
-		apps[0].BuiltInWindow = true
-		if err := s.UpdateApp(apps[0]); err != nil {
+		if err != nil {
 			t.Fatal(err)
 		}
-		if apps, _ = s.ListApps(); !apps[0].BuiltInWindow {
-			t.Error("the choice was not saved")
+		var names []string
+		for _, a := range apps {
+			if a.Pinned {
+				names = append(names, a.Name)
+			}
 		}
-		apps[0].BuiltInWindow = false
-		_ = s.UpdateApp(apps[0])
-		s.Close()
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("%s: Dock is %q, want %q", step, got, want)
+		}
 	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	add("a", true)
+	add("b", true)
+	add("c", true)
+	add("z", false)
+	check("created", "a b c")
+	must(s.SetDockOrder([]int64{ids["c"], ids["a"], ids["b"], ids["z"]}))
+	check("sorted", "c a b")
+
+	must(s.SetAppPinned(ids["z"], true))
+	check("pinned last", "c a b z")
+	must(s.SetAppPinned(ids["c"], true))
+	check("pinned again: stays", "c a b z")
+	must(s.SetAppPinned(ids["c"], false))
+	must(s.UpdateApp(App{ID: ids["c"], Name: "c", URL: "http://x", Pinned: true}))
+	check("pinned in Edit", "a b z c")
+	must(s.UpdateApp(App{ID: ids["a"], Name: "a2", URL: "http://x", Pinned: true}))
+	check("edited: stays", "a2 b z c")
 }

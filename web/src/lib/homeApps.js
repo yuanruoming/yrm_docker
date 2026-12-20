@@ -84,7 +84,6 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
           icon: '🌐',
           pinned,
           builtInWindow,
-          sortOrder: 0,
           dockerContainer: c.name,
         }),
       })

@@ -23,7 +23,6 @@ const appForm = reactive({
   categoryId: null,
   pinned: true,
   builtInWindow: false,
-  sortOrder: 0,
   dockerContainer: '',
 })
 
@@ -174,7 +173,6 @@ function add() {
     categoryId: null,
     pinned: true,
     builtInWindow: false,
-    sortOrder: 0,
     dockerContainer: '',
   })
   lastAutoUrl = ''
@@ -193,7 +191,6 @@ function edit(app) {
     categoryId: app.categoryId || null,
     pinned: !!app.pinned,
     builtInWindow: !!app.builtInWindow,
-    sortOrder: app.sortOrder || 0,
     dockerContainer: app.dockerContainer || '',
   })
   lastAutoUrl = app.url
@@ -248,7 +245,6 @@ async function saveApp() {
     categoryId: categoryName.value ? appForm.categoryId : null,
     pinned: appForm.pinned,
     builtInWindow: appForm.builtInWindow,
-    sortOrder: Number(appForm.sortOrder) || 0,
     dockerContainer: appForm.dockerContainer.trim(),
   }
   appError.value = ''

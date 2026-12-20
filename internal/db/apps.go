@@ -26,7 +26,7 @@ type App struct {
 	Icon            string `json:"icon"`
 	Pinned          bool   `json:"pinned"`
 	DockerContainer string `json:"dockerContainer"`
-	SortOrder       int    `json:"sortOrder"`
+	SortOrder       int    `json:"sortOrder"`     // place in the Dock, 0 when not pinned
 	BuiltInWindow   bool   `json:"builtInWindow"` // in a window of the panel instead of a new tab
 }
 
@@ -121,10 +121,21 @@ func (s *Store) ListApps() ([]App, error) {
 	return out, rows.Err()
 }
 
-// CreateApp inserts a new app.
+// A newly pinned app goes to the end of the Dock, a pinned one stays where it is.
+// Parameter: the new pinned.
+const dockPlace = `CASE WHEN NOT ? THEN 0 WHEN pinned THEN sort_order
+	ELSE (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM apps WHERE pinned) END`
+
+// CreateApp inserts a new app; a pinned one goes to the end of the Dock.
 func (s *Store) CreateApp(a App) (App, error) {
 	if a.Icon == "" {
 		a.Icon = "🌐"
+	}
+	a.SortOrder = 0
+	if a.Pinned {
+		if err := s.DB.QueryRow(`SELECT COALESCE(MAX(sort_order), 0) + 1 FROM apps WHERE pinned`).Scan(&a.SortOrder); err != nil {
+			return a, err
+		}
 	}
 	res, err := s.DB.Exec(`
 		INSERT INTO apps(category_id, name, description, url, icon, pinned, docker_container, sort_order, built_in_window)
@@ -138,21 +149,37 @@ func (s *Store) CreateApp(a App) (App, error) {
 	return a, nil
 }
 
-// UpdateApp updates an existing app.
+// UpdateApp updates an existing app. Its place in the Dock is not taken from a.
 func (s *Store) UpdateApp(a App) error {
 	_, err := s.DB.Exec(`
 		UPDATE apps
-		SET category_id = ?, name = ?, description = ?, url = ?, icon = ?, pinned = ?, docker_container = ?, sort_order = ?, built_in_window = ?, updated_at = CURRENT_TIMESTAMP
+		SET category_id = ?, name = ?, description = ?, url = ?, icon = ?, sort_order = `+dockPlace+`, pinned = ?, docker_container = ?, built_in_window = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?`,
-		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), a.DockerContainer, a.SortOrder, boolToInt(a.BuiltInWindow), a.ID,
+		a.CategoryID, a.Name, a.Description, a.URL, a.Icon, boolToInt(a.Pinned), boolToInt(a.Pinned), a.DockerContainer, boolToInt(a.BuiltInWindow), a.ID,
 	)
 	return err
 }
 
 // SetAppPinned toggles whether an app is pinned to the Dock.
 func (s *Store) SetAppPinned(id int64, pinned bool) error {
-	_, err := s.DB.Exec(`UPDATE apps SET pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, boolToInt(pinned), id)
+	_, err := s.DB.Exec(`UPDATE apps SET sort_order = `+dockPlace+`, pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		boolToInt(pinned), boolToInt(pinned), id)
 	return err
+}
+
+// SetDockOrder puts the pinned apps in this order.
+func (s *Store) SetDockOrder(ids []int64) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, id := range ids {
+		if _, err := tx.Exec(`UPDATE apps SET sort_order = ? WHERE id = ? AND pinned`, i+1, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // DeleteApp removes an app.

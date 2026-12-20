@@ -23,6 +23,7 @@ import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
 import { appsChanged, deleteApp } from './lib/homeApps'
 import { categories } from './lib/categories'
+import { useDockDrag } from './lib/dockDrag'
 import { openContextMenu } from './lib/menu'
 import { canEmbed, opensInWindow } from './lib/builtInWindow'
 import { closeAllTabs, hasTab, pruneTabs, selectTab, tabs } from './lib/appTabs'
@@ -85,11 +86,23 @@ const dockApps = computed(() => [
 const dockLabel = ref(null) // { text, x }
 function hoverDock(ev) {
   const btn = ev.pointerType === 'mouse' && ev.target.closest('.dock-btn')
-  if (!btn) return (dockLabel.value = null)
+  if (!btn || dockDragging.value) return (dockLabel.value = null)
   const icon = btn.getBoundingClientRect()
   dockLabel.value = { text: btn.dataset.label, x: icon.left + icon.width / 2 - ev.currentTarget.parentElement.getBoundingClientRect().left }
 }
 watch(dockApps, () => { dockLabel.value = null })
+
+// Apps that are only there while open are not sorted: they have no place to keep.
+const dockDrag = useDockDrag(() => apps.value.filter((a) => a.pinned).map((a) => a.id), async (ids) => {
+  apps.value = [...ids.map((id) => apps.value.find((a) => a.id === id)), ...apps.value.filter((a) => !a.pinned)]
+  try {
+    await apiFetch('/api/apps/dock-order', { method: 'POST', body: JSON.stringify({ ids }) })
+  } catch (e) {
+    toast.error(`Could not save the Dock: ${e.message}`)
+    loadBootstrap()
+  }
+})
+const { settling: dockSettling, dragging: dockDragging } = dockDrag
 
 // Each wallpaper has its own position, zoom and dim (Settings › Personalize › ✎).
 const activeFrame = computed(() => frameOf(settings.value, activeWallpaper.value))
@@ -410,8 +423,8 @@ onUnmounted(() => {
     <div v-if="!isPhone" class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
     <footer v-if="authenticated && !isPhone" class="dock-shell" :class="{ 'over-window': windowOpen }">
-      <div v-if="dockLabel" class="dock-label" :style="{ left: `${dockLabel.x}px` }">{{ dockLabel.text }}</div>
-      <div class="dock" @pointerover="hoverDock" @pointerleave="dockLabel = null" @contextmenu="dockLabel = null" @scroll="dockLabel = null">
+      <div v-if="dockLabel && !dockDragging" class="dock-label" :style="{ left: `${dockLabel.x}px` }">{{ dockLabel.text }}</div>
+      <div class="dock" :class="{ dragging: dockDragging, settling: dockSettling }" @dragstart.prevent @pointerover="hoverDock" @pointerleave="dockLabel = null" @contextmenu="dockLabel = null" @scroll="dockLabel = null">
         <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
           <div class="system-tile all-tile">
@@ -437,7 +450,10 @@ onUnmounted(() => {
           :key="app.id"
           class="dock-btn dock-app"
           :class="{ running: hasTab(app.id) }"
+          :style="dockDrag.styleOf(app.id)"
           :data-label="app.name"
+          :data-sortable="app.pinned || null"
+          @pointerdown="dockDrag.start($event, app.id)"
           @click="launchApp(app)"
           @contextmenu="appContextMenu($event, app)"
         >
@@ -620,6 +636,10 @@ input, textarea, select, [contenteditable="true"], pre, code {
 .dock-btn:hover {
   transform: translateY(-7px) scale(1.14);
 }
+/* The icon being dragged decides what moves, not the one the mouse happens to be over. */
+.dock.dragging .dock-btn { cursor: grabbing; }
+.dock.dragging .dock-btn:not(.dock-app):hover { transform: none; }
+.dock.settling .dock-app { transition: none; }
 .dock-label {
   position: absolute;
   bottom: calc(100% + 8px);
