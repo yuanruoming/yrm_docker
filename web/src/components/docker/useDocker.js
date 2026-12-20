@@ -9,6 +9,7 @@ import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, appsChanged } from '../../lib/homeApps'
 import { domainCandidates, webPort } from '../../lib/webPort'
 import { portUrl } from '../../lib/serverAddress'
+import { allRunning, projectCount } from '../../lib/health'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
 
 // ---------------------------------------------------------------- data
@@ -197,9 +198,7 @@ export async function closeDetail() {
 
 // ---------------------------------------------------------------- project state helpers
 // all = every container is running; Start stays available while only some are.
-export function allRunning(p) {
-  return (p.total || 0) > 0 && p.running === p.total
-}
+export { allRunning, projectCount }
 
 // Services whose container was created from an older version of the YAML.
 // { [projectKey]: ['web', ...] } — filled by checkPending (detail view).

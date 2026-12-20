@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { issueText, summarize } from '../../lib/health'
 import {
-  allRunning, containersOf, portLinks, projectKey, projectStatus, runComposeAction, runContainerAction, updatesOf,
+  allRunning, containersOf, portLinks, projectCount, projectKey, projectStatus, runComposeAction, runContainerAction, updatesOf,
 } from '../docker/useDocker'
 
 /** Keys of the projects and containers that are being started or stopped. */
@@ -27,7 +27,7 @@ export function projectRow(p) {
   if (issue) return { title: p.name, dot: 'bad', sub: issueText(issue), bad: true }
   const { cls, label } = projectStatus(p)
   const ports = [...new Set(list.flatMap(portLinks).filter((l) => l.href).map((l) => `:${l.label.split('→')[0]}`))]
-  const parts = [p.running ? `${label} · ${p.running}/${p.total}` : label]
+  const parts = [p.running ? `${label} · ${projectCount(p)}` : label]
   if (p.running && ports.length) parts.push(ports.slice(0, 2).join(' ') + (ports.length > 2 ? ` +${ports.length - 2}` : ''))
   return { title: p.name, dot: cls, sub: parts.join(' · '), note: updatesOf(p).length ? 'Update' : '' }
 }

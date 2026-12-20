@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { homeStatus, issueText, sortForHome, summarize } from './health.js'
+import { allRunning, homeStatus, issueText, projectCount, sortForHome, summarize } from './health.js'
 
 const up = { name: 'up', state: 'running', status: 'Up 2 hours' }
 const stopped = { name: 'whoami', state: 'exited', status: 'Exited (2) 5 minutes ago', manualStop: true }
@@ -24,6 +24,12 @@ test('crashed, unhealthy and never started are listed', () => {
   assert.deepEqual(h.issues.map((c) => c.name), ['crasher', 'db', 'web'])
   assert.deepEqual(h.issues.map(issueText), ['Crashed (exit code 1)', 'Unhealthy', 'Created, never started'])
   assert.equal(summarize([up, created]).level, 'warn')
+})
+
+test('a finished one-off container is not missing', () => {
+  const p = (running, finished, total) => ({ running, finished, total })
+  assert.deepEqual([p(1, 1, 2), p(2, 0, 2), p(1, 0, 2), p(1, 1, 3), p(0, 1, 1), p(0, 0, 0)].map(allRunning), [true, true, false, false, false, false])
+  assert.deepEqual([p(1, 1, 2), p(1, 1, 3), p(0, 1, 2)].map(projectCount), ['1/1', '1/2', '0/2'])
 })
 
 test('phone home: what matters comes first', () => {

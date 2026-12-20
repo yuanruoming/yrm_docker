@@ -13,7 +13,7 @@ import { PROJECT_TABS as TABS, useProject } from './useProject'
 import {
   view, projectStatus, containerStatus, portLinks, externalHint,
   composeMenu, runComposeAction, runServiceAction, openContainer, formatMem,
-  allRunning, addToHomeItem,
+  allRunning, projectCount, addToHomeItem,
 } from './useDocker'
 import { openContextMenu } from '../../lib/menu'
 
@@ -72,7 +72,7 @@ function showTerminal(c) {
       <div class="c-meta">
         <div class="c-title">
           <span class="dt-name">{{ p.name }}</span>
-          <span class="pill" :class="projectStatus(p).cls"><i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template></span>
+          <span class="pill" :class="projectStatus(p).cls"><i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ projectCount(p) }}</template></span>
           <span v-if="p.self" class="badge compose">This app</span>
           <span v-if="!p.dir" class="badge">External</span>
           <button

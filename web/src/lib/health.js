@@ -42,9 +42,13 @@ export function summarize(list) {
   return { ...out, level: 'ok', title: 'Healthy', detail }
 }
 
-// ---- Home page of the phone layout ----
+/** Everything that is meant to run does. Containers that finished their job are not missing. */
+export const allRunning = (p) => p.running > 0 && p.running + (p.finished || 0) >= p.total
 
-const needsStart = (p) => !p.total || p.running < p.total
+/** "2/3" for the status pill. */
+export const projectCount = (p) => `${p.running || 0}/${p.running ? p.total - (p.finished || 0) : p.total}`
+
+// ---- Home page of the phone layout ----
 
 /** One line for everything: { level: '' | bad, text }. Stopped on purpose is not a problem. */
 export function homeStatus(projects, list) {
@@ -56,6 +60,6 @@ export function homeStatus(projects, list) {
 
 /** Broken projects first, then stopped ones, then the rest by name. */
 export function sortForHome(projects, containersOf) {
-  const rank = (p) => (containersOf(p).some((c) => isAbnormal(c) || neverStarted(c)) ? 0 : needsStart(p) ? 1 : 2)
+  const rank = (p) => (containersOf(p).some((c) => isAbnormal(c) || neverStarted(c)) ? 0 : allRunning(p) ? 2 : 1)
   return projects.map((p) => [rank(p), p]).sort(([a, p], [b, q]) => a - b || p.name.localeCompare(q.name)).map(([, p]) => p)
 }

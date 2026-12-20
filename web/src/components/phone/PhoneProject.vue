@@ -15,7 +15,7 @@ import { issueText, summarize } from '../../lib/health'
 import { busy, toggleProject } from './run'
 import { useProject } from '../docker/useProject'
 import {
-  allRunning, composeMenu, containerContextMenu, containerStatus, externalHint, formatMem, openContainer, portLinks,
+  allRunning, projectCount, composeMenu, containerContextMenu, containerStatus, externalHint, formatMem, openContainer, portLinks,
   projectKey, projectStatus, runComposeAction, view,
 } from '../docker/useDocker'
 
@@ -30,7 +30,7 @@ const {
 
 const summary = computed(() => {
   const { label } = projectStatus(p.value)
-  const parts = [p.value.total ? `${label} · ${p.value.running}/${p.value.total}` : label]
+  const parts = [p.value.total ? `${label} · ${projectCount(p.value)}` : label]
   if (running.value && totals.value.has) parts.push(`CPU ${totals.value.cpu.toFixed(1)}%`, formatMem(totals.value.mem))
   return parts.join(' · ')
 })

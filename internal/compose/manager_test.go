@@ -125,6 +125,25 @@ func TestResolveFile(t *testing.T) {
 	}
 }
 
+func TestSetCounts(t *testing.T) {
+	for _, c := range []struct {
+		running, finished, total int
+		want                     string
+	}{
+		{2, 0, 2, "running"},
+		{1, 1, 2, "running"},
+		{1, 0, 2, "partial"},
+		{1, 1, 3, "partial"},
+		{0, 0, 2, "stopped"},
+		{0, 1, 1, "stopped"},
+	} {
+		var p Project
+		if p.SetCounts(c.running, c.finished, c.total); p.Status != c.want {
+			t.Errorf("%d running, %d finished of %d: %s, want %s", c.running, c.finished, c.total, p.Status, c.want)
+		}
+	}
+}
+
 func TestContainerNames(t *testing.T) {
 	got, err := containerNames([]byte(`{"name":"blog","services":{"web":{"container_name":"my-blog"},"db":{}}}`))
 	if err != nil || len(got) != 2 || got[0] != "blog-db-1" || got[1] != "my-blog" {

@@ -348,6 +348,15 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (map[string]an
 	return raw, nil
 }
 
+// RestartPolicy returns "no", "on-failure", "always" or "unless-stopped".
+func (c *Client) RestartPolicy(ctx context.Context, id string) (string, error) {
+	var d struct {
+		HostConfig struct{ RestartPolicy struct{ Name string } }
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/json", nil, &d)
+	return d.HostConfig.RestartPolicy.Name, err
+}
+
 // OpenLogsStream opens a follow log stream and indicates whether the container uses TTY.
 func (c *Client) OpenLogsStream(ctx context.Context, id string, tail int, since string) (io.ReadCloser, bool, error) {
 	insp, err := c.InspectContainer(ctx, id)

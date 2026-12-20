@@ -29,11 +29,26 @@ type Project struct {
 	Status  string `json:"status"` // running | partial | stopped
 	Running int    `json:"running"`
 	Total   int    `json:"total"`
+	// Finished containers did their job and ended normally; they are part of Total.
+	Finished int `json:"finished,omitempty"`
 	// Self marks the project that contains the yrm_docker container itself.
 	Self bool `json:"self,omitempty"`
 	// ConfigFiles is the host-side compose file path (from container labels);
 	// shown for external projects whose directory is not mounted.
 	ConfigFiles string `json:"configFiles,omitempty"`
+}
+
+// SetCounts fills in the numbers and the status that follows from them.
+func (p *Project) SetCounts(running, finished, total int) {
+	p.Running, p.Finished, p.Total = running, finished, total
+	switch {
+	case running == 0:
+		p.Status = "stopped"
+	case running+finished == total:
+		p.Status = "running"
+	default:
+		p.Status = "partial"
+	}
 }
 
 // DirEntry represents a subdirectory for the DSM-style folder browser.

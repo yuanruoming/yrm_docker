@@ -2,9 +2,10 @@
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
+import UsageCells from './UsageCells.vue'
 import {
   composeProjects, containersOf, projectKey, projectStatus, portLinks,
-  composeMenu, composeContextMenu, runComposeAction, openProject, allRunning, updatesOf,
+  composeMenu, composeContextMenu, runComposeAction, openProject, allRunning, projectCount, updatesOf,
 } from './useDocker'
 
 const props = defineProps({ query: { type: String, default: '' } })
@@ -37,7 +38,7 @@ function projectPorts(p) {
             <div class="c-title">
               <span class="c-name">{{ p.name }}</span>
               <span class="pill" :class="projectStatus(p).cls">
-                <i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ p.running }}/{{ p.total }}</template>
+                <i></i>{{ projectStatus(p).label }}<template v-if="p.total"> · {{ projectCount(p) }}</template>
               </span>
               <span v-if="p.self" class="badge compose">This app</span>
               <span v-if="!p.dir" class="badge">External</span>
@@ -48,6 +49,7 @@ function projectPorts(p) {
           <div v-if="!p.self" class="ports" @click.stop>
             <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
           </div>
+          <UsageCells :list="containersOf(p)" />
           <div class="item-actions" @click.stop>
             <template v-if="!p.self">
               <button v-if="!allRunning(p)" class="prim-btn start" @click="runComposeAction(p, 'up')">

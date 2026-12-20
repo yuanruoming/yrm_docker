@@ -17,6 +17,14 @@ let source = null
 let users = 0
 let closeTimer = 0
 
+/** CPU and memory of these containers together, null when there are no numbers. */
+export function usageOf(list) {
+  const stats = list.filter((c) => c.state === 'running').map((c) => statsById.value[c.id]).filter(Boolean)
+  if (!stats.length) return null
+  const sum = (key) => stats.reduce((n, st) => n + (st[key] || 0), 0)
+  return { cpu: sum('cpuPercent'), mem: sum('memUsage') }
+}
+
 function pushSample(listRef, v) {
   const next = listRef.value.length >= HOST_WINDOW ? listRef.value.slice(1) : listRef.value.slice()
   next.push(v)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"yrm_docker/internal/compose"
+	"yrm_docker/internal/docker"
 )
 
 type flushWriter struct {
@@ -73,6 +74,17 @@ func (s *Server) handleComposeMkdir(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"path": target})
 }
 
+// finished reports whether a container did its one job and ended normally, such as a
+// database migration. One that Docker keeps running was stopped by somebody instead,
+// also when that happened while the panel was not there to see it.
+func (s *Server) finished(ctx context.Context, c docker.ContainerSummary) bool {
+	if c.State != "exited" || !strings.HasPrefix(c.Status, "Exited (0)") || s.stops.Has(c.ID) {
+		return false
+	}
+	policy, err := s.docker.RestartPolicy(ctx, c.ID)
+	return err == nil && policy != "always" && policy != "unless-stopped"
+}
+
 func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 	projects, err := s.compose.ScanProjects()
 	if err != nil {
@@ -86,6 +98,7 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 
 	type counts struct {
 		running     int
+		finished    int
 		total       int
 		configFiles string
 	}
@@ -102,6 +115,8 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.State == "running" {
 			cur.running++
+		} else if s.finished(ctx, c) {
+			cur.finished++
 		}
 		byProject[p] = cur
 	}
@@ -111,15 +126,7 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 		pName := projects[i].Name
 		seen[pName] = true
 		if c, ok := byProject[pName]; ok && c.total > 0 {
-			projects[i].Running = c.running
-			projects[i].Total = c.total
-			if c.running == c.total {
-				projects[i].Status = "running"
-			} else if c.running > 0 {
-				projects[i].Status = "partial"
-			} else {
-				projects[i].Status = "stopped"
-			}
+			projects[i].SetCounts(c.running, c.finished, c.total)
 		}
 	}
 
@@ -128,21 +135,9 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 		if seen[pName] {
 			continue
 		}
-		status := "stopped"
-		if c.running == c.total && c.total > 0 {
-			status = "running"
-		} else if c.running > 0 {
-			status = "partial"
-		}
-		projects = append(projects, compose.Project{
-			Name:        pName,
-			Dir:         "",
-			File:        "",
-			Status:      status,
-			Running:     c.running,
-			Total:       c.total,
-			ConfigFiles: c.configFiles,
-		})
+		p := compose.Project{Name: pName, ConfigFiles: c.configFiles}
+		p.SetCounts(c.running, c.finished, c.total)
+		projects = append(projects, p)
 	}
 
 	if self, err := s.docker.Self(ctx); err == nil && self.ComposeProject != "" {

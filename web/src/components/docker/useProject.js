@@ -3,7 +3,7 @@ import { apiFetch } from '../../lib/api'
 import { confirmYaml } from '../../lib/composeCheck'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
-import { useLiveStats } from './liveStats'
+import { usageOf, useLiveStats } from './liveStats'
 import {
   view, loadData, containersOf, checkPending, pendingOf, setLeaveGuard, clearLeaveGuard, updatesOf,
 } from './useDocker'
@@ -154,14 +154,8 @@ export function useProject(project, active) {
   // ---- live usage per service ----
   const stats = useLiveStats(() => active() && tab.value === 'info' && running.value)
   const totals = computed(() => {
-    let cpu = 0
-    let mem = 0
-    let has = false
-    for (const c of members.value) {
-      const st = stats.value[c.id]
-      if (st) { has = true; cpu += st.cpuPercent || 0; mem += st.memUsage || 0 }
-    }
-    return { cpu, mem, has }
+    const u = usageOf(members.value)
+    return { cpu: 0, mem: 0, ...u, has: !!u }
   })
 
   // ---- Terminal: which service to open a shell in ----

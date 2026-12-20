@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
+import UsageCells from './UsageCells.vue'
 import {
   containers, composeProjects, containerStatus, portLinks, containerMenu, isSelf, containerContextMenu,
   runContainerAction, openContainer, openProject,
@@ -45,6 +46,7 @@ function goProject(c) {
               <span v-else class="port muted">{{ pl.label }}</span>
             </template>
           </div>
+          <UsageCells :list="[c]" />
           <div class="item-actions" @click.stop>
             <template v-if="!isSelf(c)">
               <button v-if="c.state !== 'running'" class="prim-btn start" @click="runContainerAction(c, 'start')"><Icon name="play" :size="12" /><span>Start</span></button>
