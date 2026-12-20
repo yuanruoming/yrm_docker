@@ -60,7 +60,7 @@ watch(() => [props.open, activeTab.value], async () => {
     </template>
     <div class="aw-page">
       <template v-for="t in shownTabs" :key="t.id">
-        <AppFrame v-if="t.loaded" :key="`${rounds[t.id] || 0} ${t.app.url}`" :app="t.app" :shown="open && t.id === activeTab" @open-tab="openInBrowser" />
+        <AppFrame v-if="t.loaded" :key="`${rounds[t.id] || 0} ${t.app.url}`" :url="t.app.url" :shown="open && t.id === activeTab" />
       </template>
     </div>
   </WindowShell>

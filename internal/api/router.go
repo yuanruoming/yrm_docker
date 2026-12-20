@@ -101,7 +101,6 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 
 			protected.Post("/apps", s.handleCreateApp)
 			protected.Get("/apps/status", s.handleAppStatus)
-			protected.Get("/apps/{id}/embed", s.handleAppEmbed)
 			protected.Put("/apps/{id}", s.handleUpdateApp)
 			protected.Post("/apps/{id}/pin", s.handleSetAppPin)
 			protected.Delete("/apps/{id}", s.handleDeleteApp)
