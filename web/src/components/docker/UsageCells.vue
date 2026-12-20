@@ -9,7 +9,7 @@ const usage = computed(() => usageOf(props.list))
 </script>
 
 <template>
-  <div class="usage">
+  <div class="card-usage">
     <span>{{ usage ? `${usage.cpu.toFixed(1)}%` : '—' }}</span>
     <span>{{ usage ? formatMem(usage.mem) : '—' }}</span>
   </div>

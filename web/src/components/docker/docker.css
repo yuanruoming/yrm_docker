@@ -202,10 +202,10 @@
 }
 .dk .c-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk .item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-.dk .usage { flex: none; display: grid; grid-template-columns: 54px 64px; gap: 8px; text-align: right; font-size: 12px; color: var(--c-text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dk .usage + .item-actions { width: 110px; justify-content: flex-end; } /* as wide without Start / Stop */
+.dk .card-usage { flex: none; display: grid; grid-template-columns: 54px 64px; gap: 8px; text-align: right; font-size: 12px; color: var(--c-text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dk .card-usage + .item-actions { width: 110px; justify-content: flex-end; } /* as wide without Start / Stop */
 .dk .ct-page { container-type: inline-size; }
-@container (max-width: 640px) { .dk .usage { display: none; } } /* a tablet: the name matters more */
+@container (max-width: 640px) { .dk .card-usage { display: none; } } /* a tablet: the name matters more */
 .dk .pill {
   display: inline-flex;
   align-items: center;
