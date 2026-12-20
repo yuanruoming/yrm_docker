@@ -84,13 +84,33 @@ const dockApps = computed(() => [
 
 // The name above the icon under the mouse. Outside .dock, which cuts off what leaves it.
 const dockLabel = ref(null) // { text, x }
+let hovered = null
+let labelTimer = 0
+// It waits until the mouse stays on an icon; once there, it goes along to the next ones.
 function hoverDock(ev) {
-  const btn = ev.pointerType === 'mouse' && ev.target.closest('.dock-btn')
-  if (!btn || dockDragging.value) return (dockLabel.value = null)
+  if (ev.pointerType !== 'mouse') return
+  const btn = ev.target.closest('.dock-btn')
+  if (btn === hovered) return
+  hovered = btn
+  clearTimeout(labelTimer)
+  if (!btn) {
+    labelTimer = setTimeout(hideDockLabel, 150) // the gap between two icons
+    return
+  }
   const icon = btn.getBoundingClientRect()
-  dockLabel.value = { text: btn.dataset.label, x: icon.left + icon.width / 2 - ev.currentTarget.parentElement.getBoundingClientRect().left }
+  const label = { text: btn.dataset.label, x: icon.left + icon.width / 2 - ev.currentTarget.parentElement.getBoundingClientRect().left }
+  if (dockLabel.value) dockLabel.value = label
+  else labelTimer = setTimeout(() => { dockLabel.value = label }, 300)
 }
-watch(dockApps, () => { dockLabel.value = null })
+function hideDockLabel() {
+  clearTimeout(labelTimer)
+  dockLabel.value = null
+}
+function leaveDock() {
+  hovered = null
+  hideDockLabel()
+}
+watch(dockApps, hideDockLabel)
 
 // Apps that are only there while open are not sorted: they have no place to keep.
 const dockDrag = useDockDrag(() => apps.value.filter((a) => a.pinned).map((a) => a.id), async (ids) => {
@@ -423,8 +443,10 @@ onUnmounted(() => {
     <div v-if="!isPhone" class="wallpaper-dim" :style="{ opacity: dimOpacity }"></div>
 
     <footer v-if="authenticated && !isPhone" class="dock-shell" :class="{ 'over-window': windowOpen }">
-      <div v-if="dockLabel && !dockDragging" class="dock-label" :style="{ left: `${dockLabel.x}px` }">{{ dockLabel.text }}</div>
-      <div class="dock" :class="{ dragging: dockDragging, settling: dockSettling }" @dragstart.prevent @pointerover="hoverDock" @pointerleave="dockLabel = null" @contextmenu="dockLabel = null" @scroll="dockLabel = null">
+      <Transition name="dock-label">
+        <div v-if="dockLabel && !dockDragging" class="dock-label" :style="{ left: `${dockLabel.x}px` }">{{ dockLabel.text }}</div>
+      </Transition>
+      <div class="dock" :class="{ dragging: dockDragging, settling: dockSettling }" @dragstart.prevent @pointerover="hoverDock" @pointerleave="leaveDock" @pointerdown="hideDockLabel" @scroll="hideDockLabel">
         <!-- Launchpad (3x3 grid) -->
         <button class="dock-btn" data-label="ALL" @click="toggleLaunchpad">
           <div class="system-tile all-tile">
@@ -634,7 +656,7 @@ input, textarea, select, [contenteditable="true"], pre, code {
 }
 .dock-app.running::before { opacity: 1; }
 .dock-btn:hover {
-  transform: translateY(-7px) scale(1.14);
+  transform: translateY(-4px) scale(1.08); /* stays inside .dock, which cuts off the rest */
 }
 /* The icon being dragged decides what moves, not the one the mouse happens to be over. */
 .dock.dragging .dock-btn { cursor: grabbing; }
@@ -642,20 +664,27 @@ input, textarea, select, [contenteditable="true"], pre, code {
 .dock.settling .dock-app { transition: none; }
 .dock-label {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 12px);
   transform: translateX(-50%);
-  max-width: 240px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: rgba(15, 19, 30, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 6px 13px;
+  border-radius: 10px;
+  background: rgba(38, 45, 62, 0.78);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   color: #fff;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
   white-space: nowrap;
   pointer-events: none;
+  transition: left 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease, transform 0.15s ease;
 }
+.dock-label-enter-from { opacity: 0; transform: translate(-50%, 5px); }
+.dock-label-leave-active { transition-duration: 0.1s; }
+.dock-label-leave-to { opacity: 0; }
 /* An icon grows in and out, and the Dock widens with it: -10px takes the gap along. */
 .dock-app-enter-active, .dock-app-leave-active {
   transition: width 0.22s ease, margin 0.22s ease, opacity 0.22s ease, transform 0.22s ease;
@@ -668,7 +697,7 @@ input, textarea, select, [contenteditable="true"], pre, code {
   transform: scale(0.3);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dock-app-enter-active, .dock-app-leave-active { transition: none; }
+  .dock-app-enter-active, .dock-app-leave-active, .dock-label { transition: none; }
 }
 .system-tile {
   width: 46px;
