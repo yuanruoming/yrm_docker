@@ -3,6 +3,7 @@ import { apiFetch } from './api'
 import { confirmDialog } from './confirm'
 import { portUrl } from './serverAddress'
 import { toast } from './toast'
+import { webPort } from './webPort'
 
 // Bumped whenever apps change, so App.vue loads them again.
 export const appsChanged = ref(0)
@@ -26,24 +27,8 @@ export async function deleteApp(app) {
   return true
 }
 
-// Container ports that are databases / brokers, not web pages.
-const NON_WEB_PORTS = new Set([
-  1433, 1521, 1883, 2181, 3306, 5432, 5672, 5984, 6379, 8086, 9042, 9092, 9200, 9300, 11211, 27017, 33060,
-])
-
 // Generic service names: the page <title> is a better app name for these.
 const GENERIC = new Set(['app', 'web', 'server', 'frontend', 'ui', 'main', 'service', 'site', 'www', 'http', 'nginx'])
-
-// First published TCP port that looks like a web page, or ''.
-export function webPort(c) {
-  for (const p of c.ports || []) {
-    const m = /^(\d+)→(\d+)\/tcp$/.exec(p)
-    if (!m) continue
-    if (NON_WEB_PORTS.has(Number(m[1])) || NON_WEB_PORTS.has(Number(m[2]))) continue
-    return m[1]
-  }
-  return ''
-}
 
 // "uptime-kuma" → "Uptime Kuma"
 export function prettyName(s) {
@@ -67,9 +52,9 @@ export async function lookupIcon(url, name, image, container = '') {
 // Create home apps for containers that serve a web page.
 // Skips containers without a web port and ones already linked to an app.
 // address: { container, url } gives one container its own address; it needs no web port.
-// Not pinned: the Launchpad has them, and the Dock shows an app while it is open.
+// Not pinned by default: the Launchpad has them, and the Dock shows an app while it is open.
 // Returns { created: [app], skipped: [{ name, reason }] } and shows one toast with Undo.
-export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, address = null } = {}) {
+export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, pinned = false, address = null } = {}) {
   const created = []
   const skipped = []
   let existing = []
@@ -97,7 +82,7 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
           name: prettyName(base),
           url,
           icon: '🌐',
-          pinned: false,
+          pinned,
           builtInWindow,
           sortOrder: 0,
           dockerContainer: c.name,

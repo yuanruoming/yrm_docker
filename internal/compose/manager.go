@@ -3,6 +3,7 @@ package compose
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -343,6 +345,43 @@ func (m *Manager) ConfigHashes(ctx context.Context, dir, filename string) (map[s
 		}
 	}
 	return hashes, nil
+}
+
+// ContainerNames returns the names compose would give the project's containers.
+func (m *Manager) ContainerNames(ctx context.Context, dir string) ([]string, error) {
+	filename, err := m.resolveFile(dir, "")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", filename, "config", "--format", "json")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	return containerNames(out)
+}
+
+func containerNames(config []byte) ([]string, error) {
+	var c struct {
+		Name     string `json:"name"`
+		Services map[string]struct {
+			ContainerName string `json:"container_name"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(config, &c); err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for service, s := range c.Services {
+		if s.ContainerName != "" {
+			names = append(names, s.ContainerName)
+		} else {
+			names = append(names, c.Name+"-"+service+"-1")
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 var (

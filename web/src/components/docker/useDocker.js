@@ -6,7 +6,8 @@ import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
 import { isPhone, onScreen } from '../../lib/phone'
-import { addContainersToHome, webPort } from '../../lib/homeApps'
+import { addContainersToHome, appsChanged } from '../../lib/homeApps'
+import { domainCandidates, webPort } from '../../lib/webPort'
 import { portUrl } from '../../lib/serverAddress'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
 
@@ -297,19 +298,19 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
     await addContainersToHome(list, {
       silentWhenNone: true,
       builtInWindow: home.builtInWindow,
+      pinned: home.pinned,
       address: container ? { container, url: home.url } : null,
     })
   }
 }
 
 // The domain from New Compose belongs to one service. With several candidates only the
-// user knows which. Resolves to a container name, '' = skipped.
+// user knows which. Resolves to a container name, '' = none of them.
 export const domainPick = reactive({ open: false, url: '', options: [], choice: '' })
 let domainPicked = null
 
 function domainContainer(url, list) {
-  const web = list.filter((c) => webPort(c))
-  const options = web.length ? web : list // behind a proxy a service needs no published port
+  const options = domainCandidates(list).map(({ container: c, port }) => ({ name: c.name, label: c.composeService || c.name, port }))
   if (options.length < 2) return options[0]?.name || ''
   hideTask() // it would cover the question
   Object.assign(domainPick, { open: true, url, options, choice: options[0].name })
@@ -523,6 +524,7 @@ async function followStream(kind, subtitle, quiet, open) {
     ? summarizeError(t.output)
     : kind === 'update' ? summarizeUpdate(t.output) : def.say[1]
   finishTask(t)
+  if (ok && kind === 'delete') appsChanged.value++ // its apps went with it
   await loadData()
   return ok
 }
@@ -553,11 +555,31 @@ export async function runComposeAction(p, action) {
   if (action === 'build' || action === 'up' || action === 'update') checkPending(p)
 }
 
-// Delete: down (+ named volumes if chosen) and remove the project folder.
-export const deleteDialog = reactive({ open: false, project: null, volumes: false })
+// Delete: down (+ named volumes if chosen), remove the project folder and its Home apps.
+export const deleteDialog = reactive({ open: false, project: null, volumes: false, apps: [] })
 
-export function openDeleteProject(p) {
-  Object.assign(deleteDialog, { open: true, project: p, volumes: false })
+export async function openDeleteProject(p) {
+  const apps = await linkedApps(p) // first, so the dialog does not grow after it opened
+  Object.assign(deleteDialog, { open: true, project: p, volumes: false, apps })
+}
+
+// Home apps linked to the project's containers. After Down there are none to look at, so
+// the names come from the compose file.
+async function linkedApps(p) {
+  try {
+    const apps = ((await apiFetch('/api/bootstrap')).apps || []).filter((a) => a.dockerContainer)
+    if (!apps.length) return []
+    let names = containersOf(p).map((c) => c.name)
+    if (!names.length) {
+      names = (await apiFetch(`/api/docker/compose/container-names?dir=${encodeURIComponent(p.dir)}`)).names || []
+      const taken = new Set(containers.value.map((c) => c.name)) // another project uses the name now
+      names = names.filter((n) => !taken.has(n))
+    }
+    const own = new Set(names.map((n) => n.toLowerCase()))
+    return apps.filter((a) => own.has(a.dockerContainer.toLowerCase()))
+  } catch {
+    return [] // e.g. invalid YAML; the project can still be deleted
+  }
 }
 
 export async function deleteProject() {
@@ -565,7 +587,7 @@ export async function deleteProject() {
   if (!p) return
   deleteDialog.open = false
   if (view.value?.kind === 'project' && view.value.key === projectKey(p)) view.value = null
-  await streamTask('delete', p.name, '/api/docker/compose/delete', { dir: p.dir, project: p.name, volumes: deleteDialog.volumes })
+  await streamTask('delete', p.name, '/api/docker/compose/delete', { dir: p.dir, project: p.name, volumes: deleteDialog.volumes, apps: deleteDialog.apps.map((a) => a.id) })
 }
 
 // One service of a project. Uses compose (so a container stuck in "Created" is recreated);

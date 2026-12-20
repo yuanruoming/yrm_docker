@@ -124,3 +124,10 @@ func TestResolveFile(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerNames(t *testing.T) {
+	got, err := containerNames([]byte(`{"name":"blog","services":{"web":{"container_name":"my-blog"},"db":{}}}`))
+	if err != nil || len(got) != 2 || got[0] != "blog-db-1" || got[1] != "my-blog" {
+		t.Errorf("containerNames = %v, %v", got, err)
+	}
+}

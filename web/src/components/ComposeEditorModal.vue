@@ -172,13 +172,14 @@ function hasBuildSection(yamlText) {
 const addToHome = ref(true)
 const domain = ref('') // optional: the address it will have behind the reverse proxy
 const builtInWindow = ref(false)
+const pinned = ref(false)
 
 const yamlRef = ref(null)
 const checking = ref('') // '' | 'save' | 'start'
 
 async function submit(start) {
   if (checking.value) return
-  const home = start && props.isNew && addToHome.value ? { url: domainUrl(domain.value), builtInWindow: builtInWindow.value } : null
+  const home = start && props.isNew && addToHome.value ? { url: domainUrl(domain.value), builtInWindow: builtInWindow.value, pinned: pinned.value } : null
   errorMsg.value = home?.url === null ? 'This is not a domain: ' + domain.value.trim() : ''
   if (errorMsg.value) return
   if (existing.value && existing.value.dir === form.dir.trim().replace(/\/+$/, '') && !(await confirmDialog({
@@ -229,6 +230,7 @@ watch(() => props.open, (val) => {
   pane.value = 'yaml'
   domain.value = ''
   builtInWindow.value = false
+  pinned.value = false
   varsSource.value = ''
   for (const k of Object.keys(envVals)) delete envVals[k]
   revealed.value = new Set()
@@ -319,6 +321,10 @@ watch(() => props.open, (val) => {
         <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
           <input v-model="builtInWindow" type="checkbox" :disabled="!addToHome" />
           <span>Open in built-in window</span>
+        </label>
+        <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
+          <input v-model="pinned" type="checkbox" :disabled="!addToHome" />
+          <span>Pin to Dock</span>
         </label>
       </div>
 

@@ -82,12 +82,13 @@ function closeEditor() {
     <div class="cu-list dp-list">
       <label v-for="c in domainPick.options" :key="c.name" class="cu-row">
         <input v-model="domainPick.choice" type="radio" name="domain-service" :value="c.name" />
-        <span class="cu-meta cu-name">{{ c.composeService || c.name }}</span>
+        <span class="cu-meta cu-name">{{ c.label }}</span>
+        <span v-if="c.port" class="cu-size">Port {{ c.port }}</span>
       </label>
     </div>
     <template #footer>
-      <button type="button" class="btn" @click="pickDomain('')">Skip</button>
-      <button type="submit" class="btn primary">Add to Home</button>
+      <button type="button" class="btn" @click="pickDomain('')">No Domain</button>
+      <button type="submit" class="btn primary">Use Domain</button>
     </template>
   </BaseModal>
 
@@ -96,6 +97,7 @@ function closeEditor() {
     <p class="form-hint del-text">Containers and networks will be removed, and the project folder will be deleted:</p>
     <code class="del-path">{{ deleteDialog.project?.dir }}</code>
     <p class="form-hint del-warn">Everything inside this folder, including data the containers stored there, is deleted. This cannot be undone.</p>
+    <p v-if="deleteDialog.apps.length" class="form-hint del-text">Also removed from Home: {{ deleteDialog.apps.map((a) => a.name).join(', ') }}</p>
     <label class="check">
       <input v-model="deleteDialog.volumes" type="checkbox" />
       <span>Also delete named volumes</span>

@@ -263,12 +263,13 @@ func (s *Server) handleComposeAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleComposeDelete shuts a project down (optionally with its named volumes)
-// and deletes its folder. Streams output like other compose actions.
+// and deletes its folder and the given Home apps. Streams output like other compose actions.
 func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Dir     string `json:"dir"`
-		Project string `json:"project"`
-		Volumes bool   `json:"volumes"`
+		Dir     string  `json:"dir"`
+		Project string  `json:"project"`
+		Volumes bool    `json:"volumes"`
+		Apps    []int64 `json:"apps"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -300,8 +301,28 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 			return
 		}
+		// Here and not in the page, which may be closed by now.
+		for _, id := range body.Apps {
+			if err := s.store.DeleteApp(id); err != nil {
+				_, _ = fmt.Fprintf(fw, "\n[error] the project is deleted, but not its Home apps: %v\n", err)
+				return
+			}
+		}
 		_, _ = fmt.Fprintln(fw, "\n[done]")
 	})
+}
+
+// handleComposeContainerNames returns the names the project's containers would get.
+func (s *Server) handleComposeContainerNames(w http.ResponseWriter, r *http.Request) {
+	dir := filepath.Clean(strings.TrimSpace(r.URL.Query().Get("dir")))
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	names, err := s.compose.ContainerNames(ctx, dir)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"names": names})
 }
 
 // handleComposeHashes returns the current config hash of each service, so the

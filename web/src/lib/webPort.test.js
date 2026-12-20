@@ -1,0 +1,20 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { domainCandidates, webPort } from './webPort.js'
+
+const names = (list) => domainCandidates(list).map((x) => [x.container.name, x.port])
+
+test('webPort skips databases and unpublished ports', () => {
+  assert.equal(webPort({ ports: ['3306→3306/tcp', '8080→80/tcp'] }), '8080')
+  assert.equal(webPort({ ports: ['80/tcp', '53→53/udp'] }), '')
+})
+
+test('domainCandidates', () => {
+  const mysql = { name: 'mysql', ports: ['3306/tcp', '33060/tcp'] }
+  assert.deepEqual(names([mysql, { name: 'pma', ports: ['8080→80/tcp'] }]), [['pma', '8080']])
+  // Only reachable through a proxy
+  assert.deepEqual(names([mysql, { name: 'pma', ports: ['80/tcp'] }]), [['pma', '80']])
+  assert.deepEqual(names([{ ...mysql, ports: ['3306→3306/tcp'] }, { name: 'pma', ports: ['80/tcp'] }]), [['pma', '80']])
+  // Nothing to go by, e.g. host networking
+  assert.deepEqual(names([{ name: 'a', ports: [] }, { name: 'b' }]), [['a', ''], ['b', '']])
+})
