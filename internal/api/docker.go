@@ -159,6 +159,12 @@ func (s *Server) handleDockerExecWS(w http.ResponseWriter, r *http.Request) {
 	// Container TTY -> WebSocket
 	go func() {
 		defer cancel()
+		// The loop below only notices that the shell ended when the socket closes.
+		defer func() {
+			bye := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
+			_ = wsConn.WriteControl(websocket.CloseMessage, bye, time.Now().Add(time.Second))
+			_ = wsConn.Close()
+		}()
 		buf := make([]byte, 4096)
 		for {
 			n, err := br.Read(buf)
