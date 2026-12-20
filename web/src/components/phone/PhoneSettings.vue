@@ -75,23 +75,19 @@ async function signOutAll() {
         <button v-if="page === 'apps'" class="ps-btn" aria-label="Add App" @click="emit('add-app')"><Icon name="plus" :size="22" /></button>
       </template>
 
-      <template v-if="page === 'apps'">
-      <div class="pu-list">
+      <div v-if="page === 'apps'" class="pu-list">
         <div v-for="a in apps" :key="a.id" class="st-app" @click="emit('edit-app', a)" @contextmenu="emit('app-context', $event, a)">
           <AppIcon :icon="a.icon" :name="a.name" :size="38" />
           <PhoneRow :title="a.name" :sub="a.url" go />
         </div>
         <div v-if="!apps.length" class="pu-empty">No apps yet.</div>
       </div>
-      <div class="pu-list st-gap">
-        <PhoneRow title="Server address" :value="serverAddress || 'Not set'" go @click="addressDialog = true" />
-      </div>
-      </template>
 
       <template v-else-if="page === 'account'">
         <div class="pu-list">
           <PhoneRow title="Username" :value="accountUser" go @click="accountDialog = 'username'" />
           <PhoneRow title="Password" value="••••••••" go @click="accountDialog = 'password'" />
+          <PhoneRow title="Server address" :value="serverAddress || 'Not set'" go @click="addressDialog = true" />
         </div>
         <button class="pu-wide" @click="signOut">Sign Out</button>
         <button class="pu-wide st-red" @click="signOutAll">Sign Out All Devices</button>

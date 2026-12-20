@@ -263,11 +263,6 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
         </div>
         <div v-if="!apps.length" class="empty">No apps yet. Click <strong>Add App</strong> to create one.</div>
       </div>
-      <div class="card acc-row srv">
-        <span class="acc-key">Server address</span>
-        <span class="acc-val">{{ serverAddress || 'Not set' }}</span>
-        <button class="btn small" @click="addressDialog = true">Change</button>
-      </div>
     </div>
 
     <!-- PERSONALIZE -->
@@ -345,6 +340,11 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
           <span class="acc-key">Password</span>
           <span class="acc-val dots">••••••••</span>
           <button class="btn small" @click="accountDialog = 'password'">Change</button>
+        </div>
+        <div class="acc-row">
+          <span class="acc-key">Server address</span>
+          <span class="acc-val">{{ serverAddress || 'Not set' }}</span>
+          <button class="btn small" @click="addressDialog = true">Change</button>
         </div>
       </div>
     </div>
@@ -446,7 +446,6 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 .acc-list { width: min(520px, 100%); }
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
 .acc-row + .acc-row { border-top: 1px solid var(--c-border); }
-.srv { flex: none; padding: 10px 18px; }
 .acc-key { width: 96px; flex: none; font-size: var(--fs-md); color: var(--c-text-2); }
 .acc-out { display: flex; gap: 8px; margin-top: 10px; }
 .acc-val { flex: 1; min-width: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
