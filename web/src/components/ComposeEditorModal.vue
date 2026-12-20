@@ -76,6 +76,7 @@ const original = ref('')
 const errorMsg = ref('')
 const showFolderPicker = ref(false)
 const dirManuallyEdited = ref(false)
+const nameTyped = ref(false) // by hand: the YAML no longer suggests one
 
 function inferServiceName(yamlText) {
   const lines = yamlText.split(/\r?\n/)
@@ -95,7 +96,7 @@ function inferServiceName(yamlText) {
 }
 
 function onYamlInput() {
-  if (!props.isNew || dirManuallyEdited.value) return
+  if (!props.isNew || dirManuallyEdited.value || nameTyped.value) return
   const guessed = inferServiceName(form.content)
   if (guessed) {
     form.name = guessed
@@ -104,6 +105,7 @@ function onYamlInput() {
 }
 
 function onNameInput() {
+  nameTyped.value = !!form.name.trim()
   if (!props.isNew || dirManuallyEdited.value) return
   const clean = form.name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
   if (clean) {
@@ -227,6 +229,7 @@ watch(() => props.open, (val) => {
   if (!val) return
   errorMsg.value = ''
   dirManuallyEdited.value = false
+  nameTyped.value = false
   pane.value = 'yaml'
   domain.value = ''
   builtInWindow.value = false
