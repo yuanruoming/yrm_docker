@@ -13,5 +13,8 @@ export function canEmbed(app, page, phone = false) {
   return target.protocol === 'http:' && new URL(page).protocol === 'http:'
 }
 
+/** Whether only the panel's own HTTPS keeps the app out of the window. */
+export const needsHttps = (app, page) => !canEmbed(app, page) && canEmbed(app, page.replace(/^https:/, 'http:'))
+
 /** Whether a click on the app opens that window instead of a new tab. */
 export const opensInWindow = (app, page, phone = false) => !!app?.builtInWindow && canEmbed(app, page, phone)

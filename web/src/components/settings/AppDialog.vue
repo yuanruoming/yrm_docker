@@ -7,6 +7,7 @@ import CategoryDialog from './CategoryDialog.vue'
 import Icon from '../Icon.vue'
 import { apiFetch } from '../../lib/api'
 import { completeUrl } from '../../lib/appUrl'
+import { needsHttps } from '../../lib/builtInWindow'
 import { categories, sortedCategories } from '../../lib/categories'
 import { appsChanged, deleteApp, lookupIcon, prettyName } from '../../lib/homeApps'
 import { openMenuForAnchor } from '../../lib/menu'
@@ -16,6 +17,7 @@ import { toast } from '../../lib/toast'
 const open = ref(false)
 const editing = ref(null) // the app being edited, null for a new one
 const fetchingIcon = ref(false)
+const pageUrl = window.location.href
 const appForm = reactive({
   name: '',
   url: '',
@@ -321,7 +323,7 @@ defineExpose({ add, edit })
     <!-- A phone has no Dock and always opens a new tab. -->
     <template v-if="!isPhone">
       <div class="field">
-        <span>Open in</span>
+        <span>Open in <em v-if="appForm.builtInWindow && needsHttps({ url: completeUrl(appForm.url) }, pageUrl)">(opens a new tab: the app needs https:// too)</em></span>
         <div class="seg">
           <button type="button" :class="{ on: !appForm.builtInWindow }" @click="appForm.builtInWindow = false">New tab</button>
           <button type="button" :class="{ on: appForm.builtInWindow }" @click="appForm.builtInWindow = true">Built-in window</button>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canEmbed, opensInWindow } from './builtInWindow.js'
+import { canEmbed, needsHttps, opensInWindow } from './builtInWindow.js'
 
 const HTTP = 'http://192.168.0.5:10443/'
 const HTTPS = 'https://panel.example.com/'
@@ -24,4 +24,12 @@ test('canEmbed ignores the setting', () => {
   assert.equal(canEmbed(app('http://192.168.0.5:3001', false), HTTP), true)
   assert.equal(canEmbed(app('http://192.168.0.5:3001', false), HTTPS), false)
   assert.equal(canEmbed(undefined, HTTP), false)
+})
+
+test('needsHttps is only about http apps in an https panel', () => {
+  assert.equal(needsHttps(app('http://192.168.0.5:3001'), HTTPS), true)
+  assert.equal(needsHttps(app('http://192.168.0.5:3001'), HTTP), false)
+  assert.equal(needsHttps(app('https://kuma.example.com'), HTTPS), false)
+  assert.equal(needsHttps(app('smb://nas/share'), HTTPS), false)
+  assert.equal(needsHttps(app(''), HTTPS), false)
 })
