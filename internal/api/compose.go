@@ -147,6 +147,7 @@ func (s *Server) handleComposeProjects(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	compose.SortForList(projects)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"projects":    projects,

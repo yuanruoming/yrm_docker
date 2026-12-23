@@ -51,6 +51,27 @@ func (p *Project) SetCounts(running, finished, total int) {
 	}
 }
 
+// SortForList orders by name, external projects after the others. The panel's own
+// project comes last: it can only be updated, so it is rarely needed.
+func SortForList(projects []Project) {
+	rank := func(p Project) int {
+		switch {
+		case p.Self:
+			return 2
+		case p.Dir == "":
+			return 1
+		}
+		return 0
+	}
+	sort.SliceStable(projects, func(i, j int) bool {
+		a, b := projects[i], projects[j]
+		if ra, rb := rank(a), rank(b); ra != rb {
+			return ra < rb
+		}
+		return a.Name < b.Name
+	})
+}
+
 // DirEntry represents a subdirectory for the DSM-style folder browser.
 type DirEntry struct {
 	Name       string `json:"name"`

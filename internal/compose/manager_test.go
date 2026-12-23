@@ -3,6 +3,7 @@ package compose
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -148,5 +149,23 @@ func TestContainerNames(t *testing.T) {
 	got, err := containerNames([]byte(`{"name":"blog","services":{"web":{"container_name":"my-blog"},"db":{}}}`))
 	if err != nil || len(got) != 2 || got[0] != "blog-db-1" || got[1] != "my-blog" {
 		t.Errorf("containerNames = %v, %v", got, err)
+	}
+}
+
+func TestSortForList(t *testing.T) {
+	list := []Project{
+		{Name: "yrm_docker", Dir: "/docker/yrm_docker", Self: true},
+		{Name: "outside-b"},
+		{Name: "yrm_transfer", Dir: "/docker/yrm_transfer"},
+		{Name: "outside-a"},
+		{Name: "kuma", Dir: "/docker/kuma"},
+	}
+	SortForList(list)
+	var got []string
+	for _, p := range list {
+		got = append(got, p.Name)
+	}
+	if s := strings.Join(got, " "); s != "kuma yrm_transfer outside-a outside-b yrm_docker" {
+		t.Errorf("order: %s", s)
 	}
 }
