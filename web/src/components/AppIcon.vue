@@ -46,7 +46,7 @@ const hue = computed(() => {
   <div class="app-icon-wrap" :style="{ width: size + 'px', height: size + 'px' }">
     <div
       class="app-icon-box"
-      :class="{ dimmed: status === 'stopped' || status === 'missing' }"
+      :class="{ image: isImage, dimmed: status === 'stopped' || status === 'missing' }"
       :style="{
         width: size + 'px',
         height: size + 'px',
@@ -78,6 +78,8 @@ const hue = computed(() => {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   user-select: none;
 }
+/* Neutral behind a picture: a color would show as a frame around logos with a clear edge. */
+.app-icon-box.image { background: linear-gradient(#2a3548, #161d2b); }
 .app-icon-wrap { position: relative; flex-shrink: 0; }
 .app-icon-box.dimmed { filter: grayscale(0.7) brightness(0.75); }
 .app-status-dot {
@@ -95,7 +97,6 @@ const hue = computed(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: rgba(255, 255, 255, 0.08);
 }
 .fallback-glyph {
   color: #fff;

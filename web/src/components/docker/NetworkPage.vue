@@ -91,7 +91,7 @@ function portHref(p) {
           <a v-if="portHref(p)" class="port-big" :href="portHref(p)" target="_blank" rel="noopener">
             {{ p.hostPort }}<Icon name="link" :size="11" />
           </a>
-          <span v-else-if="isDb(p)" class="port-big">
+          <span v-else-if="isDb(p)" class="port-big db">
             {{ p.hostPort }}<Icon name="database" :size="11" />
           </span>
           <span v-else class="port-big muted">{{ p.hostPort }}</span>

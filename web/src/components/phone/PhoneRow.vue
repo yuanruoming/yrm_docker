@@ -35,7 +35,7 @@ defineProps({
     <span v-if="value" class="pr-value">{{ value }}</span>
     <slot />
     <Icon v-if="href" name="link" :size="15" class="pr-go" />
-    <Icon v-else-if="db" name="database" :size="15" class="pr-go" />
+    <Icon v-else-if="db" name="database" :size="15" class="pr-go db" />
     <Icon v-else-if="go" name="forward" :size="17" class="pr-go" />
   </component>
 </template>
@@ -56,5 +56,6 @@ defineProps({
 .pr-main em { font-style: normal; color: var(--c-accent-text); }
 .pr-value { flex: 0 1 auto; max-width: 65%; text-align: right; word-break: break-word; font-size: 14px; color: var(--c-text-2); }
 .pr-go { color: #566176; }
+.pr-go.db { color: var(--c-db-text); }
 .pr :deep(.am-btn) { width: 42px; height: 42px; margin: 0 -6px 0 -4px; border: none; border-radius: 50%; background: none; }
 </style>

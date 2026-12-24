@@ -33,6 +33,8 @@
   --c-success-text: #86efac;
   --c-warn: #f59e0b;
   --c-warn-text: #fcd34d;
+  --c-db-soft: rgba(139, 92, 246, 0.2); /* database ports: never blue like a link */
+  --c-db-text: #c4b5fd;
 
   /* Shape */
   --r-sm: 8px;

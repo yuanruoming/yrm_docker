@@ -295,13 +295,13 @@ watch(() => props.open, (val) => {
       <div v-if="isNew" class="ce-home">
         <label class="check">
           <input v-model="addToHome" type="checkbox" />
-          <span>Add web services to Home</span>
+          <span>Add to Home</span>
         </label>
-        <input v-model="appName" class="text-in" placeholder="Name (optional)" :disabled="!addToHome" autocomplete="off" spellcheck="false" />
+        <input v-model="appName" class="text-in" placeholder="App name (optional)" :disabled="!addToHome" autocomplete="off" spellcheck="false" />
         <input v-model="domain" class="text-in" placeholder="Domain (optional)" :disabled="!addToHome" autocomplete="off" autocapitalize="off" spellcheck="false" />
         <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
           <input v-model="builtInWindow" type="checkbox" :disabled="!addToHome" />
-          <span>Open in built-in window</span>
+          <span>Built-in window</span>
         </label>
         <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
           <input v-model="pinned" type="checkbox" :disabled="!addToHome" />

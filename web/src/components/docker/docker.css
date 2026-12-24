@@ -145,6 +145,7 @@
 }
 .dk a.port-big:hover { color: #bfdbfe; }
 .dk .port-big.muted { color: var(--c-text-2); }
+.dk .port-big.db { color: var(--c-db-text); }
 .dk .port-arrow { font-size: 12px; color: var(--c-text-3); min-width: 90px; }
 .dk .panel {
   background: var(--c-surface);
@@ -260,6 +261,7 @@
   white-space: nowrap;
 }
 .dk a.port:hover { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
+.dk .port.db { background: var(--c-db-soft); color: var(--c-db-text); }
 .dk .port.muted { background: rgba(255, 255, 255, 0.06); color: var(--c-text-3); }
 .dk .item-detail {
   border-top: 1px solid rgba(255, 255, 255, 0.07);
