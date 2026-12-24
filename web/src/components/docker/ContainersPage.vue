@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
+import PortTag from './PortTag.vue'
 import ActionMenu from '../ActionMenu.vue'
 import UsageCells from './UsageCells.vue'
 import {
@@ -41,10 +42,7 @@ function goProject(c) {
             <div class="c-sub">{{ c.image }} · {{ c.status }}</div>
           </div>
           <div class="ports" @click.stop>
-            <template v-for="pl in portLinks(c)" :key="pl.label">
-              <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
-              <span v-else class="port muted">{{ pl.label }}</span>
-            </template>
+            <PortTag v-for="pl in portLinks(c)" :key="pl.label" v-bind="pl" />
           </div>
           <UsageCells :list="[c]" />
           <div class="item-actions" @click.stop>

@@ -11,6 +11,7 @@ defineProps({
   icon: { type: String, default: '' },
   value: { type: String, default: '' },
   href: { type: String, default: '' },
+  db: Boolean, // a database port: nothing to open
   go: Boolean, // opens a page
   wrap: Boolean, // long paths: show all of it
 })
@@ -34,6 +35,7 @@ defineProps({
     <span v-if="value" class="pr-value">{{ value }}</span>
     <slot />
     <Icon v-if="href" name="link" :size="15" class="pr-go" />
+    <Icon v-else-if="db" name="database" :size="15" class="pr-go" />
     <Icon v-else-if="go" name="forward" :size="17" class="pr-go" />
   </component>
 </template>

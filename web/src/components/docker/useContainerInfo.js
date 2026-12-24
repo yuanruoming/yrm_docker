@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { portUrl } from '../../lib/serverAddress'
+import { isDatabasePort } from '../../lib/webPort'
 
 const RESTART_LABELS = {
   'no': 'Never',
@@ -37,8 +38,9 @@ export function useContainerInfo(container, active) {
   const portRows = computed(() => (c.value.ports || []).map((p) => {
     let m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
     if (m) {
-      const href = m[3] === 'tcp' ? portUrl(m[1]) : ''
-      return { key: p, host: m[1], container: m[2], proto: m[3], href }
+      const db = m[3] === 'tcp' && isDatabasePort(m[2])
+      const href = m[3] === 'tcp' && !db ? portUrl(m[1]) : ''
+      return { key: p, host: m[1], container: m[2], proto: m[3], href, db }
     }
     m = /^(\d+)\/(\w+)$/.exec(p)
     if (m) return { key: p, host: '—', container: m[1], proto: m[2], href: '' }

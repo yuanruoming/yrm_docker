@@ -7,7 +7,7 @@ import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
 import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, appsChanged } from '../../lib/homeApps'
-import { domainCandidates, webPort } from '../../lib/webPort'
+import { domainCandidates, isDatabasePort, webPort } from '../../lib/webPort'
 import { portUrl } from '../../lib/serverAddress'
 import { allRunning, projectCount } from '../../lib/health'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
@@ -150,13 +150,15 @@ export function containerStatus(c) {
   return { cls, label: map[c.state] || c.state }
 }
 
-// "8080→80/tcp" → { label: '8080→80', href: 'http://<host>:8080' }; unpublished ports have no link.
+// "8080→80/tcp" → { label: '8080→80', href: 'http://<host>:8080' }; unpublished
+// ports have no link, and neither have databases (db).
 export function portLinks(c) {
   return (c.ports || []).map((p) => {
     const m = /^(\d+)→(\d+)\/(\w+)$/.exec(p)
     if (!m) return { label: p, href: '' }
-    const href = m[3] === 'tcp' ? portUrl(m[1]) : ''
-    return { label: `${m[1]}→${m[2]}`, href, title: p }
+    const db = m[3] === 'tcp' && isDatabasePort(m[2])
+    const href = m[3] === 'tcp' && !db ? portUrl(m[1]) : ''
+    return { label: `${m[1]}→${m[2]}`, href, db }
   })
 }
 

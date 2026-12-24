@@ -2,6 +2,7 @@
 import { shortImage } from '../../lib/image'
 import { ref } from 'vue'
 import Icon from '../Icon.vue'
+import PortTag from './PortTag.vue'
 import ActionMenu from '../ActionMenu.vue'
 import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
@@ -123,10 +124,7 @@ function showTerminal(c) {
             <span class="svc-cell">{{ c.status }}</span>
             <span class="svc-cell muted svc-img" :title="c.image"><span>{{ shortImage(c.image) }}</span><span v-if="c.updateAvailable" class="pill update">Update</span></span>
             <span class="ports">
-              <template v-for="pl in portLinks(c)" :key="pl.label">
-                <a v-if="pl.href" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
-                <span v-else class="port muted">{{ pl.label }}</span>
-              </template>
+              <PortTag v-for="pl in portLinks(c)" :key="pl.label" v-bind="pl" />
               <span v-if="!portLinks(c).length" class="muted">—</span>
             </span>
             <span class="num">{{ stats[c.id] ? stats[c.id].cpuPercent.toFixed(1) + '%' : '—' }}</span>

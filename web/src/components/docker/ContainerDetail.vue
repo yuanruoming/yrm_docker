@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
+import PortTag from './PortTag.vue'
 import ActionMenu from '../ActionMenu.vue'
 import DetailTabs from './DetailTabs.vue'
 import LogViewer from './LogViewer.vue'
@@ -108,7 +109,7 @@ const hasStorage = computed(() => details.value.mounts.length > 0)
                 <tbody>
                   <tr v-for="r in portRows" :key="r.key">
                     <td>
-                      <a v-if="r.href" class="port" :href="r.href" target="_blank" rel="noopener">{{ r.host }}<Icon name="link" :size="10" /></a>
+                      <PortTag v-if="r.href || r.db" :label="r.host" :href="r.href" :db="r.db" />
                       <span v-else :class="{ muted: r.host === '—' }">{{ r.host }}</span>
                     </td>
                     <td>{{ r.container }}</td>

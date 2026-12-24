@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
+import PortTag from './PortTag.vue'
 import ActionMenu from '../ActionMenu.vue'
 import UsageCells from './UsageCells.vue'
 import {
@@ -18,11 +19,11 @@ const filtered = computed(() => {
   )
 })
 
-// Published ports of all services, for the quick links on the card.
+// Published ports of all services, for the card: links, and databases.
 function projectPorts(p) {
   const out = []
   for (const c of containersOf(p)) {
-    for (const pl of portLinks(c)) if (pl.href) out.push(pl)
+    for (const pl of portLinks(c)) if (pl.href || pl.db) out.push(pl)
   }
   return out
 }
@@ -47,7 +48,7 @@ function projectPorts(p) {
             <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}</div>
           </div>
           <div v-if="!p.self" class="ports" @click.stop>
-            <a v-for="pl in projectPorts(p)" :key="pl.label" class="port" :href="pl.href" target="_blank" rel="noopener">{{ pl.label }}<Icon name="link" :size="10" /></a>
+            <PortTag v-for="pl in projectPorts(p)" :key="pl.label" v-bind="pl" />
           </div>
           <UsageCells :list="containersOf(p)" />
           <div class="item-actions" @click.stop>

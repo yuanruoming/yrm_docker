@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { portUrl } from '../../lib/serverAddress'
+import { isDatabasePort } from '../../lib/webPort'
 import Icon from '../Icon.vue'
 import ActionMenu from '../ActionMenu.vue'
 import { openContextMenu } from '../../lib/menu'
@@ -33,8 +34,10 @@ function toggle(n) {
   expanded.value = { ...expanded.value, [n.id]: !expanded.value[n.id] }
 }
 
+const isDb = (p) => p.protocol === 'tcp' && isDatabasePort(p.containerPort)
+
 function portHref(p) {
-  return p.protocol === 'tcp' ? portUrl(p.hostPort) : ''
+  return p.protocol === 'tcp' && !isDb(p) ? portUrl(p.hostPort) : ''
 }
 </script>
 
@@ -88,6 +91,9 @@ function portHref(p) {
           <a v-if="portHref(p)" class="port-big" :href="portHref(p)" target="_blank" rel="noopener">
             {{ p.hostPort }}<Icon name="link" :size="11" />
           </a>
+          <span v-else-if="isDb(p)" class="port-big" title="Database port, not a web page">
+            {{ p.hostPort }}<Icon name="database" :size="11" />
+          </span>
           <span v-else class="port-big muted">{{ p.hostPort }}</span>
           <span class="port-arrow">→ {{ p.containerPort }}/{{ p.protocol }}</span>
           <div class="c-meta">

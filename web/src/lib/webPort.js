@@ -3,6 +3,13 @@ const NON_WEB_PORTS = new Set([
   1433, 1521, 1883, 2181, 3306, 5432, 5672, 5984, 6379, 8086, 9042, 9092, 9200, 9300, 11211, 27017, 33060,
 ])
 
+// Of those, the ones a browser can still open: CouchDB, InfluxDB, Elasticsearch.
+const BROWSABLE = new Set([5984, 8086, 9200])
+
+/** Whether a container port is a database: shown like any other, but not as a link. The
+ *  container's side counts, 5432 stays PostgreSQL when it is published as 5433. */
+export const isDatabasePort = (port) => NON_WEB_PORTS.has(Number(port)) && !BROWSABLE.has(Number(port))
+
 // First published TCP port that looks like a web page, or ''.
 export function webPort(c) {
   for (const p of c.ports || []) {

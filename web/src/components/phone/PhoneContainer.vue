@@ -64,7 +64,7 @@ const logSources = computed(() => [{ id: c.value.id, label: c.value.composeServi
     <template v-if="portRows.length">
       <div class="pu-group"><span>Ports</span></div>
       <div class="pu-list">
-        <PhoneRow v-for="r in portRows" :key="r.key" :title="r.host === '—' ? 'Not published' : r.host" :sub="`Container ${r.container}/${r.proto}`" :href="r.href" />
+        <PhoneRow v-for="r in portRows" :key="r.key" :title="r.host === '—' ? 'Not published' : r.host" :sub="`Container ${r.container}/${r.proto}`" :href="r.href" :db="r.db" />
       </div>
     </template>
 

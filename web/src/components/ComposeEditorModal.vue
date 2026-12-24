@@ -6,6 +6,7 @@ import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
 import { domainUrl } from '../lib/appUrl'
 import { confirmYaml } from '../lib/composeCheck'
+import { folderName, PLACEHOLDER } from '../lib/composeFolder'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
 import { isPhone } from '../lib/phone'
@@ -75,42 +76,20 @@ watch(() => form.content, (v) => {
 const original = ref('')
 const errorMsg = ref('')
 const showFolderPicker = ref(false)
-const dirManuallyEdited = ref(false)
-const nameTyped = ref(false) // by hand: the YAML no longer suggests one
+const dirSettled = ref(false) // Location no longer follows the YAML
 
-function inferServiceName(yamlText) {
-  const lines = yamlText.split(/\r?\n/)
-  let inServices = false
-  for (const line of lines) {
-    if (/^\s*services\s*:/.test(line)) {
-      inServices = true
-      continue
-    }
-    if (inServices) {
-      if (/^\S/.test(line) && !/^\s*#/.test(line)) break
-      const m = line.match(/^\s{2,4}([a-zA-Z0-9_-]+)\s*:/)
-      if (m) return m[1].toLowerCase()
-    }
-  }
-  return ''
+// New projects: Location follows the YAML until a name was pasted or typed to the end, or
+// Location was edited. Renaming the project later leaves the folder alone.
+function suggestDir(settle) {
+  if (!props.isNew || dirSettled.value || form.content === original.value) return
+  const name = folderName(form.content)
+  if (!name) return
+  form.dir = `${props.defaultRoot.replace(/\/+$/, '')}/${name}`
+  if (settle && name !== PLACEHOLDER) dirSettled.value = true
 }
 
-function onYamlInput() {
-  if (!props.isNew || dirManuallyEdited.value || nameTyped.value) return
-  const guessed = inferServiceName(form.content)
-  if (guessed) {
-    form.name = guessed
-    form.dir = `${props.defaultRoot.replace(/\/+$/, '')}/${guessed}`
-  }
-}
-
-function onNameInput() {
-  nameTyped.value = !!form.name.trim()
-  if (!props.isNew || dirManuallyEdited.value) return
-  const clean = form.name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
-  if (clean) {
-    form.dir = `${props.defaultRoot.replace(/\/+$/, '')}/${clean}`
-  }
+function onYamlInput(ev) {
+  suggestDir(ev.inputType === 'insertFromPaste' || ev.inputType === 'insertFromDrop')
 }
 
 function handleTab(ev) {
@@ -141,7 +120,7 @@ async function loadExisting() {
 }
 
 function onFolderPicked(path) {
-  dirManuallyEdited.value = true
+  dirSettled.value = true
   form.dir = path
   showFolderPicker.value = false
 }
@@ -228,8 +207,7 @@ useEscape(() => props.open, closeWithEsc)
 watch(() => props.open, (val) => {
   if (!val) return
   errorMsg.value = ''
-  dirManuallyEdited.value = false
-  nameTyped.value = false
+  dirSettled.value = false
   pane.value = 'yaml'
   domain.value = ''
   builtInWindow.value = false
@@ -241,7 +219,7 @@ watch(() => props.open, (val) => {
     form.name = ''
     form.dir = props.defaultRoot
     form.filename = 'docker-compose.yaml'
-    form.content = `services:\n  app:\n    image: \n    container_name: \n    restart: unless-stopped\n    ports:\n      - "8080:80"\n`
+    form.content = `services:\n  ${PLACEHOLDER}:\n    image: \n    container_name: \n    restart: unless-stopped\n    ports:\n      - "8080:80"\n`
     original.value = form.content
   } else {
     loadExisting()
@@ -260,14 +238,10 @@ watch(() => props.open, (val) => {
       </header>
 
       <div v-if="isNew" class="ce-meta">
-        <div class="field name-field">
-          <label>Name</label>
-          <input v-model="form.name" class="text-in" placeholder="my-app" @input="onNameInput" />
-        </div>
         <div class="field grow">
           <label>Location</label>
           <div class="row">
-            <input v-model="form.dir" class="text-in" @input="dirManuallyEdited = true" />
+            <input v-model="form.dir" class="text-in" @input="dirSettled = true" />
             <button type="button" class="btn" @click="showFolderPicker = true">Browse</button>
           </div>
         </div>
@@ -287,6 +261,7 @@ watch(() => props.open, (val) => {
         yaml
         :disabled="loading"
         @input="onYamlInput"
+        @blur="suggestDir(true)"
         @keydown.tab.prevent="handleTab"
       />
 
@@ -389,7 +364,6 @@ watch(() => props.open, (val) => {
 .ce-meta { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field.grow { flex: 1; min-width: 220px; }
-.field.name-field { width: 200px; }
 .ce-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.06); align-self: flex-start; margin-bottom: -4px; }
 .ce-seg button {
   display: inline-flex;

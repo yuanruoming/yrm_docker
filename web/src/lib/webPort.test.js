@@ -1,12 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { domainCandidates, webPort } from './webPort.js'
+import { domainCandidates, isDatabasePort, webPort } from './webPort.js'
 
 const names = (list) => domainCandidates(list).map((x) => [x.container.name, x.port])
 
 test('webPort skips databases and unpublished ports', () => {
   assert.equal(webPort({ ports: ['3306→3306/tcp', '8080→80/tcp'] }), '8080')
   assert.equal(webPort({ ports: ['80/tcp', '53→53/udp'] }), '')
+})
+
+test('isDatabasePort', () => {
+  assert.equal(isDatabasePort('5432'), true)
+  assert.equal(isDatabasePort(3306), true)
+  assert.equal(isDatabasePort('80'), false)
+  assert.equal(isDatabasePort('9200'), false) // answers in a browser
 })
 
 test('domainCandidates', () => {
