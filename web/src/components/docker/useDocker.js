@@ -709,9 +709,11 @@ export function composeMenu(p, inDetail = false) {
     { label: 'Terminal', icon: 'terminal', disabled: !running, action: () => openProject(p, 'terminal') },
   ]
   if (p.self) {
-    return [{ label: 'Update', icon: 'update', disabled: !running, action: () => runComposeAction(p, 'update') }, ...views]
+    return [{ label: 'Update', icon: 'pull', disabled: !running, action: () => runComposeAction(p, 'update') }, ...views]
   }
+  // Build keeps Restart and Update apart, they are easily mixed up.
   return [
+    { label: 'Restart', icon: 'restart', disabled: !running, action: () => runComposeAction(p, 'restart') },
     {
       label: 'Build',
       icon: 'build',
@@ -719,8 +721,7 @@ export function composeMenu(p, inDetail = false) {
       disabled: ext,
       action: () => runComposeAction(p, 'build'),
     },
-    { label: 'Restart', icon: 'restart', disabled: !running, action: () => runComposeAction(p, 'restart') },
-    { label: 'Update', icon: 'update', disabled: ext || !running, action: () => runComposeAction(p, 'update') },
+    { label: 'Update', icon: 'pull', disabled: ext || !running, action: () => runComposeAction(p, 'update') },
     ...views,
     { sep: true },
     {

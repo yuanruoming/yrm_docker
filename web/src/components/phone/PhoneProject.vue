@@ -38,7 +38,7 @@ const summary = computed(() => {
 const actions = computed(() => {
   const on = allRunning(p.value)
   const list = [
-    { label: 'Update', icon: 'update', disabled: !p.value.dir || !running.value, action: () => runComposeAction(p.value, 'update') },
+    { label: 'Update', icon: 'pull', disabled: !p.value.dir || !running.value, action: () => runComposeAction(p.value, 'update') },
     { label: 'Logs', icon: 'logs', disabled: !members.value.length, action: () => { tab.value = 'logs' } },
   ]
   if (p.value.self) return list
@@ -72,7 +72,7 @@ function serviceRow(c) {
     <p class="pp-state"><i class="pu-dot" :class="projectStatus(p).cls"></i>{{ summary }}</p>
     <ActionGrid :items="actions" />
     <button v-if="changed.length" class="pp-note warn" @click="runComposeAction(p, 'build')"><Icon name="build" :size="16" /><span>Changes not applied</span><b>Build</b></button>
-    <button v-if="updates.length" class="pp-note" :disabled="!p.dir || !running" @click="runComposeAction(p, 'update')"><Icon name="update" :size="16" /><span>Update available</span><b v-if="p.dir && running">Update</b></button>
+    <button v-if="updates.length" class="pp-note" :disabled="!p.dir || !running" @click="runComposeAction(p, 'update')"><Icon name="pull" :size="16" /><span>Update available</span><b v-if="p.dir && running">Update</b></button>
 
     <div class="pu-group"><span>Services</span></div>
     <div class="pu-list">

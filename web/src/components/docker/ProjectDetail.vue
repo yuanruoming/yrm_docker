@@ -86,7 +86,7 @@ function showTerminal(c) {
             class="pill update pill-btn"
             :disabled="!p.dir || !p.running"
             @click="runComposeAction(p, 'update')"
-          ><Icon name="update" :size="11" />Update available</button>
+          ><Icon name="pull" :size="11" />Update available</button>
         </div>
         <div class="c-sub">{{ p.dir ? `${p.dir}/${p.file}` : (p.configFiles || 'Compose file not mounted in yrm_docker') }}</div>
       </div>
