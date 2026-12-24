@@ -7,7 +7,7 @@ import { toast } from '../../lib/toast'
 import { openContextMenu } from '../../lib/menu'
 import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, appsChanged } from '../../lib/homeApps'
-import { domainCandidates, isDatabasePort, webPort } from '../../lib/webPort'
+import { domainCandidates, isDatabasePort, publishedWeb, webPort } from '../../lib/webPort'
 import { portUrl } from '../../lib/serverAddress'
 import { allRunning, projectCount } from '../../lib/health'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
@@ -295,33 +295,37 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
     const p = composeProjects.value.find((x) => x.dir === dir)
     if (!p) return
     const list = containersOf(p)
-    const container = home.url ? await domainContainer(home.url, list) : ''
+    const container = home.url ? await pickService('domain', home.url, domainCandidates(list)) : ''
+    // The name goes to the service with the domain, else to one that gets an app.
+    const named = !home.name ? '' : container || await pickService('name', home.name, publishedWeb(list))
     await addContainersToHome(list, {
       silentWhenNone: true,
       builtInWindow: home.builtInWindow,
       pinned: home.pinned,
       address: container ? { container, url: home.url } : null,
+      named: named ? { container: named, name: home.name } : null,
     })
   }
 }
 
-// The domain from New Compose belongs to one service. With several candidates only the
-// user knows which. Resolves to a container name, '' = none of them.
-export const domainPick = reactive({ open: false, url: '', options: [], choice: '' })
-let domainPicked = null
+// The domain and the name from New Compose belong to one service. With several candidates
+// only the user knows which. Resolves to a container name, '' = none of them.
+// kind: 'domain' | 'name'
+export const servicePick = reactive({ open: false, kind: 'domain', value: '', options: [], choice: '' })
+let servicePicked = null
 
-function domainContainer(url, list) {
-  const options = domainCandidates(list).map(({ container: c, port }) => ({ name: c.name, label: c.composeService || c.name, port }))
+function pickService(kind, value, candidates) {
+  const options = candidates.map(({ container: c, port }) => ({ name: c.name, label: c.composeService || c.name, port }))
   if (options.length < 2) return options[0]?.name || ''
   hideTask() // it would cover the question
-  Object.assign(domainPick, { open: true, url, options, choice: options[0].name })
-  return new Promise((resolve) => { domainPicked = resolve })
+  Object.assign(servicePick, { open: true, kind, value, options, choice: options[0].name })
+  return new Promise((resolve) => { servicePicked = resolve })
 }
 
-export function pickDomain(name) {
-  domainPick.open = false
-  domainPicked?.(name)
-  domainPicked = null
+export function closeServicePick(container) {
+  servicePick.open = false
+  servicePicked?.(container)
+  servicePicked = null
 }
 
 // ---------------------------------------------------------------- task runner (progress modal)

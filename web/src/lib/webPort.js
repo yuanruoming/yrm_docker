@@ -30,11 +30,16 @@ function innerWebPort(c) {
   return ''
 }
 
+const withPort = (list, portOf) => list.map((container) => ({ container, port: portOf(container) })).filter((x) => x.port)
+
+// The containers with a published web page, as [{ container, port }].
+export const publishedWeb = (list) => withPort(list, webPort)
+
 // The containers a domain could belong to, as [{ container, port }]. Published web ports
 // win; without any, the ones a proxy could reach; without those, every container.
 export function domainCandidates(list) {
   for (const portOf of [webPort, innerWebPort]) {
-    const found = list.map((container) => ({ container, port: portOf(container) })).filter((x) => x.port)
+    const found = withPort(list, portOf)
     if (found.length) return found
   }
   return list.map((container) => ({ container, port: '' }))

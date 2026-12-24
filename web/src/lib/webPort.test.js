@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { domainCandidates, isDatabasePort, webPort } from './webPort.js'
+import { domainCandidates, isDatabasePort, publishedWeb, webPort } from './webPort.js'
 
 const names = (list) => domainCandidates(list).map((x) => [x.container.name, x.port])
 
@@ -24,4 +24,11 @@ test('domainCandidates', () => {
   assert.deepEqual(names([{ ...mysql, ports: ['3306→3306/tcp'] }, { name: 'pma', ports: ['80/tcp'] }]), [['pma', '80']])
   // Nothing to go by, e.g. host networking
   assert.deepEqual(names([{ name: 'a', ports: [] }, { name: 'b' }]), [['a', ''], ['b', '']])
+})
+
+test('publishedWeb has no fallback', () => {
+  const list = [{ name: 'db', ports: ['5432→5432/tcp'] }, { name: 'api', ports: ['80/tcp'] }]
+  assert.deepEqual(publishedWeb(list), [])
+  const web = { name: 'web', ports: ['8080→80/tcp'] }
+  assert.deepEqual(publishedWeb([...list, web]), [{ container: web, port: '8080' }])
 })

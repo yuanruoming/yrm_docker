@@ -151,6 +151,7 @@ function hasBuildSection(yamlText) {
 
 // After Save & Start, create home apps for services that publish a web port.
 const addToHome = ref(true)
+const appName = ref('') // optional: otherwise named after the service
 const domain = ref('') // optional: the address it will have behind the reverse proxy
 const builtInWindow = ref(false)
 const pinned = ref(false)
@@ -160,7 +161,7 @@ const checking = ref('') // '' | 'save' | 'start'
 
 async function submit(start) {
   if (checking.value) return
-  const home = start && props.isNew && addToHome.value ? { url: domainUrl(domain.value), builtInWindow: builtInWindow.value, pinned: pinned.value } : null
+  const home = start && props.isNew && addToHome.value ? { name: appName.value.trim(), url: domainUrl(domain.value), builtInWindow: builtInWindow.value, pinned: pinned.value } : null
   errorMsg.value = home?.url === null ? 'This is not a domain: ' + domain.value.trim() : ''
   if (errorMsg.value) return
   if (existing.value && existing.value.dir === form.dir.trim().replace(/\/+$/, '') && !(await confirmDialog({
@@ -209,6 +210,7 @@ watch(() => props.open, (val) => {
   errorMsg.value = ''
   dirSettled.value = false
   pane.value = 'yaml'
+  appName.value = ''
   domain.value = ''
   builtInWindow.value = false
   pinned.value = false
@@ -295,6 +297,7 @@ watch(() => props.open, (val) => {
           <input v-model="addToHome" type="checkbox" />
           <span>Add web services to Home</span>
         </label>
+        <input v-model="appName" class="text-in" placeholder="Name (optional)" :disabled="!addToHome" autocomplete="off" spellcheck="false" />
         <input v-model="domain" class="text-in" placeholder="Domain (optional)" :disabled="!addToHome" autocomplete="off" autocapitalize="off" spellcheck="false" />
         <label v-if="!isPhone" class="check" :class="{ off: !addToHome }">
           <input v-model="builtInWindow" type="checkbox" :disabled="!addToHome" />

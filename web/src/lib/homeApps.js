@@ -52,9 +52,10 @@ export async function lookupIcon(url, name, image, container = '') {
 // Create home apps for containers that serve a web page.
 // Skips containers without a web port and ones already linked to an app.
 // address: { container, url } gives one container its own address; it needs no web port.
+// named: { container, name } is the name the user chose for one container.
 // Not pinned by default: the Launchpad has them, and the Dock shows an app while it is open.
 // Returns { created: [app], skipped: [{ name, reason }] } and shows one toast with Undo.
-export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, pinned = false, address = null } = {}) {
+export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, pinned = false, address = null, named = null } = {}) {
   const created = []
   const skipped = []
   let existing = []
@@ -75,11 +76,12 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
     // The icon comes from the container: the domain may not work yet, or show the proxy's page.
     const iconUrl = port ? portUrl(port) : `http://${c.name}`
     const base = c.composeService || c.name
+    const chosen = named?.container === c.name ? named.name : ''
     try {
       const app = await apiFetch('/api/apps', {
         method: 'POST',
         body: JSON.stringify({
-          name: prettyName(base),
+          name: chosen || prettyName(base),
           url,
           icon: '🌐',
           pinned,
@@ -88,7 +90,7 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
         }),
       })
       created.push(app)
-      pending.push({ app, c, base, iconUrl })
+      pending.push({ app, c, base, iconUrl, chosen })
       linked.add(c.name.toLowerCase())
     } catch (e) {
       skipped.push({ name: c.name, reason: e.message })
@@ -97,9 +99,9 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
   if (created.length) appsChanged.value++
 
   // 2. Fill in icons (and a better name for generic services) in the background.
-  Promise.all(pending.map(async ({ app, c, base, iconUrl }) => {
+  Promise.all(pending.map(async ({ app, c, base, iconUrl, chosen }) => {
     const found = await lookupIcon(iconUrl, base, c.image, c.name)
-    const name = GENERIC.has(base.toLowerCase()) && found.title ? found.title : app.name
+    const name = !chosen && GENERIC.has(base.toLowerCase()) && found.title ? found.title : app.name
     if (!found.icon && name === app.name) return
     Object.assign(app, { icon: found.icon || app.icon, name })
     try {

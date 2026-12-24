@@ -7,7 +7,7 @@ import TaskProgressModal from '../TaskProgressModal.vue'
 import {
   netDialog, createNetwork, pullDialog, pullImage,
   cleanup, cleanupTotal, runCleanup, disk, DISK_KINDS, formatBytes,
-  domainPick, pickDomain, editor, handleComposeSaved, defaultComposeRoot, openExistingProject,
+  servicePick, closeServicePick, editor, handleComposeSaved, defaultComposeRoot, openExistingProject,
   task, hideTask, deleteDialog, deleteProject,
 } from './useDocker'
 
@@ -77,18 +77,18 @@ function closeEditor() {
   </BaseModal>
 
   <!-- New Compose with a domain: whose is it? -->
-  <BaseModal :open="domainPick.open" title="Which service uses this domain?" :width="460" form @close="pickDomain('')" @submit="pickDomain(domainPick.choice)">
-    <p class="form-hint dp-url">{{ domainPick.url }}</p>
+  <BaseModal :open="servicePick.open" :title="servicePick.kind === 'name' ? 'Which service gets this name?' : 'Which service uses this domain?'" :width="460" form @close="closeServicePick('')" @submit="closeServicePick(servicePick.choice)">
+    <p class="form-hint dp-url">{{ servicePick.value }}</p>
     <div class="cu-list dp-list">
-      <label v-for="c in domainPick.options" :key="c.name" class="cu-row">
-        <input v-model="domainPick.choice" type="radio" name="domain-service" :value="c.name" />
+      <label v-for="c in servicePick.options" :key="c.name" class="cu-row">
+        <input v-model="servicePick.choice" type="radio" name="picked-service" :value="c.name" />
         <span class="cu-meta cu-name">{{ c.label }}</span>
         <span v-if="c.port" class="cu-size">Port {{ c.port }}</span>
       </label>
     </div>
     <template #footer>
-      <button type="button" class="btn" @click="pickDomain('')">No Domain</button>
-      <button type="submit" class="btn primary">Use Domain</button>
+      <button type="button" class="btn" @click="closeServicePick('')">{{ servicePick.kind === 'name' ? 'No Name' : 'No Domain' }}</button>
+      <button type="submit" class="btn primary">{{ servicePick.kind === 'name' ? 'Use Name' : 'Use Domain' }}</button>
     </template>
   </BaseModal>
 
