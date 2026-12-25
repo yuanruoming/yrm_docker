@@ -2,7 +2,8 @@
 // the dialogs and the windows' buttons.
 import { computed, reactive, ref } from 'vue'
 import { apiFetch } from '../../lib/api'
-import { chosenParts, newPick } from '../../lib/backup'
+import { chosenParts, newPick, newSchedule, schedulePick, scheduleProject } from '../../lib/backup'
+import { confirmDialog } from '../../lib/confirm'
 import { plural } from '../../lib/files'
 import { toast } from '../../lib/toast'
 import { loadData } from '../docker/useDocker'
@@ -15,13 +16,19 @@ export const projects = ref([])
 export const saved = ref([]) // the backups in the folder
 export const runs = ref([]) // how the last ones ended, newest first
 export const failed = ref({}) // project dir → { name, error }
+export const schedules = ref([])
 export const sizes = reactive({}) // project dir → { part ID: bytes, -1 unknown }
 export const job = ref(null)
 export const picks = reactive({}) // project dir → see lib/backup.js
 export const tab = ref('overview') // or 'manage'
 
 export const running = computed(() => !!job.value?.running)
-export const chosen = computed(() => projects.value
+// With the projects of the schedule being edited that were deleted.
+export const candidates = computed(() => {
+  const gone = (creating.schedule?.projects || []).filter((s) => !projects.value.some((p) => p.dir === s.dir))
+  return [...projects.value, ...gone.map((s) => ({ dir: s.dir, name: s.name, parts: [], deleted: true }))]
+})
+export const chosen = computed(() => candidates.value
   .filter((p) => picks[p.dir].on)
   .map((p) => ({ project: p, parts: chosenParts(p, picks[p.dir]) })))
 export const usable = computed(() => !!folder.value.path && !folder.value.problem)
@@ -41,6 +48,7 @@ async function load() {
     saved.value = data.backups
     runs.value = data.runs
     failed.value = data.failed
+    schedules.value = data.schedules
     loadError.value = ''
     loaded.value = true
     follow(data.job)
@@ -80,12 +88,62 @@ export async function changeFolder() {
 
 const names = (list) => (list.length > 3 ? plural(list.length, 'project') : list.join(', '))
 
-export const creating = reactive({ open: false, busy: false, error: '' })
-export function openNew() {
-  Object.assign(creating, { open: true, busy: false, error: '' })
+// mode: once | schedule; when: the schedule in the form; schedule: the one being edited
+export const creating = reactive({ open: false, busy: false, error: '', mode: 'once', when: newSchedule(), schedule: null })
+function openDialog(schedule) {
   for (const p of projects.value) picks[p.dir] = newPick()
+  for (const p of schedule?.projects || []) picks[p.dir] = schedulePick(p)
+  const { id, on, every, day, time, keep } = schedule || newSchedule()
+  Object.assign(creating, { open: true, busy: false, error: '', mode: schedule ? 'schedule' : 'once', when: { id, on, every, day, time, keep }, schedule })
   loadBackups().then(measure)
 }
+export const openNew = () => openDialog(null)
+export const editSchedule = (s) => openDialog(s)
+
+const putSchedule = (s) => apiFetch('/api/backups/schedules', { method: 'PUT', body: JSON.stringify(s) })
+
+export async function saveSchedule() {
+  if (creating.busy || !chosen.value.length) return
+  creating.busy = true
+  creating.error = ''
+  try {
+    await putSchedule({ ...creating.when, projects: chosen.value.map((c) => scheduleProject(c.project, picks[c.project.dir])) })
+    creating.open = false
+    tab.value = 'manage'
+    toast.success('Schedule saved')
+    await loadBackups()
+  } catch (e) {
+    creating.error = e.message
+  } finally {
+    creating.busy = false
+  }
+}
+
+async function change(request) {
+  try {
+    await request()
+  } catch (e) {
+    toast.error(e.message)
+  }
+  await loadBackups()
+}
+
+export function toggleSchedule(s) {
+  s.on = !s.on
+  return change(() => putSchedule(s))
+}
+
+export async function deleteSchedule(s) {
+  if (await confirmDialog({ title: 'Delete this schedule?', message: 'Its backups stay in the backup folder.', confirmText: 'Delete', danger: true })) {
+    await change(() => apiFetch(`/api/backups/schedules/${s.id}`, { method: 'DELETE' }))
+  }
+}
+
+export const runSchedule = (s) => change(async () => {
+  const res = await apiFetch(`/api/backups/schedules/${s.id}/run`, { method: 'POST' })
+  tab.value = 'overview'
+  if (res.job?.running) follow(res.job)
+})
 
 export async function startBackup() {
   if (!usable.value || running.value || creating.busy || !chosen.value.length) return

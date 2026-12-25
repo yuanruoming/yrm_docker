@@ -49,6 +49,8 @@ type Manifest struct {
 	File    string `json:"file"`
 	Config  bool   `json:"config"` // compose file and .env
 	Parts   []Part `json:"parts"`
+
+	Schedule string `json:"schedule,omitempty"` // ID of the one that made it
 }
 
 // OwnData describes the panel's own data folder: it keeps running while it is backed up,

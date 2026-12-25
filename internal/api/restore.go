@@ -184,19 +184,20 @@ func (s *Server) handleBackupRestoreStart(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: "restore", running: true, cancel: cancel,
-		items: []backupItem{{Name: p.project, Dir: p.dir, State: "waiting"}}}
+	job, ctx := newBackupJob(kindRestore)
+	job.items = []backupItem{{Name: p.project, Dir: p.dir, State: "waiting"}}
 	if err := s.beginJob(job); err != nil {
-		cancel()
+		job.cancel()
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	go func() {
-		defer cancel()
+		defer job.cancel()
 		started := time.Now()
+		s.saveJournal(job.kind, started, job.items)
 		job.finish(0, s.restoreProjectBackup(ctx, job, file, dir, body.Config, body.Parts, body.BackupFirst))
-		s.logRun("restore", started, job.items)
+		s.logRun(job.kind, started, job.items)
+		s.clearJournal()
 		job.end()
 	}()
 	writeJSON(w, http.StatusOK, map[string]any{"job": s.backupStatus()})
@@ -370,7 +371,7 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file,
 		return errors.New("Volumes can only be restored when YRM Docker runs in its own container.")
 	}
 	var reader *docker.VolumeReader
-	resume := &resumeInfo{Name: p.project, Dir: p.dir, File: p.file, Restore: undo}
+	resume := &resumeInfo{Dir: p.dir, File: p.file, Restore: undo}
 	settled := false
 	finish := func() error {
 		c, cancel := context.WithTimeout(context.Background(), 30*time.Minute)

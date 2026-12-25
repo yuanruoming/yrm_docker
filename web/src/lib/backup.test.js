@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { backupState, chosenParts, dayTime, importRows, jobProgress, newPick, runText, sizeOf, stateText, toggleData, togglePart, toggleProject } from './backup.js'
+import { backupState, chosenParts, dayTime, importRows, jobProgress, newPick, newSchedule, nextRun, runText, schedulePick, scheduleProject, scheduleText, scheduleTitle, sizeOf, stateText, TIMES, toggleData, togglePart, toggleProject } from './backup.js'
 
 const project = {
   dir: '/docker/a',
@@ -68,12 +68,19 @@ test('progress', () => {
 test('state and history', () => {
   const failed = { '/docker/a': { name: 'a', error: 'no space' } }
   assert.equal(backupState({ failed: {}, saved: 0 }).title, 'No backups yet')
-  assert.equal(backupState({ failed: {}, saved: 2 }).state, 'done')
+  const s = { on: true }
+  const now = (runs, schedules = [s], saved = 2) => backupState({ failed: {}, saved, schedules, runs })
+  assert.equal(now([], []).title, 'No schedule')
+  assert.equal(now([], [{ on: false }]).title, 'Schedules paused')
+  assert.equal(now([{ kind: 'backup', state: 'done' }]).state, 'none')
+  assert.equal(now([{ kind: 'backup', state: 'done' }, { kind: 'schedule', state: 'done' }]).state, 'done')
+  assert.equal(now([{ kind: 'schedule', state: 'skipped', reason: 'off' }, { kind: 'schedule', state: 'done' }]).text, 'off')
   assert.deepEqual(backupState({ failed, saved: 2 }), { state: 'failed', title: 'a failed', text: 'no space' })
   assert.equal(backupState({ failed: { ...failed, b: { name: 'b', error: 'x' } }, saved: 2 }).title, '2 projects failed')
   assert.equal(backupState({ problem: 'Not there', failed, saved: 0 }).text, 'Not there')
   assert.equal(runText({ names: ['a', 'b', 'c', 'd'] }), 'a, b +2')
   assert.equal(runText({ names: ['a', 'b'], failed: [{ name: 'b', error: 'x' }] }), 'b: x')
+  assert.equal(runText({ names: ['a'], reason: 'off' }), 'a · off')
 })
 
 test('day and time', () => {
@@ -81,6 +88,7 @@ test('day and time', () => {
   const now = at(2026, 0, 2, 9, 0)
   assert.equal(dayTime(at(2026, 0, 2, 0, 5) / 1000, now), 'Today 00:05')
   assert.equal(dayTime(at(2026, 0, 1, 23, 59) / 1000, now), 'Yesterday 23:59')
+  assert.equal(dayTime(at(2026, 0, 3, 4, 0) / 1000, now), 'Tomorrow 04:00')
   assert.equal(dayTime(at(2025, 11, 20, 3, 0) / 1000, now), 'Dec 20 2025 03:00')
   assert.equal(dayTime(at(2026, 0, 2) / 1000, at(2026, 5, 1)), 'Jan 2 00:00')
 })
@@ -91,4 +99,18 @@ test('import list', () => {
   assert.deepEqual(importRows(list, '/b', '', '').map((r) => r.name), ['db', 'web', 'loose.tar.gz'])
   assert.deepEqual(importRows(list, '/b/', 'web', 'zzz').map((r) => r.name), ['web_2.tar.gz', 'web_1.tar.gz'])
   assert.deepEqual(importRows(list, '/b', '', 'W').map((r) => r.name), ['web'])
+})
+
+test('schedules', () => {
+  assert.equal(scheduleTitle(newSchedule()), 'Every day 04:00')
+  assert.equal(scheduleTitle({ every: 'week', day: 0, time: '03:30' }), 'Every Sunday 03:30')
+  const s = { on: true, keep: 7, projects: ['a', 'b', 'c', 'd'].map((name) => ({ name })) }
+  assert.equal(scheduleText(s), 'a, b +2 · Keep 7')
+  assert.equal(scheduleText({ ...s, on: false }), 'a, b +2 · Paused')
+  assert.equal(nextRun([{ on: false, next: 1 }, { on: true, next: 9 }, { on: true, next: 5 }]), 5)
+  assert.equal(nextRun([]), 0)
+  assert.deepEqual([TIMES.length, TIMES[0], TIMES[47]], [48, '00:00', '23:30'])
+  const pick = togglePart(project, toggleProject(project, newPick()), project.parts[2])
+  assert.deepEqual(schedulePick(scheduleProject(project, pick)), pick)
+  assert.deepEqual(schedulePick({ data: true, skip: null }), { on: true, data: true, skip: [], extra: [] })
 })

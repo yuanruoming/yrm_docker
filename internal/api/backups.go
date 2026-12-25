@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ type backups struct {
 	sizes    map[string]int64      // volumes
 	sizesAt  time.Time
 	sizeLock sync.Mutex
+
+	logLock      sync.Mutex
+	scheduleLock sync.Mutex
 }
 
 // ---- Where the backups go ----
@@ -255,7 +259,9 @@ type backupInfo struct {
 	Dir     string `json:"dir"`
 	Created int64  `json:"created"`
 	Size    int64  `json:"size"`
-	mod     time.Time
+
+	schedule string
+	mod      time.Time
 }
 
 // listBackups finds the backups in dir and in the folders in it, newest first.
@@ -275,7 +281,7 @@ func (s *Server) listBackups(dir string) []backupInfo {
 			if err != nil {
 				return
 			}
-			b = backupInfo{Path: path, Project: m.Project, Dir: m.Dir, Created: m.Created, Size: info.Size(), mod: info.ModTime()}
+			b = backupInfo{Path: path, Project: m.Project, Dir: m.Dir, Created: m.Created, Size: info.Size(), schedule: m.Schedule, mod: info.ModTime()}
 		}
 		known[path] = b
 		out = append(out, b)
@@ -343,6 +349,14 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	maps.DeleteFunc(failed, func(dir string, _ backupFailure) bool {
 		return !slices.ContainsFunc(projects, func(p compose.Project) bool { return p.Dir == dir })
 	})
+	type plan struct {
+		schedule
+		Next int64 `json:"next"`
+	}
+	planned := []plan{}
+	for _, c := range s.schedules() {
+		planned = append(planned, plan{c, c.next(time.Now()).Unix()})
+	}
 	items := make([]item, len(projects))
 	for i, p := range projects {
 		_, env, _ := s.compose.ReadEnv(p.Dir)
@@ -354,7 +368,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		items[i] = it
 	}
 	sort.SliceStable(items, func(i, j int) bool { return !items[i].Self && items[j].Self })
-	writeJSON(w, http.StatusOK, map[string]any{"folder": to, "projects": items, "backups": found, "runs": s.backupRuns(), "failed": failed, "job": s.backupStatus()})
+	writeJSON(w, http.StatusOK, map[string]any{"folder": to, "projects": items, "backups": found, "runs": s.backupRuns(), "failed": failed, "schedules": planned, "job": s.backupStatus()})
 }
 
 func (s *Server) volumeSizes(ctx context.Context) map[string]int64 {
@@ -456,15 +470,24 @@ type backupItem struct {
 	Total int64  `json:"total"`
 
 	parts []string
+	pick  *scheduleProject // instead of parts
 }
 
 type backupJob struct {
 	mu      sync.Mutex
 	id      string
-	kind    string // backup | restore
+	kind    string
 	items   []backupItem
 	running bool
 	cancel  context.CancelFunc
+
+	schedule string // ID, with how many of its backups are kept
+	keep     int
+}
+
+func newBackupJob(kind string) (*backupJob, context.Context) {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: kind, running: true, cancel: cancel}, ctx
 }
 
 func (j *backupJob) update(i int, f func(*backupItem)) {
@@ -530,8 +553,7 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: "backup", running: true, cancel: cancel}
+	job, ctx := newBackupJob(kindBackup)
 	for _, b := range body.Projects {
 		i := slices.IndexFunc(projects, func(p compose.Project) bool { return p.Dir == b.Dir })
 		if i >= 0 {
@@ -539,12 +561,12 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(job.items) == 0 {
-		cancel()
+		job.cancel()
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing is selected."})
 		return
 	}
 	if err := s.beginJob(job); err != nil {
-		cancel()
+		job.cancel()
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
@@ -595,16 +617,28 @@ func (j *backupJob) end() {
 func (s *Server) runBackup(ctx context.Context, job *backupJob, dest string) {
 	defer job.cancel()
 	started := time.Now()
+	s.saveJournal(job.kind, started, job.items)
 	for i := range job.items {
 		job.finish(i, s.backupProject(ctx, job, i, dest, started))
+		s.saveJournal(job.kind, started, job.items)
 	}
-	s.logRun("backup", started, job.items)
+	s.logRun(job.kind, started, job.items)
+	s.clearJournal()
 	job.end()
+}
+
+// forgetJob keeps a panel that starts with this copy from thinking it was interrupted.
+func forgetJob(ctx context.Context, snapshot string) error {
+	db, err := sql.Open("sqlite", snapshot)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, backupJobKey)
+	return errors.Join(err, db.Close())
 }
 
 // resumeInfo is stored while a project is down, for a panel that is killed meanwhile.
 type resumeInfo struct {
-	Name       string            `json:"name"`
 	Temp       string            `json:"temp"`
 	Dir        string            `json:"dir"`
 	File       string            `json:"file"`
@@ -653,6 +687,9 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	if err != nil {
 		return err
 	}
+	if it.pick != nil {
+		it.parts = it.pick.chosen(all)
+	}
 	var parts []backupPart
 	var volumes []string
 	var total int64
@@ -692,6 +729,9 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 			return err
 		}
 		defer os.Remove(snapshot)
+		if err := forgetJob(ctx, snapshot); err != nil {
+			return err
+		}
 		own = s.ownData(snapshot)
 	}
 
@@ -708,7 +748,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	if err != nil {
 		return err
 	}
-	resume := &resumeInfo{Name: p.Name, Temp: f.Name(), Dir: p.Dir, File: p.File}
+	resume := &resumeInfo{Temp: f.Name(), Dir: p.Dir, File: p.File}
 	s.saveResume(resume)
 	finished := false
 	defer func() {
@@ -756,7 +796,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	}
 
 	state("packing")
-	m := backup.Manifest{App: backup.App, Format: backup.Format, Version: version.Short(), Created: started.Unix(), Project: p.Name, Dir: p.Dir, File: p.File, Config: true}
+	m := backup.Manifest{App: backup.App, Format: backup.Format, Version: version.Short(), Created: started.Unix(), Project: p.Name, Dir: p.Dir, File: p.File, Config: true, Schedule: job.schedule}
 	for i, part := range parts {
 		mp := backup.Part{Kind: part.Kind, Label: part.Label, Source: part.source}
 		switch part.Kind {
@@ -824,6 +864,9 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 		return err
 	}
 	finished = true
+	if job.schedule != "" {
+		s.pruneScheduled(dest, folder, p.Name, job.schedule, job.keep)
+	}
 	if startErr != nil {
 		return fmt.Errorf("The backup is saved, but %w: %w", errSavedNotStarted, startErr)
 	}
@@ -971,13 +1014,6 @@ func (s *Server) finishInterruptedBackup() {
 		_ = os.Remove(r.Temp)
 	}
 	_ = os.Remove(filepath.Join(s.store.DataDir, backupSnapshotName))
-	if r.Name != "" {
-		kind := "backup"
-		if r.Restore != nil {
-			kind = "restore"
-		}
-		s.logRun(kind, time.Now(), []backupItem{{Name: r.Name, Dir: r.Dir, State: "failed", Error: "Interrupted by a restart of YRM Docker."}})
-	}
 	release, ok := s.tasks.hold(r.Dir)
 	if ok {
 		defer release()

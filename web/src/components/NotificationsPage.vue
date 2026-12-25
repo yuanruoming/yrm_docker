@@ -18,6 +18,7 @@ const EVENTS = [
   { key: 'unhealthy', label: 'A container turns unhealthy', hint: 'Its health check fails' },
   { key: 'recovered', label: 'A problem is over', hint: 'It runs again after one of the messages above' },
   { key: 'disk', label: 'The disk is almost full', hint: '90% or more' },
+  { key: 'backup', label: 'A scheduled backup fails', hint: 'Also when the backup disk is missing' },
   { key: 'updates', label: 'Image updates are available', hint: 'Checked once a day, nothing is downloaded' },
 ]
 

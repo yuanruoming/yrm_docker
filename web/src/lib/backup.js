@@ -58,21 +58,44 @@ export function jobProgress(items) {
 
 export const nameList = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', '))
 
-// The line at the top of Overview. failed: project folder → { name, error }.
-export function backupState({ problem, failed, saved }) {
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const WEEK = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, name: DAYS[day] }))
+export const TIMES = Array.from({ length: 48 }, (_, i) => `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
+
+export const newSchedule = () => ({ id: '', on: true, every: 'day', day: 0, time: '04:00', keep: 7 })
+export const scheduleTitle = (s) => `${s.every === 'week' ? `Every ${DAYS[s.day]}` : 'Every day'} ${s.time}`
+export const scheduleText = (s) => `${nameList(s.projects.map((p) => p.name))} · ${s.on ? `Keep ${s.keep}` : 'Paused'}`
+
+export const schedulePick = (p) => ({ on: true, data: p.data, skip: p.skip || [], extra: p.extra || [] })
+export const scheduleProject = (project, { data, skip, extra }) => ({ dir: project.dir, name: project.name, data, skip, extra })
+
+// When the next backup runs, in seconds, or 0.
+export const nextRun = (schedules) => schedules.reduce((min, s) => (s.on && (!min || s.next < min) ? s.next : min), 0)
+
+// The line at the top of Overview. failed: project folder → { name, error }. Only a scheduled
+// backup that worked makes it green: files in the folder say nothing about how it went.
+export function backupState({ problem, failed, saved, schedules = [], runs = [] }) {
   if (problem) return { state: 'failed', title: 'Backup folder unavailable', text: problem }
   const list = Object.values(failed)
   if (list.length === 1) return { state: 'failed', title: `${list[0].name} failed`, text: list[0].error }
   if (list.length) return { state: 'failed', title: `${list.length} projects failed`, text: list.map((f) => `${f.name}: ${f.error}`).join('\n') }
-  return saved ? { state: 'done', title: 'All backups succeeded', text: '' } : { state: 'none', title: 'No backups yet', text: '' }
+  const none = (title, text = '') => ({ state: 'none', title, text })
+  if (!saved) return none('No backups yet')
+  if (!schedules.length) return none('No schedule')
+  if (!schedules.some((s) => s.on)) return none('Schedules paused')
+  const last = runs.find((r) => r.kind === 'schedule')
+  if (!last) return none('No scheduled backup yet')
+  if (last.state === 'skipped') return none('Last scheduled backup skipped', last.reason)
+  if (last.state === 'canceled') return none('Last scheduled backup canceled')
+  return { state: 'done', title: 'All backups succeeded', text: '' }
 }
 
 export function runText(run) {
   if (run.failed?.length) return run.failed.map((f) => `${f.name}: ${f.error}`).join('\n')
-  return nameList(run.names)
+  return run.reason ? `${nameList(run.names)} · ${run.reason}` : nameList(run.names)
 }
 
-// 'Today 14:32', 'Yesterday 04:00', 'Dec 20 03:00', with the year when it is another one.
+// 'Today 14:32', 'Yesterday 04:00', 'Tomorrow 04:00', 'Dec 20 03:00', with the year when it is another one.
 export function dayTime(seconds, now = Date.now()) {
   const d = new Date(seconds * 1000)
   const today = new Date(now)
@@ -81,6 +104,7 @@ export function dayTime(seconds, now = Date.now()) {
   const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
   if (days === 0) return `Today ${time}`
   if (days === 1) return `Yesterday ${time}`
+  if (days === -1) return `Tomorrow ${time}`
   const year = d.getFullYear() === today.getFullYear() ? '' : ` ${d.getFullYear()}`
   return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}${year} ${time}`
 }

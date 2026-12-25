@@ -18,11 +18,12 @@ type Prefs struct {
 	Recovered bool `json:"recovered"`
 	Disk      bool `json:"disk"`
 	Updates   bool `json:"updates"`
+	Backup    bool `json:"backup"` // a scheduled one failed
 }
 
 // DefaultPrefs: every problem on, daily update check off.
 func DefaultPrefs() Prefs {
-	return Prefs{Crash: true, Unhealthy: true, Restart: true, Recovered: true, Disk: true}
+	return Prefs{Crash: true, Unhealthy: true, Restart: true, Recovered: true, Disk: true, Backup: true}
 }
 
 // Message is one notification: a title line and an optional detail line.

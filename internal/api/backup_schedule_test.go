@@ -1,0 +1,205 @@
+package api
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"yrm_docker/internal/backup"
+)
+
+func TestScheduleTimes(t *testing.T) {
+	at := func(day, hour, min int) time.Time { return time.Date(2026, 12, day, hour, min, 0, 0, time.Local) }
+	daily := schedule{Every: "day", Time: "04:00"}
+	weekly := schedule{Every: "week", Day: 0, Time: "03:00"} // 2026-12-27 is a Sunday
+	for _, c := range []struct {
+		s              schedule
+		now, due, next time.Time
+	}{
+		{daily, at(25, 3, 59), at(24, 4, 0), at(25, 4, 0)},
+		{daily, at(25, 4, 0), at(25, 4, 0), at(26, 4, 0)},
+		{daily, at(31, 12, 0), at(31, 4, 0), at(32, 4, 0)},
+		{weekly, at(25, 12, 0), at(20, 3, 0), at(27, 3, 0)},
+		{weekly, at(27, 2, 59), at(20, 3, 0), at(27, 3, 0)},
+		{weekly, at(27, 3, 0), at(27, 3, 0), at(34, 3, 0)},
+	} {
+		if due, next := c.s.due(c.now), c.s.next(c.now); !due.Equal(c.due) || !next.Equal(c.next) {
+			t.Errorf("%s at %v: due %v, next %v", c.s.Every, c.now, due, next)
+		}
+	}
+}
+
+func TestCheckSchedules(t *testing.T) {
+	s, _, _, _ := backupServer(t)
+	four := time.Date(2026, 12, 25, 4, 0, 0, 0, time.Local)
+	set := func(handled time.Time) {
+		_ = s.saveBackupValue(backupSchedulesKey, []schedule{{ID: "1", On: true, Every: "day", Time: "04:00", Keep: 1, Handled: handled.Unix(), Projects: []scheduleProject{{Dir: "/docker/a", Name: "a"}}}})
+	}
+	started, busy := 0, false
+	waiting := map[string]bool{}
+	check := func(now time.Time) {
+		s.checkSchedules(now, waiting, func(schedule) error {
+			if busy {
+				return errors.New("busy")
+			}
+			started++
+			return nil
+		})
+	}
+	expect := func(step string, n, runs int) {
+		t.Helper()
+		if got := len(s.backupRuns()); started != n || got != runs {
+			t.Fatalf("%s: started %d, recorded %d", step, started, got)
+		}
+	}
+	set(four.Add(-24 * time.Hour))
+	check(four.Add(-time.Second))
+	expect("too early", 0, 0)
+	check(four.Add(time.Second))
+	check(four.Add(30 * time.Second))
+	expect("once a day", 1, 0)
+
+	busy = true
+	check(four.Add(24 * time.Hour))
+	busy = false
+	check(four.Add(27 * time.Hour))
+	expect("waits for another job", 2, 0)
+
+	check(four.Add(4*24*time.Hour + 5*time.Hour))
+	check(four.Add(4*24*time.Hour + 6*time.Hour))
+	expect("missed days are one entry", 2, 1)
+	if r := s.backupRuns()[0]; r.State != "skipped" || r.Reason == "" || r.Names[0] != "a" {
+		t.Errorf("%+v", r)
+	}
+
+	busy = true
+	check(four.Add(5 * 24 * time.Hour))
+	check(four.Add(5*24*time.Hour + 7*time.Hour))
+	expect("does not wait forever", 2, 2)
+	if s.failedBackups()["/docker/a"].Error != "busy" {
+		t.Error("a backup that never ran is not a failure")
+	}
+	busy = false
+
+	set(four.Add(1000 * time.Hour))
+	check(four)
+	check(four.Add(24 * time.Hour))
+	expect("after a wrong clock", 3, 2)
+}
+
+func TestScheduleChoice(t *testing.T) {
+	parts := []backupPart{{ID: "folder:data"}, {ID: "folder:cache"}, {ID: "volume:gone", Problem: "x"}, {ID: "mount:/m", Optional: true}, {ID: "mount:/n", Optional: true, Problem: "x"}, {ID: "mount:/o", Optional: true}}
+	p := scheduleProject{Data: true, Skip: []string{"folder:cache"}, Extra: []string{"mount:/m", "mount:/n"}}
+	if got := p.chosen(parts); !slices.Equal(got, []string{"folder:data", "mount:/m", "mount:/n"}) {
+		t.Errorf("%v", got)
+	}
+	p.Data = false
+	if got := p.chosen(parts); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestPruneScheduled(t *testing.T) {
+	s, _, data, _ := backupServer(t)
+	save := func(rel, id string, created int64) {
+		var b bytes.Buffer
+		w, err := backup.NewWriter(&b, backup.Manifest{App: backup.App, Format: 1, Created: created, Project: "web", Dir: "/docker/web", Schedule: id})
+		if err = errors.Join(err, w.Close(), os.MkdirAll(filepath.Dir(filepath.Join(data, rel)), 0o755), os.WriteFile(filepath.Join(data, rel), b.Bytes(), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= 4; i++ {
+		save(fmt.Sprintf("web/web_2026-12-0%d_0400.tar.gz", i), "1", int64(i))
+	}
+	stay := []string{"web/web_2026-12-01_0500.tar.gz", "web/web_2026-12-01_0600.tar.gz", "web/keep this.tar.gz", "other/web_2026-12-01_0400.tar.gz"}
+	for i, id := range []string{"", "2", "1", "1"} {
+		save(stay[i], id, 0)
+	}
+	s.pruneScheduled(data, filepath.Join(data, "web"), "web", "1", 2)
+	var left []string
+	for _, b := range s.listBackups(data) {
+		rel, _ := filepath.Rel(data, b.Path)
+		left = append(left, filepath.ToSlash(rel))
+	}
+	want := append(stay, "web/web_2026-12-03_0400.tar.gz", "web/web_2026-12-04_0400.tar.gz")
+	slices.Sort(left)
+	slices.Sort(want)
+	if !slices.Equal(left, want) {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestScheduleSave(t *testing.T) {
+	s, stacks, _, _ := backupServer(t)
+	web := filepath.Join(stacks, "web")
+	if err := os.WriteFile(filepath.Join(web, "compose.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	save := func(body string) int {
+		rec := httptest.NewRecorder()
+		s.handleScheduleSave(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec.Code
+	}
+	body := func(id, clock string, keep int, dir string) string {
+		return fmt.Sprintf(`{"id":%q,"on":true,"every":"day","time":%q,"keep":%d,"projects":[{"dir":%q,"name":"web","data":true}]}`, id, clock, keep, dir)
+	}
+	for _, b := range []string{body("", "24:00", 7, web), body("", "4:00", 7, web), body("", "04:00", 0, web), body("", "04:00", 7, "/etc"), body("9", "04:00", 7, web)} {
+		if code := save(b); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", b, code)
+		}
+	}
+	if code := save(body("", "04:00", 7, web)); code != http.StatusOK || len(s.schedules()) != 1 {
+		t.Fatalf("%d %+v", code, s.schedules())
+	}
+	c := s.schedules()[0]
+	if c.ID == "" || time.Now().Unix()-c.Handled > 5 {
+		t.Errorf("a new schedule is due at once: %+v", c)
+	}
+	s.setHandled(c.ID, time.Unix(5, 0))
+	_ = save(body(c.ID, "04:00", 3, web))
+	if got := s.schedules()[0]; got.Keep != 3 || got.Handled != 5 {
+		t.Errorf("%+v", got)
+	}
+	_ = save(body(c.ID, "05:00", 3, web))
+	if got := s.schedules()[0]; got.Handled == 5 {
+		t.Error("a new time counts for the past")
+	}
+}
+
+func TestInterruptedJob(t *testing.T) {
+	s, _, _, _ := backupServer(t)
+	s.saveJournal(kindSchedule, time.Unix(7, 0), []backupItem{{Name: "a", Dir: "/a", State: "done"}, {Name: "b", Dir: "/b", State: "packing"}, {Name: "c", Dir: "/c", State: "waiting"}})
+
+	snapshot := filepath.Join(t.TempDir(), "copy.db")
+	if _, err := s.store.DB.Exec(`VACUUM INTO ?`, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := forgetJob(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := sql.Open("sqlite", snapshot)
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM settings WHERE key = ?`, backupJobKey).Scan(&n); err != nil || n != 0 {
+		t.Errorf("the copy knows about the job: %d %v", n, err)
+	}
+
+	s.logInterrupted()
+	s.logInterrupted()
+	runs := s.backupRuns()
+	if len(runs) != 1 || runs[0].At != 7 || len(runs[0].Failed) != 2 || len(s.failedBackups()) != 2 {
+		t.Errorf("%+v", runs)
+	}
+	if got := failureText(append(runs[0].Failed, backupFailure{"d", "x"})); got != "b, c: Interrupted by a restart of YRM Docker.\nd: x" {
+		t.Error(got)
+	}
+}
