@@ -9,10 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -37,7 +37,11 @@ const (
 	backupMargin    = 64 << 20
 )
 
-var backupFileRE = regexp.MustCompile(`^\d{4}-\d\d-\d\d_\d{4}(-\d+)?\.tar\.gz$`)
+// isBackupName goes by the ending only: what is in a file says whether it is a backup, so
+// that one may be renamed or come from another server.
+func isBackupName(name string) bool {
+	return strings.HasSuffix(name, ".tar.gz") && !strings.HasPrefix(name, ".")
+}
 
 type backups struct {
 	mu       sync.Mutex
@@ -246,47 +250,46 @@ const backupSnapshotName = "backup-snapshot.db"
 // ---- The page ----
 
 type backupInfo struct {
-	Path    string   `json:"path"`
-	Project string   `json:"project"`
-	Dir     string   `json:"dir"`
-	Created int64    `json:"created"`
-	Size    int64    `json:"size"`
-	Config  bool     `json:"config"`
-	Parts   []string `json:"parts"`
+	Path    string `json:"path"`
+	Project string `json:"project"`
+	Dir     string `json:"dir"`
+	Created int64  `json:"created"`
+	Size    int64  `json:"size"`
 	mod     time.Time
 }
 
-// listBackups finds the backups in dir, newest first.
+// listBackups finds the backups in dir and in the folders in it, newest first.
 func (s *Server) listBackups(dir string) []backupInfo {
 	s.backups.mu.Lock()
 	defer s.backups.mu.Unlock()
 	known := map[string]backupInfo{}
 	out := []backupInfo{}
-	folders, _ := os.ReadDir(dir)
-	for _, d := range folders {
-		if !d.IsDir() {
+	add := func(path string, it os.DirEntry) {
+		info, err := it.Info()
+		if err != nil || !info.Mode().IsRegular() || !isBackupName(it.Name()) {
+			return
+		}
+		b, ok := s.backups.infos[path]
+		if !ok || b.Size != info.Size() || !b.mod.Equal(info.ModTime()) {
+			m, err := backup.ReadManifest(path)
+			if err != nil {
+				return
+			}
+			b = backupInfo{Path: path, Project: m.Project, Dir: m.Dir, Created: m.Created, Size: info.Size(), mod: info.ModTime()}
+		}
+		known[path] = b
+		out = append(out, b)
+	}
+	items, _ := os.ReadDir(dir)
+	for _, it := range items {
+		path := filepath.Join(dir, it.Name())
+		if !it.IsDir() {
+			add(path, it)
 			continue
 		}
-		items, _ := os.ReadDir(filepath.Join(dir, d.Name()))
-		for _, it := range items {
-			info, err := it.Info()
-			if err != nil || !info.Mode().IsRegular() || !backupFileRE.MatchString(it.Name()) {
-				continue
-			}
-			path := filepath.Join(dir, d.Name(), it.Name())
-			b, ok := s.backups.infos[path]
-			if !ok || b.Size != info.Size() || !b.mod.Equal(info.ModTime()) {
-				m, err := backup.ReadManifest(path)
-				if err != nil {
-					continue
-				}
-				b = backupInfo{Path: path, Project: m.Project, Dir: m.Dir, Created: m.Created, Size: info.Size(), Config: m.Config, Parts: []string{}, mod: info.ModTime()}
-				for _, p := range m.Parts {
-					b.Parts = append(b.Parts, p.Label)
-				}
-			}
-			known[path] = b
-			out = append(out, b)
+		inside, _ := os.ReadDir(path)
+		for _, f := range inside {
+			add(filepath.Join(path, f.Name()), f)
 		}
 	}
 	s.backups.infos = known
@@ -336,6 +339,10 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		Env     bool         `json:"env"`
 		Parts   []backupPart `json:"parts"`
 	}
+	failed := s.failedBackups()
+	maps.DeleteFunc(failed, func(dir string, _ backupFailure) bool {
+		return !slices.ContainsFunc(projects, func(p compose.Project) bool { return p.Dir == dir })
+	})
 	items := make([]item, len(projects))
 	for i, p := range projects {
 		_, env, _ := s.compose.ReadEnv(p.Dir)
@@ -347,7 +354,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		items[i] = it
 	}
 	sort.SliceStable(items, func(i, j int) bool { return !items[i].Self && items[j].Self })
-	writeJSON(w, http.StatusOK, map[string]any{"folder": to, "projects": items, "backups": found, "job": s.backupStatus()})
+	writeJSON(w, http.StatusOK, map[string]any{"folder": to, "projects": items, "backups": found, "runs": s.backupRuns(), "failed": failed, "job": s.backupStatus()})
 }
 
 func (s *Server) volumeSizes(ctx context.Context) map[string]int64 {
@@ -423,45 +430,19 @@ func (s *Server) projectParts(ctx context.Context, dir, dest string) (compose.Pr
 	return projects[i], parts, err
 }
 
-// backupFile checks that path is one of the backups in the chosen folder.
-func (s *Server) backupFile(path string) (string, error) {
-	path = filepath.Clean(path)
-	dir, err := s.backupDir(s.fileGuard(context.Background()))
-	if err != nil {
-		return "", err
+// backupFile checks that path is one of the backups in the chosen folder, which it returns
+// too.
+func (s *Server) backupFile(path string) (file, dir string, err error) {
+	file = filepath.Clean(path)
+	if dir, err = s.backupDir(s.fileGuard(context.Background())); err != nil {
+		return "", "", err
 	}
-	if filepath.Dir(filepath.Dir(path)) != filepath.Clean(dir) || !backupFileRE.MatchString(filepath.Base(path)) {
-		return "", errors.New("This is not a backup.")
+	parent := filepath.Dir(file)
+	info, err := os.Lstat(file)
+	if parent != filepath.Clean(dir) && filepath.Dir(parent) != filepath.Clean(dir) || !isBackupName(filepath.Base(file)) || err != nil || !info.Mode().IsRegular() {
+		return "", "", errors.New("This is not a backup.")
 	}
-	return path, nil
-}
-
-func (s *Server) handleBackupFileDownload(w http.ResponseWriter, r *http.Request) {
-	path, err := s.backupFile(r.URL.Query().Get("path"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	s.serveDownload(w, r, path, filepath.Base(filepath.Dir(path))+"_"+filepath.Base(path))
-}
-
-func (s *Server) handleBackupFileDelete(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Path string `json:"path"`
-	}
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	path, err := s.backupFile(body.Path)
-	if err == nil {
-		err = s.files.Delete(path, s.fileGuard(r.Context()))
-	}
-	if err != nil {
-		writeFileError(w, err)
-		return
-	}
-	_ = os.Remove(filepath.Dir(path)) // only succeeds when it was the last one
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return file, dir, nil
 }
 
 // ---- Backing up ----
@@ -473,10 +454,8 @@ type backupItem struct {
 	Error string `json:"error,omitempty"`
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
-	Running bool `json:"running,omitempty"` // restore only: the project is up again, or never stopped
 
-	config bool
-	parts  []string
+	parts []string
 }
 
 type backupJob struct {
@@ -534,9 +513,8 @@ func (s *Server) handleBackupCancel(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Projects []struct {
-			Dir    string   `json:"dir"`
-			Config bool     `json:"config"`
-			Parts  []string `json:"parts"`
+			Dir   string   `json:"dir"`
+			Parts []string `json:"parts"`
 		} `json:"projects"`
 	}
 	if !decodeBody(w, r, &body) {
@@ -556,8 +534,8 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: "backup", running: true, cancel: cancel}
 	for _, b := range body.Projects {
 		i := slices.IndexFunc(projects, func(p compose.Project) bool { return p.Dir == b.Dir })
-		if i >= 0 && (b.Config || len(b.Parts) > 0) {
-			job.items = append(job.items, backupItem{Name: projects[i].Name, Dir: b.Dir, State: "waiting", config: b.Config, parts: b.Parts})
+		if i >= 0 {
+			job.items = append(job.items, backupItem{Name: projects[i].Name, Dir: b.Dir, State: "waiting", parts: b.Parts})
 		}
 	}
 	if len(job.items) == 0 {
@@ -620,11 +598,13 @@ func (s *Server) runBackup(ctx context.Context, job *backupJob, dest string) {
 	for i := range job.items {
 		job.finish(i, s.backupProject(ctx, job, i, dest, started))
 	}
+	s.logRun("backup", started, job.items)
 	job.end()
 }
 
 // resumeInfo is stored while a project is down, for a panel that is killed meanwhile.
 type resumeInfo struct {
+	Name       string            `json:"name"`
 	Temp       string            `json:"temp"`
 	Dir        string            `json:"dir"`
 	File       string            `json:"file"`
@@ -728,7 +708,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	if err != nil {
 		return err
 	}
-	resume := &resumeInfo{Temp: f.Name(), Dir: p.Dir, File: p.File}
+	resume := &resumeInfo{Name: p.Name, Temp: f.Name(), Dir: p.Dir, File: p.File}
 	s.saveResume(resume)
 	finished := false
 	defer func() {
@@ -776,7 +756,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	}
 
 	state("packing")
-	m := backup.Manifest{App: backup.App, Format: backup.Format, Version: version.Short(), Created: started.Unix(), Project: p.Name, Dir: p.Dir, File: p.File, Config: it.config}
+	m := backup.Manifest{App: backup.App, Format: backup.Format, Version: version.Short(), Created: started.Unix(), Project: p.Name, Dir: p.Dir, File: p.File, Config: true}
 	for i, part := range parts {
 		mp := backup.Part{Kind: part.Kind, Label: part.Label, Source: part.source}
 		switch part.Kind {
@@ -800,11 +780,9 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	if err := out.AddFolder(p.Dir, "project"); err != nil {
 		return err
 	}
-	if it.config {
-		for _, name := range []string{p.File, ".env"} {
-			if err := out.Add(ctx, filepath.Join(p.Dir, name), "project/"+name); err != nil && !(name == ".env" && errors.Is(err, fs.ErrNotExist)) {
-				return err
-			}
+	for _, name := range []string{p.File, ".env"} {
+		if err := out.Add(ctx, filepath.Join(p.Dir, name), "project/"+name); err != nil && !(name == ".env" && errors.Is(err, fs.ErrNotExist)) {
+			return err
 		}
 	}
 	for i, part := range parts {
@@ -834,7 +812,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 		return err
 	}
 	backup.GiveTo(f.Name(), like)
-	name := started.Format("2006-01-02_1504")
+	name := p.Name + "_" + started.Format("2006-01-02_1504")
 	target := filepath.Join(folder, name+".tar.gz")
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
@@ -939,7 +917,11 @@ func (s *Server) stopForBackup(ctx context.Context, r resumeInfo) error {
 
 // startAgain also runs after a cancel, so it has a time limit of its own.
 func (s *Server) startAgain(r resumeInfo) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	limit := 10 * time.Minute
+	if r.Up {
+		limit = time.Hour // on a new server every image has to be downloaded
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if r.Up {
 		return s.upAgain(ctx, r)
@@ -989,6 +971,13 @@ func (s *Server) finishInterruptedBackup() {
 		_ = os.Remove(r.Temp)
 	}
 	_ = os.Remove(filepath.Join(s.store.DataDir, backupSnapshotName))
+	if r.Name != "" {
+		kind := "backup"
+		if r.Restore != nil {
+			kind = "restore"
+		}
+		s.logRun(kind, time.Now(), []backupItem{{Name: r.Name, Dir: r.Dir, State: "failed", Error: "Interrupted by a restart of YRM Docker."}})
+	}
 	release, ok := s.tasks.hold(r.Dir)
 	if ok {
 		defer release()
@@ -1019,7 +1008,7 @@ func (s *Server) putRight(r *resumeInfo) error {
 		}
 		r.Restore = nil
 	}
-	if len(r.Containers) == 0 {
+	if len(r.Containers) == 0 && !r.Up {
 		return nil
 	}
 	return s.startAgain(*r)

@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import AboutPage from '../AboutPage.vue'
 import AppIcon from '../AppIcon.vue'
 import BackupsPage from '../backup/BackupsPage.vue'
+import { openNew, running, usable } from '../backup/useBackups'
 import Icon from '../Icon.vue'
 import NotificationsPage from '../NotificationsPage.vue'
 import PhoneRow from './PhoneRow.vue'
@@ -79,6 +80,7 @@ async function signOutAll() {
     <PhoneScreen v-else :key="page" :title="PAGES[page]" back @back="back">
       <template #actions>
         <button v-if="page === 'apps'" class="ps-btn" aria-label="Add App" @click="emit('add-app')"><Icon name="plus" :size="22" /></button>
+        <button v-if="page === 'backup'" class="ps-btn" aria-label="New Backup" :disabled="!usable || running" @click="openNew"><Icon name="plus" :size="22" /></button>
       </template>
 
       <template v-if="page === 'apps'">
@@ -109,8 +111,8 @@ async function signOutAll() {
       </template>
 
       <NotificationsPage v-else-if="page === 'notifications'" />
-      <BackupsPage v-else-if="page === 'backup'" :active="active" @restored="emit('refresh')" />
-      <AboutPage v-else />
+      <BackupsPage v-else-if="page === 'backup'" :active="active" />
+      <AboutPage v-else @refresh="emit('refresh')" />
     </PhoneScreen>
 
     <AccountDialog v-model="accountDialog" />

@@ -188,8 +188,6 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Delete("/backups/job", s.handleBackupCancel)
 			protected.Put("/backups/folder", s.handleBackupFolder)
 			protected.Get("/backups/sizes", s.handleBackupSizes)
-			protected.Get("/backups/download", s.handleBackupFileDownload)
-			protected.Post("/backups/delete", s.handleBackupFileDelete)
 			protected.Get("/backups/contents", s.handleBackupContents)
 			protected.Post("/backups/restore", s.handleBackupRestoreStart)
 			protected.Get("/backup", s.handleBackupDownload)

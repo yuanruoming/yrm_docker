@@ -4,8 +4,10 @@ import Icon from './Icon.vue'
 import { about, checkForUpdate, loadAbout, update, versionLabel } from '../lib/about'
 import { updateLabel } from '../lib/updateLabel'
 import { selfUpdate } from './docker/useDocker'
+import PanelSettings from './settings/PanelSettings.vue'
 
 // Settings › About: who yrm_docker is, which version is running, what it is made of.
+const emit = defineEmits(['refresh'])
 const REPO = 'https://github.com/yuanruoming/yrm_docker'
 const LINKS = [
   { label: 'GitHub', href: REPO },
@@ -53,6 +55,7 @@ async function install() {
         <button v-if="update.next?.available" class="btn small primary ab-btn" :disabled="updating" @click="install">Update</button>
         <button v-else class="btn small ab-btn" :class="{ busy: update.checking }" :disabled="update.checking" @click="checkForUpdate">Check for Updates</button>
       </div>
+      <PanelSettings class="ab-row" @restored="emit('refresh')" />
     </div>
 
     <div class="ab-links">

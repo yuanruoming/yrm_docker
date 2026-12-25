@@ -23,7 +23,7 @@ Built for a single admin on a home network. It tells you what changed and leaves
 
 **Around it**
 - Telegram notifications when a container crashes, keeps restarting, turns unhealthy or recovers, and when the disk is almost full. Optionally with the last log lines.
-- Back up the data of your projects (folders and volumes) to a folder you choose, for example on a second disk. Each project is stopped only while its data is packed, and each backup is a plain `.tar.gz`. Restore all of it or only parts, also after the project was deleted.
+- Back up the data of your projects (folders and volumes) to a folder you choose, for example on a second disk. Each project is stopped only while its data is packed, and each backup is a plain `.tar.gz`. Import one to bring a project back, also after it was deleted or on another server.
 - Backup and restore of settings, apps, wallpapers and every project's compose file and `.env`.
 - Full-screen sign-in, "remember me", rate-limited login, CSRF and same-origin checks.
 

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"yrm_docker/internal/backup"
 	"yrm_docker/internal/compose"
 	"yrm_docker/internal/db"
+	"yrm_docker/internal/docker"
 	"yrm_docker/internal/files"
 )
 
@@ -27,7 +30,7 @@ func backupServer(t *testing.T) (s *Server, stacks, data string, g files.Guard) 
 			t.Fatal(err)
 		}
 	}
-	s = &Server{store: store, compose: &compose.Manager{Roots: []string{stacks}}, files: &files.Manager{Roots: []string{stacks, data}}}
+	s = &Server{store: store, docker: docker.NewClient(), compose: &compose.Manager{Roots: []string{stacks}}, files: &files.Manager{Roots: []string{stacks, data}}}
 	return s, stacks, data, files.Guard{Projects: []string{web}}
 }
 
@@ -87,20 +90,84 @@ func TestListBackups(t *testing.T) {
 	}
 	save("web/2026-12-25_1000.tar.gz", 100)
 	save("web/2026-12-25_1000-2.tar.gz", 200)
-	save("web/mine.tar.gz", 300)
+	save("web/web_2026-12-25_1000.tar.gz", 300)
+	save("from another server.tar.gz", 50)
+	save("web/deeper/a.tar.gz", 500)
 	save("web/.yrm-upload-backup-1", 400)
 	_ = os.WriteFile(filepath.Join(data, "web", "2026-12-25_1100.tar.gz"), []byte("not a backup"), 0o600)
 
 	list := s.listBackups(data)
-	if len(list) != 2 || list[0].Created != 200 || list[1].Created != 100 {
+	created := []int64{}
+	for _, b := range list {
+		created = append(created, b.Created)
+	}
+	if !slices.Equal(created, []int64{300, 200, 100, 50}) {
 		t.Fatalf("list = %+v", list)
 	}
-	if b := list[0]; b.Project != "web" || !b.Config || len(b.Parts) != 1 || b.Parts[0] != "data" || b.Size == 0 {
+	if b := list[0]; b.Project != "web" || b.Dir != "/docker/web" || b.Size == 0 {
 		t.Errorf("backup = %+v", b)
 	}
 	// The same path with another content is read again.
 	save("web/2026-12-25_1000.tar.gz", 123456)
 	if list = s.listBackups(data); list[0].Created != 123456 {
 		t.Errorf("replaced file: %+v", list[0])
+	}
+}
+
+func TestBackupFile(t *testing.T) {
+	s, stacks, data, _ := backupServer(t)
+	_ = s.store.SetSetting(backupDirKey, data)
+	for _, p := range []string{filepath.Join(data, "web"), filepath.Join(data, "a", "b")} {
+		_ = os.MkdirAll(p, 0o755)
+	}
+	good := []string{filepath.Join(data, "x.tar.gz"), filepath.Join(data, "web", "x.tar.gz")}
+	bad := []string{filepath.Join(data, "a", "b", "x.tar.gz"), filepath.Join(stacks, "x.tar.gz"), filepath.Join(data, "web", "x.txt")}
+	for _, p := range append(slices.Clone(good), bad...) {
+		_ = os.WriteFile(p, nil, 0o600)
+	}
+	for _, p := range good {
+		if file, dir, err := s.backupFile(p); err != nil || file != p || dir != data {
+			t.Errorf("%s: %q %q %v", p, file, dir, err)
+		}
+	}
+	for _, p := range append(bad, filepath.Join(data, "gone.tar.gz"), data) {
+		if _, _, err := s.backupFile(p); err == nil {
+			t.Errorf("%s was accepted", p)
+		}
+	}
+}
+
+func TestLogRun(t *testing.T) {
+	s, _, _, _ := backupServer(t)
+	a := backupItem{Name: "a", Dir: "/docker/a", State: "done"}
+	b := backupItem{Name: "b", Dir: "/docker/b", State: "failed", Error: "no space"}
+	s.logRun("backup", time.Unix(1, 0), []backupItem{a, b})
+	s.logRun("backup", time.Unix(2, 0), []backupItem{a})
+	if f := s.failedBackups(); len(f) != 1 || f["/docker/b"].Error != "no space" {
+		t.Fatalf("another project's backup hides the failure: %+v", f)
+	}
+	// Importing it says nothing about its backups.
+	b.State, b.Error = "done", ""
+	s.logRun("restore", time.Unix(3, 0), []backupItem{b})
+	if len(s.failedBackups()) != 1 {
+		t.Error("an import cleared the failure")
+	}
+	s.logRun("backup", time.Unix(4, 0), []backupItem{b, {Name: "c", Dir: "/docker/c", State: "canceled"}})
+	if len(s.failedBackups()) != 0 {
+		t.Error("the failure stays after a backup that worked")
+	}
+	runs := s.backupRuns()
+	states := []string{}
+	for _, r := range runs {
+		states = append(states, r.State)
+	}
+	if !slices.Equal(states, []string{"canceled", "done", "done", "failed"}) || runs[3].Failed[0].Name != "b" || runs[0].At != 4 {
+		t.Errorf("runs = %+v", runs)
+	}
+	for range backupLogMax {
+		s.logRun("backup", time.Unix(9, 0), []backupItem{a})
+	}
+	if n := len(s.backupRuns()); n != backupLogMax {
+		t.Errorf("%d runs are kept", n)
 	}
 }

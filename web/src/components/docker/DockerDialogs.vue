@@ -1,6 +1,7 @@
 <script setup>
 // Every dialog of the Docker window in one place. They live outside the window
 // (teleported / fixed), so they also keep working when it is hidden.
+import ImportDialog from '../backup/ImportDialog.vue'
 import BaseModal from '../BaseModal.vue'
 import ComposeEditorModal from '../ComposeEditorModal.vue'
 import TaskProgressModal from '../TaskProgressModal.vue'
@@ -18,6 +19,8 @@ function closeEditor() {
 </script>
 
 <template>
+  <ImportDialog />
+
   <!-- New Network -->
   <BaseModal :open="netDialog.open" title="New Network" form :error="netDialog.error" @close="netDialog.open = false" @submit="createNetwork">
     <label class="field">

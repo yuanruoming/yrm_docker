@@ -14,6 +14,7 @@ import RunButton from './RunButton.vue'
 import { useEscape } from '../../lib/escape'
 import { issueText, summarize } from '../../lib/health'
 import { openContextMenu } from '../../lib/menu'
+import { openImport } from '../backup/useBackups'
 import { busy, projectRow, toggleContainer, toggleProject } from './run'
 import {
   allRunning, checkImageUpdates, composeContextMenu, composeProjects, containerContextMenu, containers, containerStatus,
@@ -117,6 +118,7 @@ const container = computed(() => (view.value?.kind === 'container' && containers
         <template v-if="overview.available">
           <button v-if="page !== 'overview'" class="ps-btn" aria-label="Search" @click="searching ? closeSearch() : openSearch()"><Icon :name="searching ? 'x' : 'search'" :size="20" /></button>
           <ActionMenu v-if="page === 'images'" :items="imagesMenu" />
+          <button v-if="page === 'compose'" class="ps-btn" aria-label="Import" @click="openImport"><Icon name="extract" :size="20" /></button>
           <button v-if="page === 'compose'" class="ps-btn" aria-label="New Compose" @click="openNewCompose"><Icon name="plus" :size="22" /></button>
           <button v-if="page === 'images'" class="ps-btn" aria-label="Add Image" @click="openPull"><Icon name="plus" :size="22" /></button>
           <button v-if="page === 'network'" class="ps-btn" aria-label="New Network" @click="openNewNetwork"><Icon name="plus" :size="22" /></button>

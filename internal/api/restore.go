@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -23,7 +24,7 @@ import (
 	"yrm_docker/internal/files"
 )
 
-// Restoring a backup (Settings › Backup). The archive is read to the end before anything
+// Restoring a backup (Docker › Compose › Import). The archive is read to the end before anything
 // is touched. Then the project stops, the data is unpacked next to the old data and both
 // are swapped: until that has worked for every part, the old data can be brought back.
 
@@ -33,7 +34,7 @@ type restorePart struct {
 	ID       int    `json:"id"`
 	Kind     string `json:"kind"`
 	Label    string `json:"label"`
-	Optional bool   `json:"optional"` // shared with others perhaps: only when asked for
+	Optional bool   `json:"optional"` // replaces something outside the project: only when asked for
 	Problem  string `json:"problem,omitempty"`
 	target   string // folder, file or volume
 	missing  bool   // volume that has to be created
@@ -48,7 +49,6 @@ type restorePlan struct {
 	self     bool
 	active   map[string]string // containers that are up: ID → service
 	list     []docker.ContainerSummary
-	config   string // why the compose file cannot be restored
 	parts    []restorePart
 }
 
@@ -82,9 +82,6 @@ func (s *Server) planRestore(ctx context.Context, file, dest string) (*restorePl
 	}
 	p.self = s.isSelfTarget(ctx, p.project, p.dir)
 	p.active = activeContainers(list, p.project)
-	if !m.Config {
-		p.config = "Not in this backup"
-	}
 	for i, part := range m.Parts {
 		r := restorePart{ID: i, Kind: part.Kind, Label: part.Label, target: part.Source}
 		switch part.Kind {
@@ -106,13 +103,11 @@ func (s *Server) planRestore(ctx context.Context, file, dest string) (*restorePl
 				r.Problem = "This unnamed volume is gone"
 			}
 		case "mount":
-			r.Optional = true
+			_, err := os.Lstat(part.Source)
+			r.Optional = !errors.Is(err, fs.ErrNotExist)
 			r.Problem = s.restoreMountProblem(part.Source, dest, p.dir, projects)
 		default:
 			return nil, errors.New("This backup was made by a newer YRM Docker.")
-		}
-		if p.self {
-			r.Problem = "In use by YRM Docker itself"
 		}
 		p.parts = append(p.parts, r)
 	}
@@ -149,10 +144,10 @@ func (s *Server) restoreMountProblem(src, dest, dir string, projects []compose.P
 func (s *Server) handleBackupContents(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	file, err := s.backupFile(r.URL.Query().Get("path"))
+	file, dir, err := s.backupFile(r.URL.Query().Get("path"))
 	var p *restorePlan
 	if err == nil {
-		p, err = s.planRestore(ctx, file, filepath.Dir(filepath.Dir(file)))
+		p, err = s.planRestore(ctx, file, dir)
 	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -163,8 +158,7 @@ func (s *Server) handleBackupContents(w http.ResponseWriter, r *http.Request) {
 		parts = []restorePart{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"project": p.project, "exists": p.exists, "running": len(p.active) > 0 && !p.self,
-		"config": map[string]any{"problem": p.config}, "parts": parts,
+		"project": p.project, "exists": p.exists, "self": p.self, "config": p.manifest.Config, "parts": parts,
 	})
 }
 
@@ -178,10 +172,10 @@ func (s *Server) handleBackupRestoreStart(w http.ResponseWriter, r *http.Request
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	file, err := s.backupFile(body.Path)
+	file, dir, err := s.backupFile(body.Path)
 	var p *restorePlan
 	if err == nil {
-		p, err = s.planRestore(r.Context(), file, filepath.Dir(filepath.Dir(file)))
+		p, err = s.planRestore(r.Context(), file, dir)
 	}
 	if err == nil {
 		err = p.check(body.Config, body.Parts)
@@ -192,7 +186,7 @@ func (s *Server) handleBackupRestoreStart(w http.ResponseWriter, r *http.Request
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: "restore", running: true, cancel: cancel,
-		items: []backupItem{{Name: p.project, Dir: p.dir, State: "waiting", config: body.Config}}}
+		items: []backupItem{{Name: p.project, Dir: p.dir, State: "waiting"}}}
 	if err := s.beginJob(job); err != nil {
 		cancel()
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -200,17 +194,22 @@ func (s *Server) handleBackupRestoreStart(w http.ResponseWriter, r *http.Request
 	}
 	go func() {
 		defer cancel()
-		job.finish(0, s.restoreProjectBackup(ctx, job, file, body.Config, body.Parts, body.BackupFirst))
+		started := time.Now()
+		job.finish(0, s.restoreProjectBackup(ctx, job, file, dir, body.Config, body.Parts, body.BackupFirst))
+		s.logRun("restore", started, job.items)
 		job.end()
 	}()
 	writeJSON(w, http.StatusOK, map[string]any{"job": s.backupStatus()})
 }
 
 func (p *restorePlan) check(config bool, ids []int) error {
+	if p.self {
+		return errors.New("YRM Docker cannot replace its own data while it is running.")
+	}
 	if !config && len(ids) == 0 {
 		return errors.New("Nothing is selected.")
 	}
-	if config && p.config != "" {
+	if config && !p.manifest.Config {
 		return errors.New("This backup has no compose file.")
 	}
 	if !config && !p.exists {
@@ -296,13 +295,12 @@ func (s *Server) onVolumes(ctx context.Context, action string, r *restoreInfo) e
 
 var errSavedNotStarted = errors.New("the project did not start again")
 
-func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file string, config bool, ids []int, backupFirst bool) (err error) {
+func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file, dest string, config bool, ids []int, backupFirst bool) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("internal error: %v", v)
 		}
 	}()
-	dest := filepath.Dir(filepath.Dir(file))
 	state := func(name string) {
 		job.update(0, func(it *backupItem) { it.State, it.Done, it.Total = name, 0, 0 })
 	}
@@ -372,7 +370,7 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file 
 		return errors.New("Volumes can only be restored when YRM Docker runs in its own container.")
 	}
 	var reader *docker.VolumeReader
-	resume := &resumeInfo{Dir: p.dir, File: p.file, Restore: undo}
+	resume := &resumeInfo{Name: p.project, Dir: p.dir, File: p.file, Restore: undo}
 	settled := false
 	finish := func() error {
 		c, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -381,7 +379,7 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file 
 		settled = err == nil
 		return err
 	}
-	stop := len(p.active) > 0 && !p.self && len(parts) > 0
+	stop := len(p.active) > 0 && len(parts) > 0
 	if stop {
 		resume.Containers = p.active
 	}
@@ -459,8 +457,10 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file 
 			return err
 		}
 	}
-	if stop && !bytes.Equal(before, s.configOf(p)) {
-		resume.Up = true
+	// The project runs afterwards, as the restored file says. What was stopped before while
+	// the rest of it was up stays stopped.
+	resume.Up = len(p.active) == 0 || !bytes.Equal(before, s.configOf(p))
+	if resume.Up && len(p.active) > 0 {
 		for _, c := range p.list {
 			if _, up := p.active[c.ID]; !up && strings.EqualFold(c.ComposeProject, p.project) {
 				resume.Skip = append(resume.Skip, c.ComposeService)
@@ -474,8 +474,7 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file 
 		log.Printf("[backup] cleaning up in %s: %v", p.dir, e)
 		settled = true
 	}
-	job.update(0, func(it *backupItem) { it.Running = len(p.active) > 0 })
-	if !stop {
+	if !stop && !resume.Up {
 		return nil
 	}
 	state("starting")
@@ -507,7 +506,7 @@ func (s *Server) backupBeforeRestore(ctx context.Context, job *backupJob, p *res
 	if !config && len(ids) == 0 {
 		return nil
 	}
-	job.update(0, func(it *backupItem) { it.config, it.parts, it.Done, it.Total = config, ids, 0, 0 })
+	job.update(0, func(it *backupItem) { it.parts, it.Done, it.Total = ids, 0, 0 })
 	return s.backupProject(ctx, job, 0, dest, time.Now())
 }
 

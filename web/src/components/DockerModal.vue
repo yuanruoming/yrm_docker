@@ -14,6 +14,7 @@ import ProjectDetail from './docker/ProjectDetail.vue'
 import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
+import { importRunning, openImport } from './backup/useBackups'
 import { useLiveStats } from './docker/liveStats'
 import {
   loading, loadData, composeProjects, containers, projectKey, useDockerData,
@@ -120,6 +121,7 @@ async function refresh() {
         <Icon name="restart" :size="15" />
       </button>
       <template v-if="!inDetail">
+        <button v-if="tab === 'compose'" class="btn small" @click="openImport"><Icon name="extract" :size="13" /><span>{{ importRunning ? 'Importing…' : 'Import' }}</span></button>
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
         <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork"><Icon name="plus" :size="13" /><span>New Network</span></button>
         <template v-if="tab === 'images'">
