@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"yrm_docker/internal/backup"
+	"yrm_docker/internal/notify"
 )
 
 func TestScheduleTimes(t *testing.T) {
@@ -201,5 +205,51 @@ func TestInterruptedJob(t *testing.T) {
 	}
 	if got := failureText(append(runs[0].Failed, backupFailure{"d", "x"})); got != "b, c: Interrupted by a restart of YRM Docker.\nd: x" {
 		t.Error(got)
+	}
+}
+
+func TestMissingFolderSendsMessage(t *testing.T) {
+	s, stacks, data, _ := backupServer(t)
+	s.tasks = newTaskManager()
+	web := filepath.Join(stacks, "web")
+	if err := os.WriteFile(filepath.Join(web, "compose.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan string, 5)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent <- string(b)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	old := notify.TelegramAPI
+	notify.TelegramAPI = srv.URL
+	defer func() { notify.TelegramAPI = old }()
+	s.notifier = newNotifier(s)
+	cfg := s.notifier.config()
+	cfg.Token, cfg.ChatID = "1:x", "1"
+	s.notifier.setConfig(cfg)
+	_ = s.store.SetSetting(backupDirKey, filepath.Join(data, "gone"))
+	_ = s.saveBackupValue(backupSchedulesKey, []schedule{{ID: "1", Keep: 1, Projects: []scheduleProject{{Dir: web, Name: "web", Data: true}}}})
+
+	r := chi.NewRouter()
+	r.Post("/{id}/run", s.handleScheduleRun)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("POST", "/1/run", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	select {
+	case m := <-sent:
+		if !strings.Contains(m, "Scheduled backup failed") || !strings.Contains(m, "not there") {
+			t.Error(m)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no message")
+	}
+	for running := true; running; time.Sleep(10 * time.Millisecond) {
+		s.backups.job.mu.Lock()
+		running = s.backups.job.running
+		s.backups.job.mu.Unlock()
 	}
 }

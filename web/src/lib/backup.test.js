@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { backupState, chosenParts, dayTime, importRows, jobProgress, newPick, newSchedule, nextRun, runText, schedulePick, scheduleProject, scheduleText, scheduleTitle, sizeOf, stateText, TIMES, toggleData, togglePart, toggleProject } from './backup.js'
+import { backupState, chosenParts, dayTime, importRows, jobProgress, newPick, newSchedule, nextRun, runText, schedulePick, scheduleProject, scheduleText, scheduleTitle, sizeOf, stateText, toggleData, togglePart, toggleProject } from './backup.js'
 
 const project = {
   dir: '/docker/a',
@@ -109,7 +109,6 @@ test('schedules', () => {
   assert.equal(scheduleText({ ...s, on: false }), 'a, b +2 · Paused')
   assert.equal(nextRun([{ on: false, next: 1 }, { on: true, next: 9 }, { on: true, next: 5 }]), 5)
   assert.equal(nextRun([]), 0)
-  assert.deepEqual([TIMES.length, TIMES[0], TIMES[47]], [48, '00:00', '23:30'])
   const pick = togglePart(project, toggleProject(project, newPick()), project.parts[2])
   assert.deepEqual(schedulePick(scheduleProject(project, pick)), pick)
   assert.deepEqual(schedulePick({ data: true, skip: null }), { on: true, data: true, skip: [], extra: [] })

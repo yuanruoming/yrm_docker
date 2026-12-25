@@ -255,7 +255,7 @@ function reportImport([i]) {
 
 function report(items) {
   const done = items.filter((i) => i.state === 'done').map((i) => i.name)
-  for (const i of items) if (i.state === 'failed') toast.error(`Could not back up ${i.name}: ${i.error}`, { duration: 12000 })
-  if (done.length) toast.success(`${names(done)} backed up`)
+  for (const i of items) if (i.state === 'failed') toast.error(`Backup of ${i.name} failed: ${i.error}`, { duration: 12000 })
+  if (done.length) toast.success(`Backup of ${names(done)} finished`)
   else if (items.some((i) => i.state === 'canceled')) toast.info('Backup canceled')
 }

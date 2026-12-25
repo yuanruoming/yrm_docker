@@ -6,7 +6,7 @@ import ActionMenu from '../ActionMenu.vue'
 import NewBackupDialog from './NewBackupDialog.vue'
 import {
   canceling, cancelBackup, changeFolder, deleteSchedule, editSchedule, failed, folder, job, loadBackups, loaded, loadError,
-  running, runs, runSchedule, saved, schedules, tab, toggleSchedule, usable,
+  running, runs, runSchedule, saved, schedules, tab, toggleSchedule,
 } from './useBackups'
 import { nowTick } from '../docker/useDocker'
 import { backupState, dayTime, jobProgress, nextRun, runText, scheduleText, scheduleTitle, stateText } from '../../lib/backup'
@@ -26,7 +26,7 @@ const next = computed(() => nextRun(schedules.value))
 // Shows a scheduled backup that starts while the page is open.
 watch(nowTick, (t) => { if (props.active && next.value && t > next.value * 1000 + 25000) loadBackups() })
 const menu = (s) => [
-  { label: 'Run Now', icon: 'play', disabled: running.value || !usable.value, action: () => runSchedule(s) },
+  { label: 'Run Now', icon: 'play', disabled: running.value, action: () => runSchedule(s) },
   { label: 'Edit', icon: 'edit', action: () => editSchedule(s) },
   { label: 'Delete', icon: 'trash', danger: true, action: () => deleteSchedule(s) },
 ]
@@ -49,7 +49,7 @@ const ICONS = { done: 'check', failed: 'x' }
         <div v-if="running" class="card bp-state">
           <span class="bp-dot"><Icon name="archive" :size="20" /></span>
           <div class="bp-text">
-            <b>{{ job.kind === 'restore' ? `Importing ${progress.item.name}` : `Backing up ${progress.number} of ${job.items.length}` }}</b>
+            <b>{{ job.kind === 'restore' ? `Importing ${progress.item.name}` : `Backup ${progress.number} of ${job.items.length}` }}</b>
             <small>{{ job.kind === 'restore' ? '' : `${progress.item.name} · ` }}{{ stateText(progress.item) }}</small>
           </div>
           <button class="btn small" :class="{ busy: canceling }" :disabled="canceling" @click="cancelBackup">Cancel</button>

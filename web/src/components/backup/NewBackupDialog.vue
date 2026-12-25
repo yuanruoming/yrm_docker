@@ -3,9 +3,10 @@
 import { computed, ref, watch } from 'vue'
 import BaseModal from '../BaseModal.vue'
 import Icon from '../Icon.vue'
+import TimePicker from '../TimePicker.vue'
 import { candidates, chosen, creating, picks, saveSchedule, sizes, startBackup } from './useBackups'
-import { chosenParts, included, sizeOf, TIMES, toggleData, togglePart, toggleProject, usableParts, WEEK } from '../../lib/backup'
-import { fileSize, plural } from '../../lib/files'
+import { chosenParts, included, sizeOf, toggleData, togglePart, toggleProject, usableParts, WEEK } from '../../lib/backup'
+import { fileSize } from '../../lib/files'
 
 const expanded = ref('') // dir of the project whose parts are shown
 const query = ref('')
@@ -17,6 +18,10 @@ watch(() => creating.open, (on) => {
   only.value = !!creating.schedule
 })
 const scheduled = computed(() => creating.mode === 'schedule')
+const repeat = computed({
+  get: () => (creating.when.every === 'week' ? creating.when.day : 'day'),
+  set: (v) => Object.assign(creating.when, v === 'day' ? { every: 'day', day: 0 } : { every: 'week', day: v }),
+})
 
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -62,7 +67,7 @@ const partSize = (p, part) => {
       <input v-model="query" class="text-in" placeholder="Search…" spellcheck="false" autocomplete="off" @keydown.enter.prevent />
       <div class="seg">
         <button type="button" :class="{ on: !only }" @click="only = false">All</button>
-        <button type="button" :class="{ on: only }" @click="only = true">Selected<small v-if="chosen.length">{{ chosen.length }}</small></button>
+        <button type="button" :class="{ on: only }" @click="only = true">Selected</button>
       </div>
     </div>
     <div class="nb">
@@ -98,23 +103,18 @@ const partSize = (p, part) => {
         <button type="button" :class="{ on: scheduled }" @click="creating.mode = 'schedule'">Schedule</button>
       </div>
       <template v-if="scheduled">
-        <select v-model="creating.when.every" class="text-in" aria-label="How often">
+        <select v-model="repeat" class="text-in" aria-label="How often">
           <option value="day">Every day</option>
-          <option value="week">Every week</option>
+          <option v-for="d in WEEK" :key="d.day" :value="d.day">Every {{ d.name }}</option>
         </select>
-        <select v-if="creating.when.every === 'week'" v-model="creating.when.day" class="text-in" aria-label="Day">
-          <option v-for="d in WEEK" :key="d.day" :value="d.day">{{ d.name }}</option>
-        </select>
-        <select v-model="creating.when.time" class="text-in" aria-label="Time">
-          <option v-for="t in TIMES" :key="t">{{ t }}</option>
-        </select>
+        <TimePicker v-model="creating.when.time" />
         <label>Keep last<input v-model.number="creating.when.keep" class="text-in" type="number" min="1" max="99" required /></label>
       </template>
     </div>
 
     <template #footer>
       <button type="button" class="btn" @click="creating.open = false">Cancel</button>
-      <button type="submit" class="btn primary" :class="{ busy: creating.busy }" :disabled="!chosen.length || creating.busy">{{ scheduled ? 'Save Schedule' : chosen.length ? `Back Up ${plural(chosen.length, 'Project')}` : 'Back Up' }}</button>
+      <button type="submit" class="btn primary nb-go" :class="{ busy: creating.busy }" :disabled="!chosen.length || creating.busy">{{ scheduled ? 'Save Schedule' : 'Start Backup' }}</button>
     </template>
   </BaseModal>
 </template>
@@ -124,12 +124,13 @@ const partSize = (p, part) => {
 .nb-find .text-in { flex: 1; min-width: 0; }
 .nb-find .seg { align-self: center; }
 .nb-find .seg button { font-size: var(--fs-xs); white-space: nowrap; }
-.nb-find small { margin-left: 5px; font-size: 10px; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
 .nb-when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 46px; padding-top: 10px; border-top: 1px solid var(--c-border); font-size: var(--fs-sm); color: var(--c-text-2); }
 .nb-when .seg { align-self: center; margin-right: 4px; }
 .nb-when .text-in { width: auto; padding: 6px 9px; font-size: var(--fs-sm); }
 .nb-when label { display: flex; align-items: center; gap: 8px; margin-left: 4px; }
 .nb-when input { width: 62px; }
+/* As wide for both labels, so Cancel stays where it is. */
+.nb-go { min-width: 124px; justify-content: center; }
 /* Always as tall, so searching does not move the buttons. */
 .nb { height: min(340px, 40vh); overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
 .nb input { width: auto; flex: none; accent-color: var(--c-accent); }
@@ -163,5 +164,6 @@ const partSize = (p, part) => {
 .phone .nb-when .seg { flex: 1 0 100%; margin: 0; }
 .phone .nb-when .seg button { flex: 1; min-height: 36px; font-size: 14px; }
 .phone .nb-when .text-in { min-height: 42px; font-size: 16px; }
+.phone .nb-go { min-width: 136px; }
 .phone .nb-parts label { min-height: 44px; font-size: 14px; }
 </style>

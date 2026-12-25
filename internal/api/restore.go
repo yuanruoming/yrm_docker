@@ -339,7 +339,7 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file,
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("The current state could not be backed up, nothing was changed: %w", err)
+			return fmt.Errorf("The backup of the current state failed, nothing was changed: %w", err)
 		}
 	}
 

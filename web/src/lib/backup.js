@@ -60,7 +60,6 @@ export const nameList = (names) => (names.length > 3 ? `${names.slice(0, 2).join
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const WEEK = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, name: DAYS[day] }))
-export const TIMES = Array.from({ length: 48 }, (_, i) => `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 
 export const newSchedule = () => ({ id: '', on: true, every: 'day', day: 0, time: '04:00', keep: 7 })
 export const scheduleTitle = (s) => `${s.every === 'week' ? `Every ${DAYS[s.day]}` : 'Every day'} ${s.time}`
