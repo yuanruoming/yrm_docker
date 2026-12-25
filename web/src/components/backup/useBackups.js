@@ -1,4 +1,4 @@
-// State and actions of Docker › Backup, shared by the page and the window's buttons.
+// State and actions of Settings › Backup, shared by the page, its dialogs and the window's buttons.
 import { computed, reactive, ref } from 'vue'
 import { apiFetch } from '../../lib/api'
 import { chosenParts, newPick } from '../../lib/backup'
@@ -25,18 +25,9 @@ export const running = computed(() => !!job.value?.running)
 export const chosen = computed(() => projects.value
   .map((p) => ({ project: p, config: picks[p.dir].config, parts: chosenParts(p, picks[p.dir]) }))
   .filter((c) => c.config || c.parts.length))
-export const ready = computed(() => !!folder.value.path && !folder.value.problem && chosen.value.length > 0 && !running.value)
+export const usable = computed(() => !!folder.value.path && !folder.value.problem)
 export const viewed = ref(null) // project whose backups are shown
 export const backupsOf = (dir) => saved.value.filter((b) => b.dir === dir)
-// Projects that were deleted: only their backups are left.
-export const goneProjects = computed(() => {
-  const out = new Map()
-  for (const b of saved.value) {
-    if (!out.has(b.dir) && !projects.value.some((p) => p.dir === b.dir)) out.set(b.dir, { name: b.project, dir: b.dir })
-  }
-  return [...out.values()]
-})
-export const itemOf = (p) => (running.value ? job.value.items.find((i) => i.dir === p.dir) : null)
 
 let loading = null
 export function loadBackups() {
@@ -55,7 +46,6 @@ async function load() {
     loadError.value = ''
     loaded.value = true
     follow(data.job)
-    measure()
   } catch (e) {
     loadError.value = e.message
   }
@@ -92,26 +82,28 @@ export async function changeFolder() {
 
 const names = (list) => (list.length > 3 ? plural(list.length, 'project') : list.join(', '))
 
+export const creating = reactive({ open: false, busy: false, error: '' })
+export function openNew() {
+  Object.assign(creating, { open: true, busy: false, error: '' })
+  loadBackups().then(measure)
+}
+
 export async function startBackup() {
-  if (!ready.value) return
-  const list = chosen.value
-  const stops = list.filter((c) => c.parts.length && c.project.running).map((c) => c.project.name)
-  if (stops.length && !(await confirmDialog({
-    title: 'Back up now?',
-    message: `${stops.length === 1
-      ? `${stops[0]} is stopped while its data is packed, then started again.`
-      : `These are stopped one after another while their data is packed, then started again: ${stops.join(', ')}.`}\nThis page may lose its connection for a moment if you reach it through one of them.`,
-    confirmText: 'Back Up',
-  }))) return
+  if (!usable.value || running.value || creating.busy || !chosen.value.length) return
+  creating.busy = true
+  creating.error = ''
   localStorage.setItem(KEY, JSON.stringify({ ...remembered(), ...picks }))
   try {
     const res = await apiFetch('/api/backups', {
       method: 'POST',
-      body: JSON.stringify({ projects: list.map((c) => ({ dir: c.project.dir, config: c.config, parts: c.parts.map((p) => p.id) })) }),
+      body: JSON.stringify({ projects: chosen.value.map((c) => ({ dir: c.project.dir, config: c.config, parts: c.parts.map((p) => p.id) })) }),
     })
+    creating.open = false
     follow(res.job)
   } catch (e) {
-    toast.error(`Could not start the backup: ${e.message}`)
+    creating.error = e.message
+  } finally {
+    creating.busy = false
   }
 }
 

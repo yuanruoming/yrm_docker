@@ -4,7 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import AboutPage from '../AboutPage.vue'
 import AppIcon from '../AppIcon.vue'
-import BackupPage from '../BackupPage.vue'
+import BackupsPage from '../backup/BackupsPage.vue'
 import Icon from '../Icon.vue'
 import NotificationsPage from '../NotificationsPage.vue'
 import PhoneRow from './PhoneRow.vue'
@@ -109,7 +109,7 @@ async function signOutAll() {
       </template>
 
       <NotificationsPage v-else-if="page === 'notifications'" />
-      <BackupPage v-else-if="page === 'backup'" @restored="emit('refresh')" />
+      <BackupsPage v-else-if="page === 'backup'" :active="active" @restored="emit('refresh')" />
       <AboutPage v-else />
     </PhoneScreen>
 

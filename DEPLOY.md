@@ -135,12 +135,12 @@ cd /docker/yrm_docker
 sudo docker compose up -d
 ```
 
-**备份项目的数据**：Docker › Backup，先选一个文件夹（最好在另一个硬盘上，例如 `/data/backup`；要先按第 5 节加入 `/data`），再勾选项目。
+**备份项目的数据**：Settings › Backup，先选一个文件夹（最好在另一个硬盘上，例如 `/data/backup`；要先按第 5 节加入 `/data`），再按 **New Backup** 勾选项目。
 
 - 勾了 **Data** 的项目会逐个停下、打包、再启动；只备份 YAML 不会停。
 - 项目文件夹以外的目录（例如 `/data/media`）默认不勾，点项目右边的箭头可以加。
 - 每次备份是 `<文件夹>/<项目>/日期_时间.tar.gz`，里面有 `.env`（可能有密码）。不会自动删除旧的。
-- **还原**：点项目那一行的 Last backup，选一个备份按 **Restore**，勾选要还原的部分。勾选的内容会整个换成备份里的样子；默认会先备份现在的状态。项目已经删掉也能还原，还原后要自己启动。
+- **还原**：点项目右边的 **Restore**，选一个备份，再勾选要还原的部分。勾选的内容会整个换成备份里的样子；默认会先备份现在的状态。项目已经删掉也能还原，还原后要自己启动。
 - YRM Docker 自己的数据不能在面板里还原，要先停下它再手动解开：
 
   ```bash
@@ -151,7 +151,7 @@ sudo docker compose up -d
   ```
 - 不用面板也能解开：`project/` 是项目文件夹，`volumes/` 是各个 volume，`mounts/` 是外面的目录。
 
-**备份设置**：Settings › Backup 下载的 zip 含设置、应用、壁纸、各项目的 compose 文件和 `.env`（`.env` 可能有密码，请妥善保存）。YRM Docker 自己的全部数据在 `/docker/yrm_docker/data`。
+**备份设置**：Settings › Backup 最下面的 Panel settings，下载的 zip 含设置、应用、壁纸、各项目的 compose 文件和 `.env`（`.env` 可能有密码，请妥善保存）。YRM Docker 自己的全部数据在 `/docker/yrm_docker/data`。
 
 **宿主机 Docker 大版本升级后**：面板执行 Compose 用的是镜像里自带的 `docker compose`。如果升级后 Compose 操作报客户端版本太旧，到 GitHub Actions 重新运行一次构建，然后 Update。
 

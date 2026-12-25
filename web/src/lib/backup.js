@@ -1,4 +1,4 @@
-// Pure helpers for Docker › Backup.
+// Pure helpers for Settings › Backup.
 
 // What is remembered per project: { config, data, skip, extra }. New folders are included
 // on their own (skip lists what was turned off), places outside the project folder are
@@ -45,6 +45,29 @@ export function lastText(own, ago) {
   const data = own.find((b) => b.parts.length)
   const when = data ? ago(data.created) : `YAML only, ${ago(own[0].created)}`
   return `${when} · ${own.length === 1 ? '1 backup' : `${own.length} backups`}`
+}
+
+// One row per project that has backups or is being backed up (items). Projects that were
+// deleted come last.
+export function groupBackups(projects, backups, items) {
+  const rows = new Map()
+  const row = (dir, name) => {
+    if (!rows.has(dir)) rows.set(dir, { dir, name, gone: !projects.some((p) => p.dir === dir), backups: [], item: null })
+    return rows.get(dir)
+  }
+  for (const p of projects) if (backups.some((b) => b.dir === p.dir) || items.some((i) => i.dir === p.dir)) row(p.dir, p.name)
+  for (const b of backups) row(b.dir, b.project).backups.push(b)
+  for (const i of items) row(i.dir, i.name).item = i
+  return [...rows.values()]
+}
+
+// What the chosen projects have to expect; '' when none is stopped.
+export function stopNote(chosen) {
+  const stops = chosen.filter((c) => c.parts.length && c.project.running).map((c) => c.project.name)
+  if (!stops.length) return ''
+  return stops.length === 1
+    ? `${stops[0]} is stopped while its data is packed, then started again.`
+    : `Stopped one after another while their data is packed, then started again: ${stops.join(', ')}.`
 }
 
 export function contentsOf(backup) {

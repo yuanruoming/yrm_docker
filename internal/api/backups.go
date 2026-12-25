@@ -26,7 +26,7 @@ import (
 	"yrm_docker/internal/version"
 )
 
-// Project backups (Docker › Backup): one .tar.gz per project in a folder the user chose.
+// Project backups (Settings › Backup): one .tar.gz per project in a folder the user chose.
 // Projects whose data is included are stopped one after another, so that no database is
 // copied while it is written to, and started again whatever happens.
 

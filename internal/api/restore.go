@@ -23,7 +23,7 @@ import (
 	"yrm_docker/internal/files"
 )
 
-// Restoring a backup (Docker › Backup). The archive is read to the end before anything
+// Restoring a backup (Settings › Backup). The archive is read to the end before anything
 // is touched. Then the project stops, the data is unpacked next to the old data and both
 // are swapped: until that has worked for every part, the old data can be brought back.
 

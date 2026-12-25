@@ -18,7 +18,8 @@ import CategoryDialog from './settings/CategoryDialog.vue'
 import ServerAddressDialog from './settings/ServerAddressDialog.vue'
 import Icon from './Icon.vue'
 import AboutPage from './AboutPage.vue'
-import BackupPage from './BackupPage.vue'
+import BackupsPage from './backup/BackupsPage.vue'
+import { canceling, cancelBackup, openNew, running, usable } from './backup/useBackups'
 import NotificationsPage from './NotificationsPage.vue'
 
 const props = defineProps({
@@ -240,6 +241,10 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
       <button v-if="tab === 'apps'" class="btn primary small" @click="appDialog.add()">
         <Icon name="plus" :size="13" /><span>Add App</span>
       </button>
+      <template v-if="tab === 'backup'">
+        <button v-if="running" class="btn small bk-btn" :class="{ busy: canceling }" :disabled="canceling" @click="cancelBackup">Cancel</button>
+        <button v-else class="btn primary small bk-btn" :disabled="!usable" @click="openNew"><Icon name="plus" :size="13" /><span>New Backup</span></button>
+      </template>
       <template v-if="tab === 'personalize'">
         <template v-if="localSettings.wallpaper_url && localSettings.wallpaper_mode !== 'slideshow'">
           <button class="btn small" @click="selectWallpaper('')">Use Default</button>
@@ -328,7 +333,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
     <AboutPage v-if="tab === 'about'" />
 
     <!-- BACKUP -->
-    <BackupPage v-if="tab === 'backup'" @restored="emit('refresh')" />
+    <BackupsPage v-if="tab === 'backup'" :active="open" @restored="emit('refresh')" />
     <NotificationsPage v-if="tab === 'notifications'" />
 
     <!-- ACCOUNT -->
@@ -381,6 +386,8 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .section-label { font-size: var(--fs-sm); }
 .section-label { font-weight: 500; color: var(--c-text-2); }
+
+.bk-btn { min-width: 112px; }
 
 /* Apps */
 .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; }
