@@ -49,7 +49,7 @@ export function versionChange(from, to) {
   const b = parse(to)
   if (from === to) return ''
   if (a.tag === b.tag && a.commit && b.commit) return `${a.commit} → ${b.commit}`
-  return `${a.tag} → ${b.tag}`
+  return a.tag === b.tag ? `${from} → ${to}` : `${a.tag} → ${b.tag}`
 }
 
 // The page reloads after a self-update; the result toast is shown after the reload.

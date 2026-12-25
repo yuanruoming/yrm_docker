@@ -65,7 +65,8 @@ jobs:
         id: info
         run: |
           echo "version=$(git describe --tags --abbrev=0 2>/dev/null || echo dev)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          # Builds between two releases carry the same version; only they need the commit.
+          if [ "$GITHUB_REF_TYPE" != tag ]; then echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"; fi
           echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
