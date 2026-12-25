@@ -6,9 +6,13 @@ import (
 	"context"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/gzip"
 )
@@ -62,5 +66,67 @@ func TestSpecialFiles(t *testing.T) {
 	}
 	if n, _ := Measure(context.Background(), filepath.Join(dir, "d"), nil); n != 7 {
 		t.Errorf("size = %d, want the linked file once", n)
+	}
+}
+
+// What was packed comes back with owners, permissions, links, attributes and dates.
+func TestRoundTrip(t *testing.T) {
+	src, dst := filepath.Join(t.TempDir(), "d"), t.TempDir()
+	put(t, filepath.Join(src, "sub", "a"), "content")
+	_ = os.Link(filepath.Join(src, "sub", "a"), filepath.Join(src, "b"))
+	_ = os.Symlink("sub/a", filepath.Join(src, "link"))
+	if os.Getuid() == 0 {
+		_ = os.Lchown(filepath.Join(src, "link"), 5, 6)
+		_ = os.Chown(filepath.Join(src, "sub", "a"), 70, 71)
+		_ = os.Chown(filepath.Join(src, "sub"), 1000, 1001)
+	}
+	_ = os.Chmod(filepath.Join(src, "sub", "a"), 0o750|os.ModeSetuid)
+	_ = os.Chmod(filepath.Join(src, "sub"), 0o711)
+	_ = syscall.Setxattr(filepath.Join(src, "sub", "a"), "user.note", []byte("x\x00y"), 0)
+	day := time.Unix(1700000000, 0)
+	_ = os.Chtimes(filepath.Join(src, "sub", "a"), day, day)
+	_ = os.Chtimes(filepath.Join(src, "sub"), day, day)
+
+	file := filepath.Join(t.TempDir(), "x.tar.gz")
+	f, _ := os.Create(file)
+	w, _ := NewWriter(f, Manifest{App: App})
+	if err := w.Add(context.Background(), src, "d"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	_ = f.Close()
+	e, err := NewExtractor(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := func(p string) string { return path.Join(".", strings.TrimPrefix(strings.TrimSuffix(p, "/"), "d")) }
+	clean := func(p string) string {
+		if p = strings.TrimPrefix(rel(p), "/"); p == "" {
+			return "."
+		}
+		return p
+	}
+	err = Read(context.Background(), file, func(int64) {}, func(h *tar.Header, r io.Reader) error {
+		return e.Put(h, clean(h.Name), clean(h.Linkname), r)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = e.Close()
+	for _, n := range []string{"sub", "sub/a", "b", "link"} {
+		a, err1 := os.Lstat(filepath.Join(src, n))
+		b, err2 := os.Lstat(filepath.Join(dst, n))
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		x, y := a.Sys().(*syscall.Stat_t), b.Sys().(*syscall.Stat_t)
+		if a.Mode() != b.Mode() || x.Uid != y.Uid || x.Gid != y.Gid || n != "link" && (!a.ModTime().Equal(b.ModTime()) || !reflect.DeepEqual(xattrs(filepath.Join(src, n)), xattrs(filepath.Join(dst, n)))) {
+			t.Errorf("%s: %v %d:%d %v, want %v %d:%d %v", n, b.Mode(), y.Uid, y.Gid, b.ModTime(), a.Mode(), x.Uid, x.Gid, a.ModTime())
+		}
+	}
+	a, _ := os.Stat(filepath.Join(dst, "sub", "a"))
+	b, _ := os.Stat(filepath.Join(dst, "b"))
+	if !os.SameFile(a, b) {
+		t.Error("the hard link became a copy")
 	}
 }

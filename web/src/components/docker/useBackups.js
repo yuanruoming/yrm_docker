@@ -26,6 +26,16 @@ export const chosen = computed(() => projects.value
   .map((p) => ({ project: p, config: picks[p.dir].config, parts: chosenParts(p, picks[p.dir]) }))
   .filter((c) => c.config || c.parts.length))
 export const ready = computed(() => !!folder.value.path && !folder.value.problem && chosen.value.length > 0 && !running.value)
+export const viewed = ref(null) // project whose backups are shown
+export const backupsOf = (dir) => saved.value.filter((b) => b.dir === dir)
+// Projects that were deleted: only their backups are left.
+export const goneProjects = computed(() => {
+  const out = new Map()
+  for (const b of saved.value) {
+    if (!out.has(b.dir) && !projects.value.some((p) => p.dir === b.dir)) out.set(b.dir, { name: b.project, dir: b.dir })
+  }
+  return [...out.values()]
+})
 export const itemOf = (p) => (running.value ? job.value.items.find((i) => i.dir === p.dir) : null)
 
 let loading = null
@@ -105,6 +115,44 @@ export async function startBackup() {
   }
 }
 
+// ---- Restore ----
+export const restore = reactive({ backup: null, plan: null, config: false, parts: [], first: true, busy: false, error: '' })
+
+export async function openRestore(b) {
+  Object.assign(restore, { backup: b, plan: null, config: false, parts: [], first: true, busy: false, error: '' })
+  try {
+    const plan = await apiFetch(`/api/backups/contents?path=${encodeURIComponent(b.path)}`)
+    if (restore.backup !== b) return
+    Object.assign(restore, { plan, config: !plan.config.problem, parts: plan.parts.filter((p) => !p.problem && !p.optional).map((p) => p.id) })
+  } catch (e) {
+    if (restore.backup === b) restore.error = e.message
+  }
+}
+
+export function closeRestore() {
+  restore.backup = null
+}
+
+export async function startRestore() {
+  const b = restore.backup
+  if (!b || !restore.plan || restore.busy || running.value) return
+  restore.busy = true
+  restore.error = ''
+  try {
+    const res = await apiFetch('/api/backups/restore', {
+      method: 'POST',
+      body: JSON.stringify({ path: b.path, config: restore.config, parts: restore.parts, backupFirst: restore.first && restore.plan.exists }),
+    })
+    closeRestore()
+    viewed.value = null
+    follow(res.job)
+  } catch (e) {
+    restore.error = e.message
+  } finally {
+    restore.busy = false
+  }
+}
+
 export const canceling = ref(false)
 export async function cancelBackup() {
   canceling.value = true
@@ -129,7 +177,7 @@ async function follow(next) {
       const now = (await apiFetch('/api/backups/job')).job
       if (now?.id !== following) {
         job.value = null
-        toast.error('The backup was interrupted by a restart of the panel.')
+        toast.error('The backup or restore was interrupted by a restart of the panel.')
         break
       }
       job.value = now
@@ -140,8 +188,14 @@ async function follow(next) {
   }
   following = ''
   canceling.value = false
-  if (job.value) report(job.value.items)
+  if (job.value) (job.value.kind === 'restore' ? reportRestore : report)(job.value.items)
   loadBackups()
+}
+
+function reportRestore([i]) {
+  if (i.state === 'done') toast.success(i.running ? `${i.name} restored` : `${i.name} restored. It is not running.`, { name: i.name })
+  else if (i.state === 'failed') toast.error(`Could not restore ${i.name}: ${i.error}`, { duration: 12000 })
+  else toast.info('Restore canceled. Nothing was changed.')
 }
 
 function report(items) {

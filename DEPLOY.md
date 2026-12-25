@@ -140,7 +140,16 @@ sudo docker compose up -d
 - 勾了 **Data** 的项目会逐个停下、打包、再启动；只备份 YAML 不会停。
 - 项目文件夹以外的目录（例如 `/data/media`）默认不勾，点项目右边的箭头可以加。
 - 每次备份是 `<文件夹>/<项目>/日期_时间.tar.gz`，里面有 `.env`（可能有密码）。不会自动删除旧的。
-- 面板里暂时还没有还原，需要时用 `sudo tar xzf` 解开：`project/` 是项目文件夹，`volumes/` 是各个 volume，`mounts/` 是外面的目录。
+- **还原**：点项目那一行的 Last backup，选一个备份按 **Restore**，勾选要还原的部分。勾选的内容会整个换成备份里的样子；默认会先备份现在的状态。项目已经删掉也能还原，还原后要自己启动。
+- YRM Docker 自己的数据不能在面板里还原，要先停下它再手动解开：
+
+  ```bash
+  cd /docker/yrm_docker && sudo docker compose down
+  sudo mv data data.old
+  sudo tar xzf /data/backup/yrm_docker/<日期>.tar.gz --strip-components=1 project
+  sudo docker compose up -d
+  ```
+- 不用面板也能解开：`project/` 是项目文件夹，`volumes/` 是各个 volume，`mounts/` 是外面的目录。
 
 **备份设置**：Settings › Backup 下载的 zip 含设置、应用、壁纸、各项目的 compose 文件和 `.env`（`.env` 可能有密码，请妥善保存）。YRM Docker 自己的全部数据在 `/docker/yrm_docker/data`。
 

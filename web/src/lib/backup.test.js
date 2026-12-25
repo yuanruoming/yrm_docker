@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chosenParts, contentsOf, lastBackup, newPick, sizeOf, stateText, toggleData, togglePart } from './backup.js'
+import { chosenParts, contentsOf, lastText, newPick, sizeOf, stateText, toggleData, togglePart } from './backup.js'
 
 const project = {
   dir: '/docker/a',
@@ -47,7 +47,11 @@ test('sizes', () => {
 
 test('last backup and texts', () => {
   const list = [{ dir: '/docker/a', created: 9, parts: [], config: true }, { dir: '/docker/b', created: 8, parts: ['x'] }, { dir: '/docker/a', created: 5, parts: ['data'], config: true }]
-  assert.deepEqual(lastBackup(project, list), { data: 5, any: 9 })
+  const ago = (t) => `t${t}`
+  assert.equal(lastText([list[0], list[2]], ago), 't5 · 2 backups')
+  assert.equal(lastText([list[0]], ago), 'YAML only, t9 · 1 backup')
+  assert.equal(lastText([], ago), '')
+  assert.equal(stateText({ state: 'unpacking', done: 1, total: 4 }), 'Unpacking 25%')
   assert.equal(contentsOf(list[2]), 'YAML + .env · data')
   assert.equal(stateText({ state: 'packing', done: 50, total: 100 }), 'Packing 50%')
   assert.equal(stateText({ state: 'packing', done: 120, total: 100 }), 'Packing 99%')

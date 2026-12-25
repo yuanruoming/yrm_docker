@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -57,18 +58,27 @@ type VolumeReader struct {
 }
 
 func (c *Client) OpenVolumes(ctx context.Context, image string, names []string) (*VolumeReader, error) {
+	return c.volumeHelper(ctx, image, names, true, []string{"true"})
+}
+
+// OpenVolumesForWriting is for Put.
+func (c *Client) OpenVolumesForWriting(ctx context.Context, image string, names []string) (*VolumeReader, error) {
+	return c.volumeHelper(ctx, image, names, false, []string{"true"})
+}
+
+func (c *Client) volumeHelper(ctx context.Context, image string, names []string, readOnly bool, command []string) (*VolumeReader, error) {
 	v := &VolumeReader{c: c, path: map[string]string{}}
 	mounts := make([]map[string]any, 0, len(names))
 	for i, n := range names {
 		v.path[n] = fmt.Sprintf("/yrm_volumes/%d", i)
 		mounts = append(mounts, map[string]any{
-			"Type": "volume", "Source": n, "Target": v.path[n], "ReadOnly": true,
+			"Type": "volume", "Source": n, "Target": v.path[n], "ReadOnly": readOnly,
 			"VolumeOptions": map[string]any{"NoCopy": true},
 		})
 	}
 	body := map[string]any{
 		"Image":       image,
-		"Entrypoint":  []string{"true"},
+		"Entrypoint":  command,
 		"Labels":      map[string]string{HelperLabel: "helper"},
 		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
 		"HostConfig":  map[string]any{"Mounts": mounts, "NetworkMode": "none"},
@@ -102,6 +112,65 @@ func (v *VolumeReader) Tar(ctx context.Context, name string) (io.ReadCloser, err
 		return nil, apiError(resp.StatusCode, msg)
 	}
 	return resp.Body, nil
+}
+
+// Put unpacks a tar stream in a volume, keeping owners and permissions.
+func (v *VolumeReader) Put(ctx context.Context, name string, r io.Reader) error {
+	_, baseURL, hc := v.c.snapshot()
+	u := baseURL + "/containers/" + url.PathEscape(v.id) + "/archive?path=" + url.QueryEscape(v.path[name])
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, r)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-tar")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return apiError(resp.StatusCode, msg)
+	}
+	return nil
+}
+
+// RunOnVolumes runs command with the volumes as folders, which are added to it as
+// arguments, and waits for it.
+func (c *Client) RunOnVolumes(ctx context.Context, image string, names, command []string) error {
+	for i := range names {
+		command = append(command[:len(command):len(command)], fmt.Sprintf("/yrm_volumes/%d", i))
+	}
+	v, err := c.volumeHelper(ctx, image, names, false, command)
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	at := "/containers/" + url.PathEscape(v.id)
+	if err := c.doJSON(ctx, http.MethodPost, at+"/start", nil, nil); err != nil {
+		return err
+	}
+	var end struct {
+		StatusCode int `json:"StatusCode"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, at+"/wait", nil, &end); err != nil {
+		return err
+	}
+	if end.StatusCode != 0 {
+		out, _ := c.LastLogs(ctx, v.id, 5, time.Now())
+		return fmt.Errorf("the volume could not be changed: %s", strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// CreateVolume makes a volume that compose recognises as its own.
+func (c *Client) CreateVolume(ctx context.Context, name, project string) error {
+	labels := map[string]string{"com.docker.compose.project": project, "com.docker.compose.volume": strings.TrimPrefix(name, project+"_")}
+	return c.doJSON(ctx, http.MethodPost, "/volumes/create", map[string]any{"Name": name, "Labels": labels}, nil)
+}
+
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 }
 
 // Close removes the container, never the volumes.

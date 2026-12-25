@@ -22,6 +22,8 @@ const (
 	partPrefix = ".yrm-upload-"
 	// BackupPrefix starts the name of an unfinished backup; Files does not show those.
 	BackupPrefix = partPrefix + "backup-"
+	// RestorePrefix starts the name of the folder a backup is unpacked in.
+	RestorePrefix = partPrefix + "restore-"
 	partMaxAge = 7 * 24 * time.Hour
 )
 

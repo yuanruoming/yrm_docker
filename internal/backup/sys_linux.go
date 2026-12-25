@@ -1,9 +1,12 @@
 package backup
 
 import (
+	"archive/tar"
 	"bytes"
+	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -77,4 +80,62 @@ func GiveTo(path string, like os.FileInfo) {
 	if st, ok := like.Sys().(*syscall.Stat_t); ok {
 		_ = os.Lchown(path, int(st.Uid), int(st.Gid))
 	}
+}
+
+// ignoreDenied: FAT and network disks have no owners or attributes.
+func ignoreDenied(err error) error {
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP) {
+		return nil
+	}
+	return err
+}
+
+func lchown(root *os.Root, name string, uid, gid int) error { return root.Lchown(name, uid, gid) }
+
+// setMeta: the owner first, because changing it clears setuid bits and capabilities.
+func setMeta(f *os.File, mode os.FileMode, hdr *tar.Header) error {
+	if err := ignoreDenied(f.Chown(hdr.Uid, hdr.Gid)); err != nil {
+		return err
+	}
+	if err := ignoreDenied(f.Chmod(mode)); err != nil {
+		return err
+	}
+	attrs := map[string]string{}
+	for k, v := range hdr.PAXRecords {
+		if name, ok := strings.CutPrefix(k, "SCHILY.xattr."); ok {
+			attrs[name] = v
+		}
+	}
+	return setXattrs(f, attrs)
+}
+
+func setXattrs(f *os.File, attrs map[string]string) error {
+	for name, v := range attrs {
+		err := syscall.Setxattr("/proc/self/fd/"+strconv.Itoa(int(f.Fd())), name, []byte(v), 0)
+		if err := ignoreDenied(err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyMeta(from string, info os.FileInfo, to string) error {
+	f, err := os.Open(to)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		if err := ignoreDenied(f.Chown(int(st.Uid), int(st.Gid))); err != nil {
+			return err
+		}
+	}
+	if err := ignoreDenied(f.Chmod(info.Mode())); err != nil {
+		return err
+	}
+	attrs := map[string]string{}
+	for k, v := range xattrs(from) {
+		attrs[strings.TrimPrefix(k, "SCHILY.xattr.")] = v
+	}
+	return setXattrs(f, attrs)
 }

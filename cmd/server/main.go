@@ -14,6 +14,7 @@ import (
 
 	"yrm_docker/internal/api"
 	"yrm_docker/internal/auth"
+	"yrm_docker/internal/backup"
 	"yrm_docker/internal/compose"
 	"yrm_docker/internal/db"
 	"yrm_docker/internal/docker"
@@ -53,6 +54,13 @@ func main() {
 	addr := envOr("LISTEN_ADDR", ":10443")
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck(addr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "restore" {
+		if err := backup.RunStages(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	dataDir := envOr("DATA_DIR", "./data")
 

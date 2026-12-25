@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,7 +152,7 @@ func (s *Server) backupParts(ctx context.Context, p compose.Project, list []dock
 	for _, e := range entries {
 		name := e.Name()
 		switch {
-		case name == p.File, name == ".env", name == "lost+found":
+		case name == p.File, name == ".env", name == "lost+found", strings.HasPrefix(name, files.RestorePrefix):
 		case e.IsDir():
 			parts = append(parts, backupPart{ID: "folder:" + name, Kind: "folder", Label: name, source: filepath.Join(p.Dir, name)})
 		default:
@@ -195,22 +196,27 @@ func (s *Server) backupParts(ctx context.Context, p compose.Project, list []dock
 			}
 			continue
 		}
-		src := filepath.Clean(m.Source)
+		src := realDir(m.Source)
 		if hostPath(src) || pathWithin(src, p.Dir) || slices.ContainsFunc(projects, func(o compose.Project) bool { return pathWithin(o.Dir, src) }) {
 			continue
 		}
 		part := backupPart{ID: "mount:" + src, Kind: "mount", Label: src, Optional: true, source: src}
-		switch {
-		case !s.visible(src):
+		if part.Problem = s.mountProblem(src, dest); !s.visible(src) {
 			part.Problem = "Not visible to YRM Docker"
-		case slices.ContainsFunc(append(slices.Clone(s.files.Roots), s.compose.Roots...), func(r string) bool { return pathWithin(filepath.Clean(r), src) }):
-			part.Problem = "Whole location, not included"
-		case dest != "" && pathWithin(realDir(dest), realDir(src)):
-			part.Problem = "Holds the backups"
 		}
 		parts = append(parts, part)
 	}
 	return parts, nil
+}
+
+func (s *Server) mountProblem(src, dest string) string {
+	switch {
+	case slices.ContainsFunc(append(slices.Clone(s.files.Roots), s.compose.Roots...), func(r string) bool { return pathWithin(filepath.Clean(r), src) }):
+		return "Whole location, not included"
+	case dest != "" && pathWithin(realDir(dest), realDir(src)):
+		return "Holds the backups"
+	}
+	return ""
 }
 
 // visible: path is a folder or file of the host that is mounted into the panel.
@@ -463,10 +469,11 @@ func (s *Server) handleBackupFileDelete(w http.ResponseWriter, r *http.Request) 
 type backupItem struct {
 	Name  string `json:"name"`
 	Dir   string `json:"dir"`
-	State string `json:"state"` // waiting | preparing | stopping | packing | starting | saving | done | failed | canceled
+	State string `json:"state"` // waiting | checking | preparing | stopping | packing | unpacking | starting | saving | done | failed | canceled
 	Error string `json:"error,omitempty"`
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
+	Running bool `json:"running,omitempty"` // restore only: the project is up again, or never stopped
 
 	config bool
 	parts  []string
@@ -475,6 +482,7 @@ type backupItem struct {
 type backupJob struct {
 	mu      sync.Mutex
 	id      string
+	kind    string // backup | restore
 	items   []backupItem
 	running bool
 	cancel  context.CancelFunc
@@ -509,7 +517,7 @@ func (s *Server) backupStatus() any {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return map[string]any{"id": j.id, "running": j.running, "items": slices.Clone(j.items)}
+	return map[string]any{"id": j.id, "kind": j.kind, "running": j.running, "items": slices.Clone(j.items)}
 }
 
 func (s *Server) handleBackupJob(w http.ResponseWriter, _ *http.Request) {
@@ -545,7 +553,7 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), running: true, cancel: cancel}
+	job := &backupJob{id: fmt.Sprint(time.Now().UnixNano()), kind: "backup", running: true, cancel: cancel}
 	for _, b := range body.Projects {
 		i := slices.IndexFunc(projects, func(p compose.Project) bool { return p.Dir == b.Dir })
 		if i >= 0 && (b.Config || len(b.Parts) > 0) {
@@ -557,44 +565,62 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Nothing is selected."})
 		return
 	}
-	s.backups.mu.Lock()
-	if old := s.backups.job; old != nil {
-		old.mu.Lock()
-		busy := old.running
-		old.mu.Unlock()
-		if busy {
-			s.backups.mu.Unlock()
-			cancel()
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "A backup is running."})
-			return
-		}
+	if err := s.beginJob(job); err != nil {
+		cancel()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
 	}
-	s.backups.job = job
-	s.backups.mu.Unlock()
 	go s.runBackup(ctx, job, dir)
 	writeJSON(w, http.StatusOK, map[string]any{"job": s.backupStatus()})
+}
+
+// beginJob makes job the current one. Only one runs at a time.
+func (s *Server) beginJob(job *backupJob) error {
+	s.backups.mu.Lock()
+	defer s.backups.mu.Unlock()
+	if old := s.backups.job; old != nil {
+		old.mu.Lock()
+		defer old.mu.Unlock()
+		if old.running {
+			return errors.New("A backup is running.")
+		}
+	}
+	// Its data is needed to put things right, and the next job would replace it.
+	if s.store.GetSetting(backupResumeKey) != "" {
+		return errors.New("The last backup or restore was interrupted and is being put right. Try again in a minute, or restart YRM Docker.")
+	}
+	s.backups.job = job
+	return nil
+}
+
+// finish sets how item i ended.
+func (j *backupJob) finish(i int, err error) {
+	j.update(i, func(it *backupItem) {
+		switch {
+		case errors.Is(err, context.Canceled):
+			it.State = "canceled"
+		case err != nil:
+			it.State, it.Error = "failed", files.Explain(err)
+			log.Printf("[backup] %s: %v", it.Name, err)
+		default:
+			it.State = "done"
+		}
+	})
+}
+
+func (j *backupJob) end() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.running = false
 }
 
 func (s *Server) runBackup(ctx context.Context, job *backupJob, dest string) {
 	defer job.cancel()
 	started := time.Now()
 	for i := range job.items {
-		err := s.backupProject(ctx, job, i, dest, started)
-		job.update(i, func(it *backupItem) {
-			switch {
-			case errors.Is(err, context.Canceled):
-				it.State = "canceled"
-			case err != nil:
-				it.State, it.Error = "failed", files.Explain(err)
-				log.Printf("[backup] %s: %v", it.Name, err)
-			default:
-				it.State = "done"
-			}
-		})
+		job.finish(i, s.backupProject(ctx, job, i, dest, started))
 	}
-	job.mu.Lock()
-	job.running = false
-	job.mu.Unlock()
+	job.end()
 }
 
 // resumeInfo is stored while a project is down, for a panel that is killed meanwhile.
@@ -603,6 +629,10 @@ type resumeInfo struct {
 	Dir        string            `json:"dir"`
 	File       string            `json:"file"`
 	Containers map[string]string `json:"containers"` // ID → service
+
+	Restore *restoreInfo `json:"restore,omitempty"`
+	Up      bool         `json:"up,omitempty"`   // the compose file is another one now: `up` instead of `start`
+	Skip    []string     `json:"skip,omitempty"` // services that were stopped before
 }
 
 func (s *Server) saveResume(r *resumeInfo) {
@@ -817,7 +847,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	}
 	finished = true
 	if startErr != nil {
-		return fmt.Errorf("The backup is saved, but %w", startErr)
+		return fmt.Errorf("The backup is saved, but %w: %w", errSavedNotStarted, startErr)
 	}
 	return nil
 }
@@ -911,7 +941,34 @@ func (s *Server) stopForBackup(ctx context.Context, r resumeInfo) error {
 func (s *Server) startAgain(r resumeInfo) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	if r.Up {
+		return s.upAgain(ctx, r)
+	}
 	return s.switchContainers(ctx, r, "start")
+}
+
+// upAgain applies a restored compose file. What was stopped before stays stopped.
+func (s *Server) upAgain(ctx context.Context, r resumeInfo) error {
+	all, err := s.compose.ConfigHashes(ctx, r.Dir, r.File)
+	if err != nil {
+		return fmt.Errorf("the project did not start: %w", err)
+	}
+	var services []string
+	for name := range all {
+		if !slices.Contains(r.Skip, name) {
+			services = append(services, name)
+		}
+	}
+	if len(services) == 0 {
+		return nil
+	}
+	slices.Sort(services)
+	var out bytes.Buffer
+	if err := s.compose.RunCompose(ctx, r.Dir, r.File, "up", services, &out); err != nil {
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		return fmt.Errorf("the project did not start: %s", strings.TrimSpace(lines[len(lines)-1]))
+	}
+	return nil
 }
 
 // finishInterruptedBackup starts what a killed panel had stopped, and removes its
@@ -922,7 +979,8 @@ func (s *Server) finishInterruptedBackup() {
 		return
 	}
 	var r resumeInfo
-	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+	err := json.Unmarshal([]byte(raw), &r)
+	if err != nil {
 		s.saveResume(nil)
 		return
 	}
@@ -936,18 +994,33 @@ func (s *Server) finishInterruptedBackup() {
 		defer release()
 	}
 	for try := 0; try < 10; try++ {
-		if len(r.Containers) == 0 {
-			break
+		if try > 0 {
+			time.Sleep(15 * time.Second)
 		}
-		err := s.startAgain(r)
-		if err == nil {
+		if err = s.putRight(&r); err == nil {
 			break
 		}
 		log.Printf("[backup] %v", err)
-		time.Sleep(15 * time.Second)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	// Without its old data back, a project must not start, and the next try needs to
+	// know what to do.
+	if r.Restore == nil {
+		s.saveResume(nil)
+	}
+}
+
+func (s *Server) putRight(r *resumeInfo) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	s.docker.RemoveBackupHelpers(ctx)
-	s.saveResume(nil)
+	s.docker.RemoveBackupHelpers(ctx) // one may still be at work
+	if r.Restore != nil {
+		if err := s.settle(ctx, r.Restore); err != nil {
+			return err
+		}
+		r.Restore = nil
+	}
+	if len(r.Containers) == 0 {
+		return nil
+	}
+	return s.startAgain(*r)
 }

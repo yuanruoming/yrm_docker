@@ -39,10 +39,12 @@ export function sizeOf(parts, sizes) {
   return parts.reduce((sum, p) => (sum === null || !(sizes[p.id] >= 0) ? null : sum + sizes[p.id]), 0)
 }
 
-// The newest backup with data and the newest one at all; backups are sorted by date.
-export function lastBackup(project, backups) {
-  const own = backups.filter((b) => b.dir === project.dir)
-  return { data: own.find((b) => b.parts.length)?.created || 0, any: own[0]?.created || 0 }
+// '2 hours ago · 10 backups' for the backups of one project, newest first; '' without any.
+export function lastText(own, ago) {
+  if (!own.length) return ''
+  const data = own.find((b) => b.parts.length)
+  const when = data ? ago(data.created) : `YAML only, ${ago(own[0].created)}`
+  return `${when} · ${own.length === 1 ? '1 backup' : `${own.length} backups`}`
 }
 
 export function contentsOf(backup) {
@@ -52,6 +54,7 @@ export function contentsOf(backup) {
 const STATES = { waiting: 'Waiting', preparing: 'Preparing…', stopping: 'Stopping…', starting: 'Starting…', saving: 'Saving…', done: 'Done', failed: 'Failed', canceled: 'Canceled' }
 
 export function stateText(item) {
-  if (item.state !== 'packing') return STATES[item.state] || ''
-  return item.total ? `Packing ${Math.min(99, Math.floor((item.done / item.total) * 100))}%` : 'Packing…'
+  const busy = { checking: 'Checking', packing: 'Packing', unpacking: 'Unpacking' }[item.state]
+  if (!busy) return STATES[item.state] || ''
+  return item.total ? `${busy} ${Math.min(99, Math.floor((item.done / item.total) * 100))}%` : `${busy}…`
 }

@@ -215,6 +215,9 @@ func (m *Manager) Mkdir(dir string) error {
 	return os.MkdirAll(dir, 0o755)
 }
 
+// IsComposeFile reports whether name is one of the standard compose file names.
+func IsComposeFile(name string) bool { return slices.Contains(composeFilenames, name) }
+
 // FindComposeFile returns the compose file name if one exists in dir.
 func FindComposeFile(dir string) (string, bool) {
 	for _, name := range composeFilenames {
