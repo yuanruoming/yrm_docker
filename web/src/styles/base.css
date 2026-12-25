@@ -162,5 +162,13 @@ code { font-family: inherit; font-size: inherit; }
 .form-error { color: var(--c-danger-text); font-size: var(--fs-sm); }
 .form-hint { color: var(--c-text-3); font-size: var(--fs-xs); line-height: 1.5; }
 
+/* Choices in the panel of a PopField. */
+.pop-grid { display: grid; gap: 3px; }
+.pop-grid button { height: 28px; border: none; border-radius: var(--r-sm); background: transparent; color: var(--c-text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.pop-grid button:hover { background: var(--c-hover); color: var(--c-text); }
+.pop-grid button.on { background: var(--c-accent); color: #fff; }
+.large .pop-grid { gap: 4px; }
+.large .pop-grid button { height: 42px; font-size: 15px; }
+
 /* Native dropdown lists follow the dark theme (Windows renders them separately). */
 select option { background-color: #1b2130; color: #f1f5f9; }

@@ -140,7 +140,7 @@ sudo docker compose up -d
 - compose 文件和 `.env` 一定会备份。勾了 **Data** 的项目会逐个停下、打包、再启动；不勾 Data 就不会停。
 - 项目文件夹以外的目录（例如 `/data/media`）默认不勾，点项目右边的箭头可以加。
 - 每次备份是 `<文件夹>/<项目>/<项目>_日期_时间.tar.gz`，里面有 `.env`（可能有密码）。手动备份不会自动删除；下载、删除用 Files。
-- **定时**：New Backup 下面选 `Schedule`，选每天或每周、时间、保留几个（只删这个定时自己产生的旧备份）。时间按 compose 里的 `TZ`。失败会发 Telegram（要先在 Settings › Notifications 设好），硬盘没挂上也算失败；到点时面板没开着、超过一小时才开机的那次会跳过。
+- **定时**：New Backup 下面选 `Schedule`，选星期几、时间、保留几个（只删这个定时自己产生的旧备份）。时间按 compose 里的 `TZ`。失败会发 Telegram（要先在 Settings › Notifications 设好），硬盘没挂上也算失败；到点时面板没开着、超过一小时才开机的那次会跳过。
 - 有项目失败时 Overview 一直是红色，直到那个项目下次备份成功。
 - **还原**：Docker › Compose › **Import**，选一个备份。项目已经不在就建回来；还在就是 **Replace**，勾选的内容会整个换成备份里的样子，之后的改动会丢。完成后都会启动。
 - **换服务器**：把备份文件夹搬过去，在 Settings › Backup › Manage 选它，再逐个 Import。

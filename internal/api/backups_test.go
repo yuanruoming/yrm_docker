@@ -43,8 +43,8 @@ func TestCheckBackupDir(t *testing.T) {
 		stacks:                               "Projects are kept here",
 		filepath.Join(stacks, "web"):         "belongs to the project web",
 		filepath.Join(stacks, "web", "data"): "belongs to the project web",
-		filepath.Join(data, "gone"):          "not there",
-		t.TempDir():                          "not there", // outside the folders of Files
+		filepath.Join(data, "gone"):          "unavailable",
+		t.TempDir():                          "unavailable", // outside the folders of Files
 	} {
 		err := s.checkBackupDir(dir, g)
 		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {

@@ -44,6 +44,7 @@ async function load() {
     const data = await apiFetch('/api/backups')
     for (const p of data.projects) picks[p.dir] ||= newPick()
     folder.value = data.folder
+    if (folder.value.problem === 'Backup folder unavailable') folder.value.problem = 'Folder unavailable'
     projects.value = data.projects
     saved.value = data.backups
     runs.value = data.runs
@@ -93,8 +94,8 @@ export const creating = reactive({ open: false, busy: false, error: '', mode: 'o
 function openDialog(schedule) {
   for (const p of projects.value) picks[p.dir] = newPick()
   for (const p of schedule?.projects || []) picks[p.dir] = schedulePick(p)
-  const { id, on, every, day, time, keep } = schedule || newSchedule()
-  Object.assign(creating, { open: true, busy: false, error: '', mode: schedule ? 'schedule' : 'once', when: { id, on, every, day, time, keep }, schedule })
+  const { id, on, days, time, keep } = schedule || newSchedule()
+  Object.assign(creating, { open: true, busy: false, error: '', mode: schedule ? 'schedule' : 'once', when: { id, on, days, time, keep }, schedule })
   loadBackups().then(measure)
 }
 export const openNew = () => openDialog(null)

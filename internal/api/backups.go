@@ -61,7 +61,7 @@ type backups struct {
 // checkBackupDir says why backups cannot be kept in dir.
 func (s *Server) checkBackupDir(dir string, g files.Guard) error {
 	if !s.files.IsDir(dir) {
-		return errors.New("This folder is not there. Is the disk mounted?")
+		return errors.New("Backup folder unavailable")
 	}
 	if !s.files.Writable(dir, g) {
 		return errors.New("yrm_docker's own folder cannot hold the backups.")

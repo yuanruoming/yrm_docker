@@ -43,9 +43,8 @@ type scheduleProject struct {
 type schedule struct {
 	ID       string            `json:"id"`
 	On       bool              `json:"on"`
-	Every    string            `json:"every"` // day | week
-	Day      int               `json:"day"`   // week: 0 is Sunday
-	Time     string            `json:"time"`  // 15:04
+	Days     []int             `json:"days"` // 0 is Sunday
+	Time     string            `json:"time"` // 15:04
 	Keep     int               `json:"keep"`
 	Projects []scheduleProject `json:"projects"`
 	Handled  int64             `json:"handled"` // up to when nothing is due any more
@@ -73,7 +72,7 @@ func (c schedule) slot(now time.Time, off int) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	at := time.Date(now.Year(), now.Month(), now.Day()+off, t.Hour(), t.Minute(), 0, 0, now.Location())
-	return at, c.Every != "week" || int(at.Weekday()) == c.Day
+	return at, slices.Contains(c.Days, int(at.Weekday()))
 }
 
 // due returns the last time up to now at which the schedule had to run.
@@ -96,8 +95,23 @@ func (c schedule) next(now time.Time) time.Time {
 }
 
 func (s *Server) schedules() []schedule {
+	// Before v1.6.0 there was one day, or every day.
+	var saved []struct {
+		schedule
+		Every string `json:"every"`
+		Day   int    `json:"day"`
+	}
+	s.loadBackupValue(backupSchedulesKey, &saved)
 	list := []schedule{}
-	s.loadBackupValue(backupSchedulesKey, &list)
+	for _, c := range saved {
+		if len(c.Days) == 0 {
+			c.Days = []int{0, 1, 2, 3, 4, 5, 6}
+			if c.Every == "week" {
+				c.Days = []int{c.Day}
+			}
+		}
+		list = append(list, c.schedule)
+	}
 	return list
 }
 
@@ -225,6 +239,8 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &c) {
 		return
 	}
+	slices.Sort(c.Days)
+	c.Days = slices.Compact(c.Days)
 	projects, err := s.compose.ScanProjects()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -240,8 +256,8 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 				i >= 0 && slices.ContainsFunc(list[i].Projects, func(p scheduleProject) bool { return p.Dir == dir })
 		}
 		switch {
-		case c.Every != "day" && c.Every != "week" || c.Day < 0 || c.Day > 6 || !scheduleTimeRE.MatchString(c.Time):
-			return nil, errors.New("Choose a time.")
+		case len(c.Days) == 0 || slices.ContainsFunc(c.Days, func(d int) bool { return d < 0 || d > 6 }) || !scheduleTimeRE.MatchString(c.Time):
+			return nil, errors.New("Choose a day and a time.")
 		case c.Keep < 1 || c.Keep > 99:
 			return nil, errors.New("Keep 1 to 99 backups.")
 		case len(c.Projects) == 0 || slices.ContainsFunc(c.Projects, func(p scheduleProject) bool { return !known(p.Dir) }):
@@ -252,7 +268,7 @@ func (s *Server) handleScheduleSave(w http.ResponseWriter, r *http.Request) {
 			return append(list, c), nil
 		}
 		// Only from now on: what a new time would have meant this morning does not matter.
-		if o := list[i]; !o.On || o.Every != c.Every || o.Day != c.Day || o.Time != c.Time {
+		if o := list[i]; !o.On || !slices.Equal(o.Days, c.Days) || o.Time != c.Time {
 			c.Handled = time.Now().Unix()
 		} else {
 			c.Handled = o.Handled

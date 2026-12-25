@@ -3,9 +3,10 @@
 import { computed, ref, watch } from 'vue'
 import BaseModal from '../BaseModal.vue'
 import Icon from '../Icon.vue'
+import DayPicker from '../DayPicker.vue'
 import TimePicker from '../TimePicker.vue'
 import { candidates, chosen, creating, picks, saveSchedule, sizes, startBackup } from './useBackups'
-import { chosenParts, included, sizeOf, toggleData, togglePart, toggleProject, usableParts, WEEK } from '../../lib/backup'
+import { chosenParts, included, sizeOf, toggleData, togglePart, toggleProject, usableParts } from '../../lib/backup'
 import { fileSize } from '../../lib/files'
 
 const expanded = ref('') // dir of the project whose parts are shown
@@ -18,10 +19,6 @@ watch(() => creating.open, (on) => {
   only.value = !!creating.schedule
 })
 const scheduled = computed(() => creating.mode === 'schedule')
-const repeat = computed({
-  get: () => (creating.when.every === 'week' ? creating.when.day : 'day'),
-  set: (v) => Object.assign(creating.when, v === 'day' ? { every: 'day', day: 0 } : { every: 'week', day: v }),
-})
 
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -103,10 +100,7 @@ const partSize = (p, part) => {
         <button type="button" :class="{ on: scheduled }" @click="creating.mode = 'schedule'">Schedule</button>
       </div>
       <template v-if="scheduled">
-        <select v-model="repeat" class="text-in" aria-label="How often">
-          <option value="day">Every day</option>
-          <option v-for="d in WEEK" :key="d.day" :value="d.day">Every {{ d.name }}</option>
-        </select>
+        <DayPicker v-model="creating.when.days" />
         <TimePicker v-model="creating.when.time" />
         <label>Keep last<input v-model.number="creating.when.keep" class="text-in" type="number" min="1" max="99" required /></label>
       </template>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { backupState, chosenParts, dayTime, importRows, jobProgress, newPick, newSchedule, nextRun, runText, schedulePick, scheduleProject, scheduleText, scheduleTitle, sizeOf, stateText, toggleData, togglePart, toggleProject } from './backup.js'
+import { backupState, chosenParts, daysName, dayTime, importRows, jobProgress, newPick, newSchedule, nextRun, runText, schedulePick, scheduleProject, scheduleText, scheduleTitle, sizeOf, stateText, toggleData, toggleDay, togglePart, toggleProject } from './backup.js'
 
 const project = {
   dir: '/docker/a',
@@ -77,7 +77,8 @@ test('state and history', () => {
   assert.equal(now([{ kind: 'schedule', state: 'skipped', reason: 'off' }, { kind: 'schedule', state: 'done' }]).text, 'off')
   assert.deepEqual(backupState({ failed, saved: 2 }), { state: 'failed', title: 'a failed', text: 'no space' })
   assert.equal(backupState({ failed: { ...failed, b: { name: 'b', error: 'x' } }, saved: 2 }).title, '2 projects failed')
-  assert.equal(backupState({ problem: 'Not there', failed, saved: 0 }).text, 'Not there')
+  assert.equal(backupState({ folder: { path: '/b', problem: 'Read-only' }, failed, saved: 0 }).text, 'Read-only')
+  assert.equal(backupState({ folder: { path: '/b', problem: 'Folder unavailable' }, failed, saved: 0 }).text, '/b')
   assert.equal(runText({ names: ['a', 'b', 'c', 'd'] }), 'a, b +2')
   assert.equal(runText({ names: ['a', 'b'], failed: [{ name: 'b', error: 'x' }] }), 'b: x')
   assert.equal(runText({ names: ['a'], reason: 'off' }), 'a · off')
@@ -103,7 +104,12 @@ test('import list', () => {
 
 test('schedules', () => {
   assert.equal(scheduleTitle(newSchedule()), 'Every day 04:00')
-  assert.equal(scheduleTitle({ every: 'week', day: 0, time: '03:30' }), 'Every Sunday 03:30')
+  assert.equal(scheduleTitle({ days: [0], time: '03:30' }), 'Sun 03:30')
+  assert.equal(scheduleTitle({ days: [0, 1, 3, 5], time: '03:30' }), 'Mon, Wed, Fri, Sun 03:30')
+  assert.deepEqual([[1, 2, 3, 4, 5], [0, 6], [0, 5]].map(daysName), ['Weekdays', 'Weekends', ''])
+  assert.deepEqual(toggleDay([1, 5], 3), [1, 3, 5])
+  assert.deepEqual(toggleDay([1, 5], 5), [1])
+  assert.deepEqual(toggleDay([1], 1), [1])
   const s = { on: true, keep: 7, projects: ['a', 'b', 'c', 'd'].map((name) => ({ name })) }
   assert.equal(scheduleText(s), 'a, b +2 · Keep 7')
   assert.equal(scheduleText({ ...s, on: false }), 'a, b +2 · Paused')

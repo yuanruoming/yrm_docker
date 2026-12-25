@@ -21,10 +21,13 @@ import (
 	"yrm_docker/internal/notify"
 )
 
+var everyDay = []int{0, 1, 2, 3, 4, 5, 6}
+
 func TestScheduleTimes(t *testing.T) {
 	at := func(day, hour, min int) time.Time { return time.Date(2026, 12, day, hour, min, 0, 0, time.Local) }
-	daily := schedule{Every: "day", Time: "04:00"}
-	weekly := schedule{Every: "week", Day: 0, Time: "03:00"} // 2026-12-27 is a Sunday
+	daily := schedule{Days: everyDay, Time: "04:00"}
+	weekly := schedule{Days: []int{0}, Time: "03:00"}
+	some := schedule{Days: []int{1, 3, 5}, Time: "03:00"} // 2026-12-27 is a Sunday
 	for _, c := range []struct {
 		s              schedule
 		now, due, next time.Time
@@ -35,9 +38,11 @@ func TestScheduleTimes(t *testing.T) {
 		{weekly, at(25, 12, 0), at(20, 3, 0), at(27, 3, 0)},
 		{weekly, at(27, 2, 59), at(20, 3, 0), at(27, 3, 0)},
 		{weekly, at(27, 3, 0), at(27, 3, 0), at(34, 3, 0)},
+		{some, at(26, 12, 0), at(25, 3, 0), at(28, 3, 0)},
+		{some, at(28, 3, 0), at(28, 3, 0), at(30, 3, 0)},
 	} {
 		if due, next := c.s.due(c.now), c.s.next(c.now); !due.Equal(c.due) || !next.Equal(c.next) {
-			t.Errorf("%s at %v: due %v, next %v", c.s.Every, c.now, due, next)
+			t.Errorf("%v at %v: due %v, next %v", c.s.Days, c.now, due, next)
 		}
 	}
 }
@@ -46,7 +51,7 @@ func TestCheckSchedules(t *testing.T) {
 	s, _, _, _ := backupServer(t)
 	four := time.Date(2026, 12, 25, 4, 0, 0, 0, time.Local)
 	set := func(handled time.Time) {
-		_ = s.saveBackupValue(backupSchedulesKey, []schedule{{ID: "1", On: true, Every: "day", Time: "04:00", Keep: 1, Handled: handled.Unix(), Projects: []scheduleProject{{Dir: "/docker/a", Name: "a"}}}})
+		_ = s.saveBackupValue(backupSchedulesKey, []schedule{{ID: "1", On: true, Days: everyDay, Time: "04:00", Keep: 1, Handled: handled.Unix(), Projects: []scheduleProject{{Dir: "/docker/a", Name: "a"}}}})
 	}
 	started, busy := 0, false
 	waiting := map[string]bool{}
@@ -154,9 +159,9 @@ func TestScheduleSave(t *testing.T) {
 		return rec.Code
 	}
 	body := func(id, clock string, keep int, dir string) string {
-		return fmt.Sprintf(`{"id":%q,"on":true,"every":"day","time":%q,"keep":%d,"projects":[{"dir":%q,"name":"web","data":true}]}`, id, clock, keep, dir)
+		return fmt.Sprintf(`{"id":%q,"on":true,"days":[5,1,1],"time":%q,"keep":%d,"projects":[{"dir":%q,"name":"web","data":true}]}`, id, clock, keep, dir)
 	}
-	for _, b := range []string{body("", "24:00", 7, web), body("", "4:00", 7, web), body("", "04:00", 0, web), body("", "04:00", 7, "/etc"), body("9", "04:00", 7, web)} {
+	for _, b := range []string{strings.Replace(body("", "04:00", 7, web), "[5,1,1]", "[]", 1), strings.Replace(body("", "04:00", 7, web), "5", "7", 1), body("", "24:00", 7, web), body("", "4:00", 7, web), body("", "04:00", 0, web), body("", "04:00", 7, "/etc"), body("9", "04:00", 7, web)} {
 		if code := save(b); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", b, code)
 		}
@@ -165,6 +170,9 @@ func TestScheduleSave(t *testing.T) {
 		t.Fatalf("%d %+v", code, s.schedules())
 	}
 	c := s.schedules()[0]
+	if !slices.Equal(c.Days, []int{1, 5}) {
+		t.Errorf("%v", c.Days)
+	}
 	if c.ID == "" || time.Now().Unix()-c.Handled > 5 {
 		t.Errorf("a new schedule is due at once: %+v", c)
 	}
@@ -176,6 +184,15 @@ func TestScheduleSave(t *testing.T) {
 	_ = save(body(c.ID, "05:00", 3, web))
 	if got := s.schedules()[0]; got.Handled == 5 {
 		t.Error("a new time counts for the past")
+	}
+}
+
+func TestOldSchedules(t *testing.T) {
+	s, _, _, _ := backupServer(t)
+	_ = s.store.SetSetting(backupSchedulesKey, `[{"id":"1","on":true,"every":"week","day":3,"time":"02:00","keep":7},{"id":"2","every":"day","day":0,"time":"04:00","keep":1}]`)
+	got := s.schedules()
+	if len(got) != 2 || !slices.Equal(got[0].Days, []int{3}) || got[0].Time != "02:00" || !got[0].On || !slices.Equal(got[1].Days, everyDay) {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -241,7 +258,7 @@ func TestMissingFolderSendsMessage(t *testing.T) {
 	}
 	select {
 	case m := <-sent:
-		if !strings.Contains(m, "Scheduled backup failed") || !strings.Contains(m, "not there") {
+		if !strings.Contains(m, "Scheduled backup failed") || !strings.Contains(m, "folder unavailable") {
 			t.Error(m)
 		}
 	case <-time.After(10 * time.Second):

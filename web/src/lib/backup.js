@@ -58,11 +58,21 @@ export function jobProgress(items) {
 
 export const nameList = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', '))
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-export const WEEK = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, name: DAYS[day] }))
+export const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((name, i) => ({ name, day: (i + 1) % 7 }))
+export const DAY_SETS = [
+  { name: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
+  { name: 'Weekdays', days: [1, 2, 3, 4, 5] },
+  { name: 'Weekends', days: [0, 6] },
+]
+export const daysName = (days) => DAY_SETS.find((s) => s.days.length === days.length && s.days.every((d) => days.includes(d)))?.name || ''
 
-export const newSchedule = () => ({ id: '', on: true, every: 'day', day: 0, time: '04:00', keep: 7 })
-export const scheduleTitle = (s) => `${s.every === 'week' ? `Every ${DAYS[s.day]}` : 'Every day'} ${s.time}`
+export function toggleDay(days, day) {
+  const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort()
+  return next.length ? next : days
+}
+
+export const newSchedule = () => ({ id: '', on: true, days: [...DAY_SETS[0].days], time: '04:00', keep: 7 })
+export const scheduleTitle = (s) => `${daysName(s.days) || WEEK.filter((d) => s.days.includes(d.day)).map((d) => d.name).join(', ')} ${s.time}`
 export const scheduleText = (s) => `${nameList(s.projects.map((p) => p.name))} · ${s.on ? `Keep ${s.keep}` : 'Paused'}`
 
 export const schedulePick = (p) => ({ on: true, data: p.data, skip: p.skip || [], extra: p.extra || [] })
@@ -73,8 +83,9 @@ export const nextRun = (schedules) => schedules.reduce((min, s) => (s.on && (!mi
 
 // The line at the top of Overview. failed: project folder → { name, error }. Only a scheduled
 // backup that worked makes it green: files in the folder say nothing about how it went.
-export function backupState({ problem, failed, saved, schedules = [], runs = [] }) {
-  if (problem) return { state: 'failed', title: 'Backup folder unavailable', text: problem }
+export function backupState({ folder = {}, failed, saved, schedules = [], runs = [] }) {
+  const { path, problem } = folder
+  if (problem) return { state: 'failed', title: 'Folder unavailable', text: problem === 'Folder unavailable' ? path : problem }
   const list = Object.values(failed)
   if (list.length === 1) return { state: 'failed', title: `${list[0].name} failed`, text: list[0].error }
   if (list.length) return { state: 'failed', title: `${list.length} projects failed`, text: list.map((f) => `${f.name}: ${f.error}`).join('\n') }

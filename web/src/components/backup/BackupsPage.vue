@@ -21,7 +21,7 @@ onMounted(show)
 watch(() => props.active, (on) => { if (on) show() })
 
 const at = (seconds) => dayTime(seconds, Math.max(nowTick.value, seconds * 1000))
-const state = computed(() => backupState({ problem: folder.value.problem, failed: failed.value, saved: saved.value.length, schedules: schedules.value, runs: runs.value }))
+const state = computed(() => backupState({ folder: folder.value, failed: failed.value, saved: saved.value.length, schedules: schedules.value, runs: runs.value }))
 const next = computed(() => nextRun(schedules.value))
 // Shows a scheduled backup that starts while the page is open.
 watch(nowTick, (t) => { if (props.active && next.value && t > next.value * 1000 + 25000) loadBackups() })
