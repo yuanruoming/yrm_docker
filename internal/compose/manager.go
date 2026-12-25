@@ -398,6 +398,58 @@ func (m *Manager) ContainerNames(ctx context.Context, dir string) ([]string, err
 	return containerNames(out)
 }
 
+// Volume is one volume or bind mount in a compose file.
+type Volume struct {
+	Source string // absolute host path or volume name
+	Dest   string
+}
+
+// Volumes returns what the services mount, for projects without containers to ask.
+func (m *Manager) Volumes(ctx context.Context, dir string) ([]Volume, error) {
+	filename, err := m.resolveFile(dir, "")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", filename, "config", "--format", "json")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	return volumes(out)
+}
+
+func volumes(config []byte) ([]Volume, error) {
+	var c struct {
+		Services map[string]struct {
+			Volumes []struct {
+				Type   string `json:"type"`
+				Source string `json:"source"`
+				Target string `json:"target"`
+			} `json:"volumes"`
+		} `json:"services"`
+		Volumes map[string]struct {
+			Name string `json:"name"`
+		} `json:"volumes"`
+	}
+	if err := json.Unmarshal(config, &c); err != nil {
+		return nil, err
+	}
+	var list []Volume
+	for _, s := range c.Services {
+		for _, v := range s.Volumes {
+			switch {
+			case v.Type == "bind":
+				list = append(list, Volume{Source: v.Source, Dest: v.Target})
+			case v.Type == "volume" && c.Volumes[v.Source].Name != "":
+				list = append(list, Volume{Source: c.Volumes[v.Source].Name, Dest: v.Target})
+			}
+		}
+	}
+	slices.SortFunc(list, func(a, b Volume) int { return strings.Compare(a.Source, b.Source) })
+	return list, nil
+}
+
 func containerNames(config []byte) ([]string, error) {
 	var c struct {
 		Name     string `json:"name"`
@@ -456,6 +508,8 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 	case "build":
 		// Rebuild images that have a build: section and recreate every container.
 		args = []string{"compose", "-f", filename, "up", "-d", "--build", "--force-recreate"}
+	case "start":
+		args = []string{"compose", "-f", filename, "start"}
 	case "stop":
 		args = []string{"compose", "-f", filename, "stop"}
 	case "restart":
@@ -474,7 +528,7 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 	}
 	if len(services) > 0 {
 		switch action {
-		case "up", "stop", "restart":
+		case "up", "start", "stop", "restart":
 			args = append(args, services...)
 		default:
 			return fmt.Errorf("%s cannot target single services", action)

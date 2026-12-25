@@ -100,6 +100,10 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 // on the panel's origin. Range requests let the browser resume a broken download.
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
+	s.serveDownload(w, r, path, filepath.Base(path))
+}
+
+func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, path, name string) {
 	f, info, err := s.files.OpenFile(path)
 	if err != nil {
 		writeFileError(w, err)
@@ -108,7 +112,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Content-Disposition", attachment(filepath.Base(path)))
+	h.Set("Content-Disposition", attachment(name))
 	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
 	h.Set("Cache-Control", "private, no-cache") // no-store would stop browsers from resuming
 	http.ServeContent(w, r, "", info.ModTime(), f)

@@ -1,9 +1,10 @@
 <script setup>
-// Docker on the phone: the five list pages, with project and container pages on top.
+// Docker on the phone: the list pages, with project and container pages on top.
 import { computed, nextTick, ref, watch } from 'vue'
 import { portUrl } from '../../lib/serverAddress'
 import { isDatabasePort } from '../../lib/webPort'
 import ActionMenu from '../ActionMenu.vue'
+import BackupsPage from '../docker/BackupsPage.vue'
 import Icon from '../Icon.vue'
 import PhoneContainer from './PhoneContainer.vue'
 import PhoneOverview from './PhoneOverview.vue'
@@ -32,6 +33,7 @@ const PAGES = [
   { key: 'containers', label: 'Containers', icon: 'containers' },
   { key: 'images', label: 'Images', icon: 'images' },
   { key: 'network', label: 'Network', icon: 'network' },
+  { key: 'backup', label: 'Backup', icon: 'archive' },
 ]
 const title = computed(() => PAGES.find((p) => p.key === page.value).label)
 const pageMenu = computed(() => PAGES.map((p) => ({
@@ -115,7 +117,7 @@ const container = computed(() => (view.value?.kind === 'container' && containers
     <PhoneScreen v-show="!view" :title="title" :menu="pageMenu">
       <template #actions>
         <template v-if="overview.available">
-          <button v-if="page !== 'overview'" class="ps-btn" aria-label="Search" @click="searching ? closeSearch() : openSearch()"><Icon :name="searching ? 'x' : 'search'" :size="20" /></button>
+          <button v-if="page !== 'overview' && page !== 'backup'" class="ps-btn" aria-label="Search" @click="searching ? closeSearch() : openSearch()"><Icon :name="searching ? 'x' : 'search'" :size="20" /></button>
           <ActionMenu v-if="page === 'images'" :items="imagesMenu" />
           <button v-if="page === 'compose'" class="ps-btn" aria-label="New Compose" @click="openNewCompose"><Icon name="plus" :size="22" /></button>
           <button v-if="page === 'images'" class="ps-btn" aria-label="Add Image" @click="openPull"><Icon name="plus" :size="22" /></button>
@@ -167,6 +169,8 @@ const container = computed(() => (view.value?.kind === 'container' && containers
           <div v-if="!imageList.length" class="pu-empty">No images found.</div>
         </div>
       </template>
+
+      <BackupsPage v-else-if="page === 'backup'" :active="active && !view" />
 
       <template v-else>
         <div class="pu-list">

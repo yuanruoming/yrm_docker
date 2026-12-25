@@ -29,6 +29,7 @@ type task struct {
 	Label   string // opaque JSON from the UI (kind, title…), echoed back when listing
 	Started time.Time
 	stops   []string // set when the task only stops these services
+	hidden  bool     // holds the project for something else, not a task of its own
 
 	mu       sync.Mutex
 	out      []byte
@@ -125,6 +126,18 @@ func separateStops(a, b []string) bool {
 	return true
 }
 
+// hold keeps tasks away from a project folder until release is called.
+func (m *taskManager) hold(dir string) (release func(), ok bool) {
+	t, ok := m.start(dir, "")
+	if !ok {
+		return nil, false
+	}
+	t.mu.Lock()
+	t.hidden = true
+	t.mu.Unlock()
+	return t.finish, true
+}
+
 func (m *taskManager) get(id string) *task {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -189,7 +202,9 @@ func (s *Server) handleTaskList(w http.ResponseWriter, _ *http.Request) {
 	list := make([]item, 0, len(s.tasks.tasks))
 	for _, t := range s.tasks.tasks {
 		t.mu.Lock()
-		list = append(list, item{ID: t.ID, Dir: t.Dir, Label: t.Label, Running: !t.done, Started: t.Started.Unix()})
+		if !t.hidden {
+			list = append(list, item{ID: t.ID, Dir: t.Dir, Label: t.Label, Running: !t.done, Started: t.Started.Unix()})
+		}
 		t.mu.Unlock()
 	}
 	s.tasks.mu.Unlock()

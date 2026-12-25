@@ -39,6 +39,7 @@ type Server struct {
 	favMu    sync.Mutex
 	notifier *notifier
 	stops    *notify.Stops
+	backups  backups
 }
 
 // NewRouter constructs the Chi router with API routes and embedded SPA fallback.
@@ -67,6 +68,7 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 	s.notifier = newNotifier(s)
 	go s.notifier.run()
 	go s.cleanupAfterSelfUpdate()
+	go s.finishInterruptedBackup()
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
@@ -180,6 +182,14 @@ func NewRouter(store *db.Store, authMgr *auth.Manager, dockerClient *docker.Clie
 			protected.Post("/docker/compose/delete", s.handleComposeDelete)
 			protected.Post("/docker/compose/external-action", s.handleComposeExternalAction)
 			protected.Get("/docker/tasks", s.handleTaskList)
+			protected.Get("/backups", s.handleBackups)
+			protected.Post("/backups", s.handleBackupStart)
+			protected.Get("/backups/job", s.handleBackupJob)
+			protected.Delete("/backups/job", s.handleBackupCancel)
+			protected.Put("/backups/folder", s.handleBackupFolder)
+			protected.Get("/backups/sizes", s.handleBackupSizes)
+			protected.Get("/backups/download", s.handleBackupFileDownload)
+			protected.Post("/backups/delete", s.handleBackupFileDelete)
 			protected.Get("/backup", s.handleBackupDownload)
 			protected.Post("/backup/inspect", s.handleBackupInspect)
 			protected.Post("/backup/restore", s.handleBackupRestore)

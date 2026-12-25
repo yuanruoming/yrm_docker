@@ -17,7 +17,7 @@ type HomeData struct {
 
 // Settings kept out of backups: the account, and machine-local state.
 func backupSkipsSetting(key string) bool {
-	return strings.HasPrefix(key, "admin_") || key == "server_address" || key == imageUpdatesCheckedKey || key == NotifyUpdatesSeenKey
+	return strings.HasPrefix(key, "admin_") || strings.HasPrefix(key, "backup_") || key == "server_address" || key == imageUpdatesCheckedKey || key == NotifyUpdatesSeenKey
 }
 
 func (s *Store) ExportHome() (HomeData, error) {

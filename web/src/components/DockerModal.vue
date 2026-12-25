@@ -10,11 +10,13 @@ import ComposePage from './docker/ComposePage.vue'
 import ContainersPage from './docker/ContainersPage.vue'
 import ImagesPage from './docker/ImagesPage.vue'
 import NetworkPage from './docker/NetworkPage.vue'
+import BackupsPage from './docker/BackupsPage.vue'
 import ProjectDetail from './docker/ProjectDetail.vue'
 import ContainerDetail from './docker/ContainerDetail.vue'
 import DockerDialogs from './docker/DockerDialogs.vue'
 import './docker/docker.css'
 import { useLiveStats } from './docker/liveStats'
+import { canceling, cancelBackup, loadBackups, ready, running, startBackup } from './docker/useBackups'
 import {
   loading, loadData, composeProjects, containers, projectKey, useDockerData,
   view, closeDetail, openProject, openNewCompose, openNewNetwork, pullDialog, pruneImages, openCleanup, imageCheck, checkImageUpdates,
@@ -34,6 +36,7 @@ const NAV = [
   { key: 'containers', label: 'Containers', icon: 'containers' },
   { key: 'images', label: 'Images', icon: 'images' },
   { key: 'network', label: 'Network', icon: 'network' },
+  { key: 'backup', label: 'Backup', icon: 'archive' },
 ]
 
 const tab = ref('overview')
@@ -87,7 +90,7 @@ async function refresh() {
   if (spinning.value) return
   spinning.value = true
   const minTurn = new Promise((r) => setTimeout(r, 700))
-  await Promise.all([loadData(), minTurn])
+  await Promise.all([tab.value === 'backup' && !inDetail.value ? loadBackups() : loadData(), minTurn])
   spinning.value = false
 }
 </script>
@@ -121,6 +124,10 @@ async function refresh() {
       </button>
       <template v-if="!inDetail">
         <button v-if="tab === 'compose'" class="btn primary small" @click="openNewCompose"><Icon name="plus" :size="13" /><span>New Compose</span></button>
+        <template v-if="tab === 'backup'">
+          <button v-if="running" class="btn small bk-btn" :class="{ busy: canceling }" :disabled="canceling" @click="cancelBackup">Cancel</button>
+          <button v-else class="btn primary small bk-btn" :disabled="!ready" @click="startBackup"><Icon name="archive" :size="13" /><span>Back Up</span></button>
+        </template>
         <button v-if="tab === 'network' && netSub === 'networks'" class="btn primary small" @click="openNewNetwork"><Icon name="plus" :size="13" /><span>New Network</span></button>
         <template v-if="tab === 'images'">
           <button class="btn small check-btn" :disabled="imageCheck.checking" @click="checkImageUpdates">
@@ -148,6 +155,7 @@ async function refresh() {
         <ContainersPage v-else-if="tab === 'containers'" :query="query" />
         <ImagesPage v-else-if="tab === 'images'" :query="query" />
         <NetworkPage v-else-if="tab === 'network'" v-model:sub="netSub" :query="query" />
+        <BackupsPage v-else-if="tab === 'backup'" :active="open" />
       </template>
     </div>
   </WindowShell>
@@ -158,6 +166,7 @@ async function refresh() {
 <style scoped>
 .dk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .refresh-btn { width: 30px; height: 30px; }
+.bk-btn { min-width: 92px; }
 /* Same size whether idle or checking: only the icon turns into a spinner. */
 .check-btn:disabled { opacity: 1; cursor: default; }
 .btn-spin {

@@ -21,7 +21,7 @@ func TestHomeExportImport(t *testing.T) {
 	mustExec(src, `INSERT INTO categories(id, name) VALUES(7, 'Media')`)
 	mustExec(src, `INSERT INTO apps(name, url, category_id, pinned) VALUES('Kuma', 'http://x:3001', 7, 1)`)
 	mustExec(src, `UPDATE settings SET value = 'My Home' WHERE key = 'site_title'`)
-	mustExec(src, `INSERT INTO settings(key, value) VALUES('admin_username', 'alice')`)
+	mustExec(src, `INSERT INTO settings(key, value) VALUES('admin_username', 'alice'), ('backup_dir', '/data/backup')`)
 
 	home, err := src.ExportHome()
 	if err != nil {
@@ -29,6 +29,12 @@ func TestHomeExportImport(t *testing.T) {
 	}
 	if _, ok := home.Settings["admin_username"]; ok {
 		t.Error("account settings must not be exported")
+	}
+	if _, ok := home.Settings["backup_dir"]; ok {
+		t.Error("the backup folder of this server must not be exported")
+	}
+	if public, err := src.GetPublicSettings(); err != nil || public["backup_dir"] != "" {
+		t.Errorf("backup folder in the public settings: %v", err)
 	}
 
 	// Through JSON, as in a real backup file.

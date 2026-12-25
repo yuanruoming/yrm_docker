@@ -20,6 +20,8 @@ import (
 // even after a page reload or a server restart, continues where it stopped.
 const (
 	partPrefix = ".yrm-upload-"
+	// BackupPrefix starts the name of an unfinished backup; Files does not show those.
+	BackupPrefix = partPrefix + "backup-"
 	partMaxAge = 7 * 24 * time.Hour
 )
 

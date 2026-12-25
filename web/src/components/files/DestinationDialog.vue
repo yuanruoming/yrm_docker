@@ -1,11 +1,11 @@
 <script setup>
-// Folder chooser for "Copy to…" and "Move to…".
+// Folder chooser for "Copy to…", "Move to…" and chooseFolder().
 import { computed, nextTick, ref, watch } from 'vue'
 import BaseModal from '../BaseModal.vue'
 import Icon from '../Icon.vue'
 import { apiFetch } from '../../lib/api'
 import { breadcrumbs, isWithin, joinPath, plural, rootOf, sortItems } from '../../lib/files'
-import { destDialog, labelOf, roots, transfer } from './useFiles'
+import { closeDest, destDialog, labelOf, roots, transfer } from './useFiles'
 
 const dir = ref('') // '' = list of locations
 const folders = ref([])
@@ -19,7 +19,9 @@ const crumbs = computed(() => {
   return root ? breadcrumbs(dir.value, root, labelOf(root)) : []
 })
 const move = computed(() => destDialog.kind === 'move')
+const choosing = computed(() => destDialog.kind === 'choose')
 const title = computed(() => {
+  if (choosing.value) return destDialog.title
   const list = destDialog.items
   return `${move.value ? 'Move' : 'Copy'} ${list.length === 1 ? `"${list[0].name}"` : plural(list.length, 'item')} to…`
 })
@@ -84,7 +86,7 @@ watch(() => destDialog.open, (on) => { if (on) open(destDialog.kind === 'move' ?
 </script>
 
 <template>
-  <BaseModal :open="destDialog.open" :title="title" :width="480" :error="error" @close="destDialog.open = false">
+  <BaseModal :open="destDialog.open" :title="title" :width="480" :error="error" @close="closeDest()">
     <div class="dd-path">
       <button :class="{ cur: !dir }" @click="open('')">Files</button>
       <template v-for="(c, i) in crumbs" :key="c.path">
@@ -106,8 +108,8 @@ watch(() => destDialog.open, (on) => { if (on) open(destDialog.kind === 'move' ?
     </div>
     <template #footer>
       <button class="btn dd-add" :disabled="!writable || adding" @click="startAdding"><Icon name="folder-plus" :size="13" /><span>New Folder</span></button>
-      <button class="btn" @click="destDialog.open = false">Cancel</button>
-      <button class="btn primary" :disabled="!ready" @click="transfer(dir)">{{ move ? 'Move Here' : 'Copy Here' }}</button>
+      <button class="btn" @click="closeDest()">Cancel</button>
+      <button class="btn primary" :disabled="!ready" @click="choosing ? closeDest(dir) : transfer(dir)">{{ choosing ? destDialog.confirm : move ? 'Move Here' : 'Copy Here' }}</button>
     </template>
   </BaseModal>
 </template>

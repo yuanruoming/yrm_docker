@@ -442,7 +442,21 @@ export async function extract(list) {
 }
 
 // ---- Copy to / move to ----
-export const destDialog = reactive({ open: false, kind: 'copy', items: [], from: '' })
+export const destDialog = reactive({ open: false, kind: 'copy', items: [], from: '', title: '', confirm: '' })
+
+// Ask for a folder for something else than copying and moving; '' when closed.
+let picked = null
+export async function chooseFolder({ title, confirm, from = '' }) {
+  if (!roots.value.length) await loadRoots()
+  Object.assign(destDialog, { open: true, kind: 'choose', items: [], from, title, confirm })
+  return new Promise((resolve) => { picked = resolve })
+}
+
+export function closeDest(dir = '') {
+  destDialog.open = false
+  picked?.(dir)
+  picked = null
+}
 
 export async function openDest(kind, list) {
   if (kind === 'move' && await inUse(list)) return
