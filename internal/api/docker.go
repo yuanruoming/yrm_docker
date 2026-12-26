@@ -18,6 +18,9 @@ import (
 	"yrm_docker/internal/docker"
 )
 
+// wsReadLimit caps one message from the browser; pasted text arrives as a single message.
+const wsReadLimit = 1 << 20
+
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
@@ -106,6 +109,7 @@ func (s *Server) handleDockerLogsWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer wsConn.Close()
+	wsConn.SetReadLimit(wsReadLimit)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -145,6 +149,7 @@ func (s *Server) handleDockerExecWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer wsConn.Close()
+	wsConn.SetReadLimit(wsReadLimit)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

@@ -218,7 +218,9 @@ func (s *Server) handleBackupInspect(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	dest := s.pendingBackupPath()
-	out, err := os.Create(dest)
+	// The zip holds .env passwords. Opening an existing file would keep its old mode.
+	_ = os.Remove(dest)
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

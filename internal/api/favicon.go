@@ -39,14 +39,15 @@ var (
 // https://github.com/homarr-labs/dashboard-icons (icons for self-hosted apps).
 const iconLibraryBase = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons"
 
-func newIconHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 3 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // allow self-signed internal services
-		},
+// iconLibraryClient checks certificates; siteIconClient does not, because internal
+// services are often self-signed.
+var (
+	iconLibraryClient = &http.Client{Timeout: 3 * time.Second}
+	siteIconClient    = &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
 	}
-}
+)
 
 // handleFetchIcon finds the best icon for an app and caches it under /media/icons.
 // Order: the site's own icons (SVG / large first), then the icon library by
@@ -78,7 +79,7 @@ func (s *Server) handleFetchIcon(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	client := newIconHTTPClient()
+	client := siteIconClient
 
 	image := body.Image
 	bases := []*url.URL{parsed}
@@ -106,7 +107,7 @@ func (s *Server) handleFetchIcon(w http.ResponseWriter, r *http.Request) {
 		for _, slug := range librarySlugs(body.Name, image, page.title, parsed) {
 			lib = append(lib, iconLibraryBase+"/svg/"+slug+".svg", iconLibraryBase+"/png/"+slug+".png")
 		}
-		if data, u, ok := firstImage(ctx, client, lib); ok {
+		if data, u, ok := firstImage(ctx, iconLibraryClient, lib); ok {
 			icon, source = s.saveIcon(u, data), "library"
 		}
 	}
