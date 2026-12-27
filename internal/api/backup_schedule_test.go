@@ -106,9 +106,9 @@ func TestCheckSchedules(t *testing.T) {
 }
 
 func TestScheduleChoice(t *testing.T) {
-	parts := []backupPart{{ID: "folder:data"}, {ID: "folder:cache"}, {ID: "volume:gone", Problem: "x"}, {ID: "mount:/m", Optional: true}, {ID: "mount:/n", Optional: true, Problem: "x"}, {ID: "mount:/o", Optional: true}}
-	p := scheduleProject{Data: true, Skip: []string{"folder:cache"}, Extra: []string{"mount:/m", "mount:/n"}}
-	if got := p.chosen(parts); !slices.Equal(got, []string{"folder:data", "mount:/m", "mount:/n"}) {
+	parts := []backupPart{{ID: "folder:data"}, {ID: "folder:cache"}, {ID: "volume:unread", Problem: "x"}, {ID: "mount:/m", Optional: true}, {ID: "mount:/n", Optional: true, Problem: "x"}, {ID: "mount:/o", Optional: true}}
+	p := scheduleProject{Data: true, Skip: []string{"folder:cache"}, Extra: []string{"mount:/m", "mount:/n", "mount:/gone"}}
+	if got := p.chosen(parts); !slices.Equal(got, []string{"folder:data", "volume:unread", "mount:/m", "mount:/n", "mount:/gone"}) {
 		t.Errorf("%v", got)
 	}
 	p.Data = false

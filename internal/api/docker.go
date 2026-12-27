@@ -82,6 +82,10 @@ func (s *Server) handleDockerContainerAction(w http.ResponseWriter, r *http.Requ
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 	defer cancel()
 
+	if s.inBackup(ctx, id) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": errBackupRunning.Error()})
+		return
+	}
 	if err := s.docker.ContainerAction(ctx, id, action); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -300,6 +304,12 @@ func (s *Server) handleDockerCleanup(w http.ResponseWriter, r *http.Request) {
 	for _, t := range body.Targets {
 		want[t] = true
 	}
+	end, err := s.beginCleanup()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	defer end()
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 

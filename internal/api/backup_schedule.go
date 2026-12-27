@@ -50,19 +50,19 @@ type schedule struct {
 	Handled  int64             `json:"handled"` // up to when nothing is due any more
 }
 
-// chosen returns the IDs of the parts to back up.
+// chosen returns the IDs of the parts to back up. What was asked for and cannot be read now,
+// or is not there any more, makes the backup fail instead of being left out.
 func (p scheduleProject) chosen(parts []backupPart) []string {
 	var ids []string
 	if !p.Data {
 		return ids
 	}
 	for _, part := range parts {
-		// A place that was asked for and cannot be read now makes the backup fail.
-		if part.Optional && slices.Contains(p.Extra, part.ID) || !part.Optional && part.Problem == "" && !slices.Contains(p.Skip, part.ID) {
+		if !part.Optional && !slices.Contains(p.Skip, part.ID) {
 			ids = append(ids, part.ID)
 		}
 	}
-	return ids
+	return append(ids, p.Extra...)
 }
 
 // slot returns when the schedule is due on the day that is off days from now's day.

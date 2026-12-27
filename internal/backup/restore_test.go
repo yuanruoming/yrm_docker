@@ -94,7 +94,7 @@ func interruptedSwap(t *testing.T, s Stage, n int) {
 		outgoing, _ = names(s.Dir)
 	}
 	_ = os.Mkdir(s.path("old"), 0o700)
-	_ = os.WriteFile(s.path("names"), []byte(`["`+strings.Join(incoming, `","`)+`"]`), 0o600)
+	_ = os.WriteFile(s.path("names"), packNames(incoming), 0o600)
 	step := func(from, to string) {
 		if n--; n > 0 && exists(from) {
 			if err := os.Rename(from, to); err != nil {

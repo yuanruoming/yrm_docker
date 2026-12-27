@@ -10,19 +10,20 @@ import (
 	"time"
 )
 
-// VolumeNames lists the volumes that exist.
-func (c *Client) VolumeNames(ctx context.Context) (map[string]bool, error) {
+// Volumes lists the volumes that exist: name → compose project that made it, if any.
+func (c *Client) Volumes(ctx context.Context) (map[string]string, error) {
 	var raw struct {
 		Volumes []struct {
-			Name string `json:"Name"`
+			Name   string            `json:"Name"`
+			Labels map[string]string `json:"Labels"`
 		} `json:"Volumes"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/volumes", nil, &raw); err != nil {
 		return nil, err
 	}
-	out := map[string]bool{}
+	out := map[string]string{}
 	for _, v := range raw.Volumes {
-		out[v.Name] = true
+		out[v.Name] = v.Labels["com.docker.compose.project"]
 	}
 	return out, nil
 }

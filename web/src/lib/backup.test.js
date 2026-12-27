@@ -117,5 +117,8 @@ test('schedules', () => {
   assert.equal(nextRun([]), 0)
   const pick = togglePart(project, toggleProject(project, newPick()), project.parts[2])
   assert.deepEqual(schedulePick(scheduleProject(project, pick)), pick)
+  const gone = { ...pick, extra: [...pick.extra, 'mount:/gone'] }
+  assert.deepEqual(scheduleProject(project, gone).extra, pick.extra)
+  assert.deepEqual(scheduleProject({ ...project, parts: [], deleted: true }, gone).extra, gone.extra)
   assert.deepEqual(schedulePick({ data: true, skip: null }), { on: true, data: true, skip: [], extra: [] })
 })

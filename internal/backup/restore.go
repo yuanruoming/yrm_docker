@@ -70,11 +70,13 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 // EntryName returns the cleaned name of an entry; names that lead out of the archive are
-// refused.
+// refused. Not with fs.ValidPath: names on Linux need not be UTF-8.
 func EntryName(name string) (string, error) {
 	clean := strings.TrimSuffix(name, "/")
-	if !fs.ValidPath(clean) || clean == "." || strings.ContainsRune(clean, 0) {
-		return "", fmt.Errorf("unexpected name in the backup: %q", name)
+	for _, part := range strings.Split(clean, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsRune(part, 0) {
+			return "", fmt.Errorf("unexpected name in the backup: %q", name)
+		}
 	}
 	return clean, nil
 }
@@ -211,8 +213,7 @@ func (s Stage) Swap() error {
 	if err := os.MkdirAll(s.path("old"), 0o700); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(incoming)
-	if err := os.WriteFile(s.path("names.tmp"), b, 0o600); err != nil {
+	if err := os.WriteFile(s.path("names.tmp"), packNames(incoming), 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(s.path("names.tmp"), s.path("names")); err != nil {
@@ -238,6 +239,28 @@ func (s Stage) Swap() error {
 	return nil
 }
 
+// Bytes, because JSON would change names that are not UTF-8.
+func packNames(names []string) []byte {
+	list := make([][]byte, len(names))
+	for i, n := range names {
+		list[i] = []byte(n)
+	}
+	b, _ := json.Marshal(list)
+	return b
+}
+
+func unpackNames(b []byte) ([]string, error) {
+	var list [][]byte
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, err
+	}
+	names := make([]string, len(list))
+	for i, n := range list {
+		names[i] = string(n)
+	}
+	return names, nil
+}
+
 func (s Stage) keeps(name string) bool { return name == s.Name || name == "lost+found" }
 
 // Undo returns to the old data, whatever point Prepare or Swap had reached.
@@ -250,7 +273,7 @@ func (s Stage) Undo() error {
 	}
 	var incoming []string
 	if b, err := os.ReadFile(s.path("names")); err == nil {
-		if err := json.Unmarshal(b, &incoming); err != nil {
+		if incoming, err = unpackNames(b); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

@@ -76,7 +76,11 @@ export const scheduleTitle = (s) => `${daysName(s.days) || WEEK.filter((d) => s.
 export const scheduleText = (s) => `${nameList(s.projects.map((p) => p.name))} · ${s.on ? `Keep ${s.keep}` : 'Paused'}`
 
 export const schedulePick = (p) => ({ on: true, data: p.data, skip: p.skip || [], extra: p.extra || [] })
-export const scheduleProject = (project, { data, skip, extra }) => ({ dir: project.dir, name: project.name, data, skip, extra })
+// A place that is gone cannot be unticked, and would make every backup fail.
+export const scheduleProject = (project, { data, skip, extra }) => ({
+  dir: project.dir, name: project.name, data, skip,
+  extra: project.deleted ? extra : extra.filter((id) => project.parts.some((p) => p.id === id)),
+})
 
 // When the next backup runs, in seconds, or 0.
 export const nextRun = (schedules) => schedules.reduce((min, s) => (s.on && (!min || s.next < min) ? s.next : min), 0)

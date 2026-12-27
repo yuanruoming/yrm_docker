@@ -70,7 +70,7 @@ func (s *Server) planRestore(ctx context.Context, file, dest string) (*restorePl
 	if err != nil {
 		return nil, err
 	}
-	volumes, err := s.docker.VolumeNames(ctx)
+	volumes, err := s.docker.Volumes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,8 @@ func (s *Server) planRestore(ctx context.Context, file, dest string) (*restorePl
 			if !volumeNameRE.MatchString(part.Source) {
 				return nil, errors.New("The backup cannot be read: unexpected volume name")
 			}
-			if r.missing = !volumes[part.Source]; r.missing && len(part.Source) == 64 {
+			_, there := volumes[part.Source]
+			if r.missing = !there; r.missing && len(part.Source) == 64 {
 				r.Problem = "This unnamed volume is gone"
 			}
 		case "mount":
@@ -336,8 +337,8 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file,
 
 	if backupFirst && first.exists {
 		if err := s.backupBeforeRestore(ctx, job, first, parts, config, dest); err != nil && !errors.Is(err, errSavedNotStarted) {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if errors.Is(err, context.Canceled) {
+				return err
 			}
 			return fmt.Errorf("The backup of the current state failed, nothing was changed: %w", err)
 		}
@@ -389,13 +390,13 @@ func (s *Server) restoreProjectBackup(ctx context.Context, job *backupJob, file,
 		if err != nil && !undo.Done {
 			if e := finish(); e != nil {
 				log.Printf("[backup] undo in %s: %v", p.dir, e)
-				err = fmt.Errorf("%w. The old data could not be put back yet, restart YRM Docker to try again: %v", err, e)
+				err = worse(err, "The old data could not be put back yet, restart YRM Docker to try again", e)
 				return // the project stays down and what is needed for another try stays stored
 			}
 			if stop {
 				state("starting")
 				if e := s.startAgain(*resume); e != nil {
-					err = errors.Join(err, e)
+					err = worse(err, "The project did not start again", e)
 				}
 			}
 		}

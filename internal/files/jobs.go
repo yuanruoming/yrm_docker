@@ -457,6 +457,11 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	if err != nil {
 		return err
 	}
+	disk, err := dst.Open(dstRel) // before writing: it reports the errors since then
+	if err != nil {
+		return err
+	}
+	defer disk.Close()
 	tmp, done := j.newTemp(dst, dstRel, n)
 	defer done()
 	skipped := j.snapshot().Skipped
@@ -469,6 +474,11 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	}
 	if err := j.ctx.Err(); err != nil {
 		return err
+	}
+	if move {
+		if err := syncDisk(disk); err != nil {
+			return err
+		}
 	}
 	name, old, err := pick()
 	if err != nil {
@@ -486,6 +496,11 @@ func (m *Manager) copyItem(j *job, it JobItem, dst *os.Root, dstRel string, n in
 	}
 	if j.snapshot().Skipped > skipped {
 		return errors.New("copied, but the original was kept: it contains special files that cannot be moved")
+	}
+	// The new name has to be on the disk too: after a power failure the temporary one is
+	// taken for a leftover and deleted.
+	if err := syncDisk(disk); err != nil {
+		return fmt.Errorf("copied, but the original was kept: %w", err)
 	}
 	// First look at everything, so that a changed folder is kept as a whole.
 	err = c.removeCopied(rel, false)

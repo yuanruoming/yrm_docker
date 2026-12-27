@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"yrm_docker/internal/backup"
 	"yrm_docker/internal/compose"
@@ -51,6 +52,7 @@ type backups struct {
 	sizes    map[string]int64      // volumes
 	sizesAt  time.Time
 	sizeLock sync.Mutex
+	cleaning bool // Clean Up is running
 
 	logLock      sync.Mutex
 	scheduleLock sync.Mutex
@@ -150,7 +152,7 @@ func hostPath(p string) bool {
 }
 
 // backupParts lists the data of a project besides its compose file and .env.
-func (s *Server) backupParts(ctx context.Context, p compose.Project, list []docker.ContainerSummary, volumes map[string]bool, dest string, projects []compose.Project) ([]backupPart, error) {
+func (s *Server) backupParts(ctx context.Context, p compose.Project, list []docker.ContainerSummary, volumes map[string]string, dest string, projects []compose.Project) ([]backupPart, error) {
 	entries, err := os.ReadDir(p.Dir)
 	if err != nil {
 		return nil, err
@@ -162,7 +164,11 @@ func (s *Server) backupParts(ctx context.Context, p compose.Project, list []dock
 		switch {
 		case name == p.File, name == ".env", name == "lost+found", strings.HasPrefix(name, files.RestorePrefix):
 		case e.IsDir():
-			parts = append(parts, backupPart{ID: "folder:" + name, Kind: "folder", Label: name, source: filepath.Join(p.Dir, name)})
+			part := backupPart{ID: "folder:" + name, Kind: "folder", Label: name, source: filepath.Join(p.Dir, name)}
+			if !utf8.ValidString(name) { // backup.json could not hold it, so it could not be imported
+				part.Problem = "The folder name is not UTF-8"
+			}
+			parts = append(parts, part)
 		default:
 			loose.paths = append(loose.paths, filepath.Join(p.Dir, name))
 		}
@@ -186,8 +192,14 @@ func (s *Server) backupParts(ctx context.Context, p compose.Project, list []dock
 			parts = append(parts, backupPart{ID: "unknown", Kind: "volume", Label: "Volumes", Problem: "The compose file could not be read"})
 		}
 	}
+	// Also those of a container that was deleted: the label is on the volume itself.
+	for name, project := range volumes {
+		if project != "" && strings.EqualFold(project, p.Name) {
+			mounts = append(mounts, compose.Volume{Source: name})
+		}
+	}
 	// Docker lists them in a different order every time.
-	slices.SortFunc(mounts, func(a, b compose.Volume) int { return strings.Compare(a.Source, b.Source) })
+	slices.SortStableFunc(mounts, func(a, b compose.Volume) int { return strings.Compare(a.Source, b.Source) })
 	seen := map[string]bool{}
 	for _, m := range mounts {
 		if m.Source == "" || seen[m.Source] {
@@ -195,9 +207,9 @@ func (s *Server) backupParts(ctx context.Context, p compose.Project, list []dock
 		}
 		seen[m.Source] = true
 		if !strings.HasPrefix(m.Source, "/") {
-			if volumes[m.Source] {
+			if _, there := volumes[m.Source]; there {
 				label := m.Source
-				if len(label) == 64 { // made by Docker, because the compose file does not mention it
+				if len(label) == 64 && m.Dest != "" { // made by Docker, because the compose file does not mention it
 					label = m.Dest
 				}
 				parts = append(parts, backupPart{ID: "volume:" + m.Source, Kind: "volume", Label: label, source: m.Source})
@@ -316,7 +328,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	volumes, _ := s.docker.VolumeNames(ctx)
+	volumes, _ := s.docker.Volumes(ctx)
 	g := s.fileGuard(ctx)
 
 	type folder struct {
@@ -436,7 +448,7 @@ func (s *Server) projectParts(ctx context.Context, dir, dest string) (compose.Pr
 	if err != nil {
 		return projects[i], nil, err
 	}
-	volumes, err := s.docker.VolumeNames(ctx)
+	volumes, err := s.docker.Volumes(ctx)
 	if err != nil {
 		return projects[i], nil, err
 	}
@@ -574,23 +586,72 @@ func (s *Server) handleBackupStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"job": s.backupStatus()})
 }
 
-// beginJob makes job the current one. Only one runs at a time.
-func (s *Server) beginJob(job *backupJob) error {
-	s.backups.mu.Lock()
-	defer s.backups.mu.Unlock()
+var errBackupRunning = errors.New("A backup is running.")
+
+// backupsBusy says why neither a job nor Clean Up can start. The caller holds backups.mu.
+func (s *Server) backupsBusy() error {
 	if old := s.backups.job; old != nil {
 		old.mu.Lock()
 		defer old.mu.Unlock()
 		if old.running {
-			return errors.New("A backup is running.")
+			return errBackupRunning
 		}
 	}
 	// Its data is needed to put things right, and the next job would replace it.
 	if s.store.GetSetting(backupResumeKey) != "" {
 		return errors.New("The last backup or restore was interrupted and is being put right. Try again in a minute, or restart YRM Docker.")
 	}
+	if s.backups.cleaning {
+		return errors.New("Clean Up is running.")
+	}
+	return nil
+}
+
+// beginJob makes job the current one. Only one runs at a time.
+func (s *Server) beginJob(job *backupJob) error {
+	s.backups.mu.Lock()
+	defer s.backups.mu.Unlock()
+	if err := s.backupsBusy(); err != nil {
+		return err
+	}
 	s.backups.job = job
 	return nil
+}
+
+// beginCleanup keeps jobs from starting until end is called: the containers of a project
+// that is stopped for its backup would be deleted, and its volumes with them.
+func (s *Server) beginCleanup() (end func(), err error) {
+	s.backups.mu.Lock()
+	defer s.backups.mu.Unlock()
+	if err := s.backupsBusy(); err != nil {
+		return nil, err
+	}
+	s.backups.cleaning = true
+	return func() {
+		s.backups.mu.Lock()
+		defer s.backups.mu.Unlock()
+		s.backups.cleaning = false
+	}, nil
+}
+
+// inBackup reports whether a backup or import has the project of this container stopped.
+func (s *Server) inBackup(ctx context.Context, id string) bool {
+	held := s.tasks.held()
+	if len(held) == 0 {
+		return false
+	}
+	list, err := s.docker.ListContainers(ctx)
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(list, func(c docker.ContainerSummary) bool { return c.ID == id || c.ShortID == id || c.Name == id })
+	if i < 0 || list[i].ComposeProject == "" {
+		return false
+	}
+	projects, _ := s.compose.ScanProjects()
+	return slices.ContainsFunc(projects, func(p compose.Project) bool {
+		return strings.EqualFold(p.Name, list[i].ComposeProject) && slices.Contains(held, p.Dir)
+	})
 }
 
 // finish sets how item i ended.
@@ -606,6 +667,19 @@ func (j *backupJob) finish(i int, err error) {
 			it.State = "done"
 		}
 	})
+}
+
+// worse adds what went wrong while things were put right after err. That is not a cancel
+// any more: it would be shown as if nothing had happened.
+func worse(err error, what string, e error) error {
+	why := "Canceled"
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s: %w", what, e)
+	case !errors.Is(err, context.Canceled):
+		why = strings.TrimSuffix(files.Explain(err), ".")
+	}
+	return fmt.Errorf("%s. %s: %v", why, what, e)
 }
 
 func (j *backupJob) end() {
@@ -776,19 +850,19 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 		state("stopping")
 		resume.Containers = active
 		s.saveResume(resume)
-		done := false
-		start = func() error {
-			if done {
-				return nil
-			}
-			done = true
+		start = sync.OnceValue(func() error {
 			state("starting")
 			return s.startAgain(*resume)
-		}
+		})
 		defer func() {
-			if serr := start(); serr != nil && err == nil {
-				err = serr
+			e := start()
+			if e == nil || errors.Is(err, errSavedNotStarted) {
+				return
 			}
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			err = worse(err, "The project did not start again", e)
 		}()
 		if err := s.stopForBackup(ctx, *resume); err != nil {
 			return err
@@ -909,20 +983,29 @@ func activeContainers(list []docker.ContainerSummary, project string) map[string
 	return out
 }
 
-// stillWrong returns the containers of r that are not up (want true) or not down.
-func (s *Server) stillWrong(ctx context.Context, r resumeInfo, want bool) ([]docker.ContainerSummary, error) {
+// stillWrong returns the containers of r that are not up (want true) or not down, and the
+// services whose container was deleted meanwhile without another one in its place.
+func (s *Server) stillWrong(ctx context.Context, r resumeInfo, want bool) (wrong []docker.ContainerSummary, gone []string, err error) {
 	list, err := s.docker.ListContainers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []docker.ContainerSummary
+	there, running := map[string]bool{}, activeContainers(list, compose.ProjectName(r.Dir, r.File))
 	for _, c := range list {
+		there[c.ID] = true
 		up := c.State == "running" || c.State == "restarting" || c.State == "paused"
 		if _, ours := r.Containers[c.ID]; ours && up != want {
-			out = append(out, c)
+			wrong = append(wrong, c)
 		}
 	}
-	return out, nil
+	replaced := slices.Collect(maps.Values(running))
+	for id, service := range r.Containers {
+		if !there[id] && !slices.Contains(replaced, service) && !slices.Contains(gone, service) {
+			gone = append(gone, service)
+		}
+	}
+	slices.Sort(gone)
+	return wrong, gone, nil
 }
 
 // switchContainers uses compose, which knows the order, and Docker itself for what is
@@ -940,7 +1023,7 @@ func (s *Server) switchContainers(ctx context.Context, r resumeInfo, action stri
 			log.Printf("[backup] compose %s in %s: %v", action, r.Dir, err)
 		}
 	}
-	left, err := s.stillWrong(ctx, r, action == "start")
+	left, gone, err := s.stillWrong(ctx, r, action == "start")
 	if err != nil {
 		return err
 	}
@@ -948,6 +1031,9 @@ func (s *Server) switchContainers(ctx context.Context, r resumeInfo, action stri
 		if e := s.docker.ContainerAction(ctx, c.ID, action); e != nil {
 			err = errors.Join(err, fmt.Errorf("%s could not be %s: %w", c.Name, map[string]string{"start": "started", "stop": "stopped"}[action], e))
 		}
+	}
+	if action == "start" && len(gone) > 0 {
+		err = errors.Join(err, fmt.Errorf("the container of %s was deleted", strings.Join(gone, ", ")))
 	}
 	return err
 }

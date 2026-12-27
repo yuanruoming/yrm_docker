@@ -138,6 +138,21 @@ func (m *taskManager) hold(dir string) (release func(), ok bool) {
 	return t.finish, true
 }
 
+// held lists the project folders that hold keeps tasks away from.
+func (m *taskManager) held() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var dirs []string
+	for _, t := range m.tasks {
+		t.mu.Lock()
+		if t.hidden && !t.done {
+			dirs = append(dirs, t.Dir)
+		}
+		t.mu.Unlock()
+	}
+	return dirs
+}
+
 func (m *taskManager) get(id string) *task {
 	m.mu.Lock()
 	defer m.mu.Unlock()

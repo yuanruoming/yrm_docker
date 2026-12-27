@@ -69,6 +69,66 @@ func TestSpecialFiles(t *testing.T) {
 	}
 }
 
+// Names in GBK, as old Windows programs leave them, can be restored and put back.
+func TestNamesThatAreNotUTF8(t *testing.T) {
+	const name = "\xb2\xe2\xca\xd4"
+	base := t.TempDir()
+	put(t, filepath.Join(base, "d", name, name), "new")
+	file := filepath.Join(base, "x.tar.gz")
+	f, _ := os.Create(file)
+	w, _ := NewWriter(f, Manifest{App: App})
+	if err := w.Add(context.Background(), filepath.Join(base, "d"), "d"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	_ = f.Close()
+
+	s := Stage{Dir: filepath.Join(base, "target"), Name: ".stage"}
+	put(t, filepath.Join(s.Dir, name, "old"), "old")
+	unpack := func() {
+		t.Helper()
+		if err := s.Prepare(); err != nil {
+			t.Fatal(err)
+		}
+		e, err := NewExtractor(s.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer e.Close()
+		err = Read(context.Background(), file, func(int64) {}, func(h *tar.Header, r io.Reader) error {
+			n, err := EntryName(h.Name)
+			if err != nil {
+				return err
+			}
+			rel, inside := strings.CutPrefix(n, "d/")
+			if !inside {
+				rel = "."
+			}
+			return e.Put(h, rel, "", r)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Swap(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unpack()
+	if err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, s.Dir); !reflect.DeepEqual(got, map[string]string{name + "/old": "old"}) {
+		t.Errorf("put back: %q", got)
+	}
+	unpack()
+	if err := s.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, s.Dir); !reflect.DeepEqual(got, map[string]string{name + "/" + name: "new"}) {
+		t.Errorf("restored: %q", got)
+	}
+}
+
 // What was packed comes back with owners, permissions, links, attributes and dates.
 func TestRoundTrip(t *testing.T) {
 	src, dst := filepath.Join(t.TempDir(), "d"), t.TempDir()
