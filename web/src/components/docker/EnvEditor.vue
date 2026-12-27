@@ -5,7 +5,7 @@ import { apiFetch } from '../../lib/api'
 import { confirmDialog } from '../../lib/confirm'
 import { toast } from '../../lib/toast'
 import {
-  parseEnv, serializeEnv, newEntry, yamlVariables, yamlUsesEnvFile, suggestedValue,
+  parseEnv, serializeEnv, sameEnv, newEntry, yamlVariables, yamlUsesEnvFile, suggestedValue,
   KEY_RE, isSecretKey,
 } from '../../lib/envfile'
 
@@ -30,6 +30,7 @@ const text = ref('') // text model
 const yaml = ref('')
 const revealed = ref(new Set())
 const ghostVals = ref({}) // values typed into the dimmed "not set" rows, by name
+const offered = ref('') // focused "not set" row showing a suggested value; not an edit until typed in
 const tableRef = ref(null)
 
 const tableEntries = () => {
@@ -39,7 +40,7 @@ const tableEntries = () => {
   return [...items.value, ...extra]
 }
 const content = computed(() => (mode.value === 'text' ? text.value : serializeEnv(tableEntries())))
-const dirty = computed(() => !loading.value && !loadError.value && content.value !== original.value)
+const dirty = computed(() => !loading.value && !loadError.value && !sameEnv(content.value, original.value))
 
 async function load() {
   loading.value = true
@@ -65,6 +66,7 @@ function reset() {
   text.value = original.value
   revealed.value = new Set()
   ghostVals.value = {}
+  offered.value = ''
 }
 
 function setMode(m) {
@@ -115,12 +117,12 @@ function ghostPlaceholder(k) {
 }
 function onGhostFocus(e, k) {
   if (ghostVals.value[k] || yamlVars.value.get(k)) return
-  const v = suggestedValue(k)
-  if (!v) return
-  ghostVals.value = { ...ghostVals.value, [k]: v }
+  if (!suggestedValue(k)) return
+  offered.value = k
   nextTick(() => e.target.select())
 }
 function setGhost(k, v) {
+  offered.value = ''
   ghostVals.value = { ...ghostVals.value, [k]: v }
 }
 
@@ -253,13 +255,14 @@ watch(() => [props.active, props.dir], ([on]) => { if (on && !dirty.value) load(
             </div>
             <div class="env-valcell" :class="{ secret: isSecretKey(k) }">
               <input
-                :value="ghostVals[k] || ''"
+                :value="ghostVals[k] || (offered === k ? suggestedValue(k) : '')"
                 class="text-in env-val"
                 :class="{ masked: isSecretKey(k) && !revealed.has('g:' + k) }"
                 :placeholder="ghostPlaceholder(k)"
                 spellcheck="false"
                 autocomplete="off"
                 @focus="onGhostFocus($event, k)"
+                @blur="offered = ''"
                 @input="setGhost(k, $event.target.value)"
               />
               <button v-if="isSecretKey(k)" class="eye-btn" tabindex="-1" @click="toggleReveal('g:' + k)">

@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  parseEnv, serializeEnv, newEntry, yamlVariables, yamlUsesEnvFile, suggestedValue, isSecretKey, KEY_RE,
+  parseEnv, serializeEnv, sameEnv, newEntry, yamlVariables, yamlUsesEnvFile, suggestedValue, isSecretKey, KEY_RE,
 } from './envfile.js'
 
 test('untouched files are written back byte for byte', () => {
@@ -76,4 +76,12 @@ test('secret names and valid keys', () => {
   assert.equal(KEY_RE.test('GOOD_NAME1'), true)
   assert.equal(KEY_RE.test('1BAD'), false)
   assert.equal(KEY_RE.test('BAD-NAME'), false)
+})
+
+test('opening a file is not an edit, whatever its line endings', () => {
+  for (const text of ['', '\n', 'A=1', 'A=1\n', 'A=1\r\nB=2', 'A=1\r\nB=2\r\n', '# note\n\nA="x"\n\n']) {
+    assert.ok(sameEnv(serializeEnv(parseEnv(text)), text), JSON.stringify(text))
+  }
+  assert.ok(!sameEnv('A=1', 'A=2'))
+  assert.ok(!sameEnv('A=1\n', 'A=1\nB=2\n'))
 })

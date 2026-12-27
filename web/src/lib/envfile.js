@@ -45,6 +45,13 @@ export function serializeEnv(items) {
   return out.length ? out.join('\n') + '\n' : ''
 }
 
+// Line endings and the final newline are normalized by serializeEnv (and by the textarea),
+// so a difference there is not an edit.
+export function sameEnv(a, b) {
+  const norm = (s) => (s || '').replace(/\r\n/g, '\n').replace(/\n$/, '')
+  return norm(a) === norm(b)
+}
+
 export function newEntry(key = '', value = '') {
   return { id: nextId(), kind: 'kv', key, value, orig: null }
 }
