@@ -26,6 +26,7 @@ type Client struct {
 	socketPath string
 	baseURL    string
 	httpClient *http.Client
+	hostPorts  hostPortCache
 }
 
 // NewClient creates a Docker Engine client from DOCKER_HOST or /var/run/docker.sock.
@@ -158,6 +159,9 @@ type ContainerSummary struct {
 	ComposeService string   `json:"composeService"`
 	Ports          []string `json:"ports"`
 	ImageID        string   `json:"imageId"`
+	// With host networking Docker lists no ports: the TCP ports the image declares.
+	HostPorts   []int `json:"hostPorts,omitempty"`
+	hostNetwork bool
 	// Host-side compose metadata, used for external projects and update checks.
 	ComposeConfigFiles string `json:"composeConfigFiles,omitempty"`
 	ComposeWorkingDir  string `json:"composeWorkingDir,omitempty"`
@@ -237,6 +241,9 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			PrivatePort int    `json:"PrivatePort"`
 			Type        string `json:"Type"`
 		} `json:"Ports"`
+		HostConfig struct {
+			NetworkMode string `json:"NetworkMode"`
+		} `json:"HostConfig"`
 		NetworkSettings struct {
 			Networks map[string]struct {
 				NetworkID string `json:"NetworkID"`
@@ -309,6 +316,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 			ComposeService: item.Labels["com.docker.compose.service"],
 			Ports:          ports,
 			ImageID:        item.ImageID,
+			hostNetwork:    item.HostConfig.NetworkMode == "host",
 
 			ComposeConfigFiles: item.Labels["com.docker.compose.project.config_files"],
 			ComposeWorkingDir:  item.Labels["com.docker.compose.project.working_dir"],

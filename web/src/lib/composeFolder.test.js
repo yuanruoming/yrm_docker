@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { folderName } from './composeFolder.js'
+import { cleanDir, folderName } from './composeFolder.js'
 
 const services = 'services:\n  # the database\n  db:\n    image: postgres:17\n  web:\n    image: nginx\n'
 
@@ -23,4 +23,10 @@ test('folderName: falls back to the first service', () => {
 test('folderName: nothing to go by', () => {
   assert.equal(folderName(''), '')
   assert.equal(folderName('services:\nvolumes:\n  data:\n'), '')
+})
+
+test('cleanDir', () => {
+  assert.equal(cleanDir(' /docker//app/ '), '/docker/app')
+  assert.equal(cleanDir('/docker/app'), '/docker/app')
+  assert.equal(cleanDir('/'), '/')
 })

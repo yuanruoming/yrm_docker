@@ -58,6 +58,7 @@ func (s *Server) handleDockerContainers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.annotateContainers(ctx, list)
+	s.docker.FillHostPorts(ctx, list)
 	writeJSON(w, http.StatusOK, map[string]any{"containers": list})
 }
 

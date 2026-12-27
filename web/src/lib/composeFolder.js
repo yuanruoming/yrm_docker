@@ -25,5 +25,8 @@ function firstService(text) {
   return ''
 }
 
+/** A typed folder the way the server writes it. */
+export const cleanDir = (text) => text.trim().replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1')
+
 /** The project's own name when the file sets one, else its first service; '' without either. */
 export const folderName = (text) => projectName(text) || firstService(text)

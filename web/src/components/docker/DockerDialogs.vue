@@ -1,6 +1,7 @@
 <script setup>
 // Every dialog of the Docker window in one place. They live outside the window
 // (teleported / fixed), so they also keep working when it is hidden.
+import { computed } from 'vue'
 import ImportDialog from '../backup/ImportDialog.vue'
 import BaseModal from '../BaseModal.vue'
 import ComposeEditorModal from '../ComposeEditorModal.vue'
@@ -16,6 +17,12 @@ function closeEditor() {
   editor.open = false
 }
 
+const PICK_TEXT = {
+  domain: { title: 'Which service uses this domain?', none: 'No Domain', use: 'Use Domain' },
+  name: { title: 'Which service gets this name?', none: 'No Name', use: 'Use Name' },
+  port: { title: 'Which port is the web page?', none: 'Cancel', use: 'Add to Home' },
+}
+const pickText = computed(() => PICK_TEXT[servicePick.kind])
 </script>
 
 <template>
@@ -79,8 +86,8 @@ function closeEditor() {
     </template>
   </BaseModal>
 
-  <!-- New Compose with a domain: whose is it? -->
-  <BaseModal :open="servicePick.open" :title="servicePick.kind === 'name' ? 'Which service gets this name?' : 'Which service uses this domain?'" :width="460" form @close="closeServicePick('')" @submit="closeServicePick(servicePick.choice)">
+  <!-- Which service, or which port -->
+  <BaseModal :open="servicePick.open" :title="pickText.title" :width="460" form @close="closeServicePick('')" @submit="closeServicePick(servicePick.choice)">
     <p class="form-hint dp-url">{{ servicePick.value }}</p>
     <div class="cu-list dp-list">
       <label v-for="c in servicePick.options" :key="c.name" class="cu-row">
@@ -90,8 +97,8 @@ function closeEditor() {
       </label>
     </div>
     <template #footer>
-      <button type="button" class="btn" @click="closeServicePick('')">{{ servicePick.kind === 'name' ? 'No Name' : 'No Domain' }}</button>
-      <button type="submit" class="btn primary">{{ servicePick.kind === 'name' ? 'Use Name' : 'Use Domain' }}</button>
+      <button type="button" class="btn" @click="closeServicePick('')">{{ pickText.none }}</button>
+      <button type="submit" class="btn primary">{{ pickText.use }}</button>
     </template>
   </BaseModal>
 

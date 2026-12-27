@@ -8,6 +8,7 @@ import { openContextMenu } from '../../lib/menu'
 import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, appsChanged } from '../../lib/homeApps'
 import { domainCandidates, isDatabasePort, publishedWeb, webPort } from '../../lib/webPort'
+import { oneAtATime } from '../../lib/refresh'
 import { portUrl } from '../../lib/serverAddress'
 import { allRunning, projectCount } from '../../lib/health'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
@@ -24,26 +25,7 @@ export const occupiedPorts = ref([])
 export const defaultComposeRoot = ref('/docker')
 
 // silent: background refresh (Docker events), no loading state and no error toast.
-let loadRunning = null
-let loadAgain = false
-
-export async function loadData(silent = false) {
-  if (loadRunning) {
-    // One refresh at a time; a request during it queues exactly one more.
-    loadAgain = true
-    return loadRunning
-  }
-  loadRunning = doLoad(silent)
-  try {
-    await loadRunning
-  } finally {
-    loadRunning = null
-  }
-  if (loadAgain) {
-    loadAgain = false
-    await loadData(true)
-  }
-}
+export const loadData = oneAtATime(doLoad)
 
 async function doLoad(silent) {
   if (!silent) loading.value = true
@@ -293,13 +275,16 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
   const ok = await streamTask(mode, dir, '/api/docker/compose/save', { dir, filename, content, mode, env })
   if (ok && home) {
     const p = composeProjects.value.find((x) => x.dir === dir)
-    if (!p) return
+    if (!p) {
+      toast.error('Not added to Home: project not found')
+      return
+    }
     const list = containersOf(p)
     const container = home.url ? await pickService('domain', home.url, domainCandidates(list)) : ''
     // The name goes to the service with the domain, else to one that gets an app.
     const named = !home.name ? '' : container || await pickService('name', home.name, publishedWeb(list))
     await addContainersToHome(list, {
-      silentWhenNone: true,
+      pickPort,
       builtInWindow: home.builtInWindow,
       pinned: home.pinned,
       address: container ? { container, url: home.url } : null,
@@ -308,15 +293,20 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
   }
 }
 
-// The domain and the name from New Compose belong to one service. With several candidates
-// only the user knows which. Resolves to a container name, '' = none of them.
-// kind: 'domain' | 'name'
+// Questions only the user can answer. kind 'domain' | 'name': which service gets it (New
+// Compose), the choice is a container name. 'port': which port is the web page.
 export const servicePick = reactive({ open: false, kind: 'domain', value: '', options: [], choice: '' })
 let servicePicked = null
 
 function pickService(kind, value, candidates) {
   const options = candidates.map(({ container: c, port }) => ({ name: c.name, label: c.composeService || c.name, port }))
   if (options.length < 2) return options[0]?.name || ''
+  return askPick(kind, value, options)
+}
+
+const pickPort = (c, ports) => askPick('port', c.name, ports.map((p) => ({ name: p, label: `Port ${p}`, port: '' })))
+
+function askPick(kind, value, options) {
   hideTask() // it would cover the question
   Object.assign(servicePick, { open: true, kind, value, options, choice: options[0].name })
   return new Promise((resolve) => { servicePicked = resolve })
@@ -728,7 +718,7 @@ export function composeMenu(p, inDetail = false) {
       label: 'Add to Home',
       icon: 'plus',
       disabled: !containersOf(p).some((c) => webPort(c)),
-      action: () => addContainersToHome(containersOf(p)),
+      action: () => addContainersToHome(containersOf(p), { pickPort }),
     },
     { sep: true },
     { label: 'Down', icon: 'power', danger: true, disabled: ext || !p.total, action: () => runComposeAction(p, 'down') },
@@ -742,7 +732,7 @@ export function addToHomeItem(c) {
     label: 'Add to Home',
     icon: 'plus',
     disabled: !webPort(c),
-    action: () => addContainersToHome([c]),
+    action: () => addContainersToHome([c], { pickPort }),
   }
 }
 

@@ -6,7 +6,7 @@ import Icon from './Icon.vue'
 import { apiFetch } from '../lib/api'
 import { domainUrl } from '../lib/appUrl'
 import { confirmYaml } from '../lib/composeCheck'
-import { folderName, PLACEHOLDER } from '../lib/composeFolder'
+import { cleanDir, folderName, PLACEHOLDER } from '../lib/composeFolder'
 import { confirmDialog } from '../lib/confirm'
 import { useEscape } from '../lib/escape'
 import { isPhone } from '../lib/phone'
@@ -184,7 +184,7 @@ async function submit(start) {
   if (!valid || !props.open) return
   const mode = !start ? 'save' : hasBuildSection(form.content) ? 'build' : 'up'
   emit('saved', {
-    dir: form.dir.trim(),
+    dir: cleanDir(form.dir),
     filename: form.filename,
     content,
     mode,

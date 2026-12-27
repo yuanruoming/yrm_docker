@@ -3,7 +3,7 @@ import { apiFetch } from './api'
 import { confirmDialog } from './confirm'
 import { portUrl } from './serverAddress'
 import { toast } from './toast'
-import { webPort } from './webPort'
+import { hostWebPorts, webPort } from './webPort'
 
 // Bumped whenever apps change, so App.vue loads them again.
 export const appsChanged = ref(0)
@@ -53,9 +53,11 @@ export async function lookupIcon(url, name, image, container = '') {
 // Skips containers without a web port and ones already linked to an app.
 // address: { container, url } gives one container its own address; it needs no web port.
 // named: { container, name } is the name the user chose for one container.
+// pickPort(container, ports) resolves to the web page's port when only the user knows it,
+// '' = none of them.
 // Not pinned by default: the Launchpad has them, and the Dock shows an app while it is open.
-// Returns { created: [app], skipped: [{ name, reason }] } and shows one toast with Undo.
-export async function addContainersToHome(list, { silentWhenNone = false, builtInWindow = false, pinned = false, address = null, named = null } = {}) {
+// Returns { created: [app], skipped: [{ name, reason }] } and shows one toast: Undo, or why nothing was added.
+export async function addContainersToHome(list, { builtInWindow = false, pinned = false, address = null, named = null, pickPort = null } = {}) {
   const created = []
   const skipped = []
   let existing = []
@@ -67,10 +69,15 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
   // 1. Create the apps right away (placeholder icon), so they appear immediately.
   const pending = []
   for (const c of list) {
-    const port = webPort(c)
+    let port = webPort(c)
     const own = address?.container === c.name ? address.url : ''
     if (!port && !own) { skipped.push({ name: c.name, reason: 'no web port' }); continue }
     if (linked.has(c.name.toLowerCase())) { skipped.push({ name: c.name, reason: 'already on Home' }); continue }
+    const choices = hostWebPorts(c)
+    if (!own && pickPort && choices.length > 1 && port === choices[0]) {
+      port = await pickPort(c, choices)
+      if (!port) { skipped.push({ name: c.name, reason: 'no port chosen' }); continue }
+    }
 
     const url = own || portUrl(port)
     // The icon comes from the container: the domain may not work yet, or show the proxy's page.
@@ -115,9 +122,12 @@ export async function addContainersToHome(list, { silentWhenNone = false, builtI
       duration: 8000,
       action: { label: 'Undo', fn: () => undoCreated(created) },
     })
-  } else if (!silentWhenNone) {
-    const why = skipped[0]?.reason === 'already on Home' ? 'Already on Home' : 'No web port is published'
-    toast.info(why)
+  } else {
+    // A database next to the web service is no news: the most telling reason wins.
+    const { reason } = skipped.find((s) => s.reason !== 'no web port') || { reason: 'no web port' }
+    if (reason === 'already on Home') toast.info('Already on Home')
+    else if (reason === 'no web port') toast.info('Not added to Home: no web port found')
+    else if (reason !== 'no port chosen') toast.error(`Could not add to Home: ${reason}`)
   }
   return { created, skipped }
 }

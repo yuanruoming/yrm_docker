@@ -10,7 +10,10 @@ const BROWSABLE = new Set([5984, 8086, 9200])
  *  container's side counts, 5432 stays PostgreSQL when it is published as 5433. */
 export const isDatabasePort = (port) => NON_WEB_PORTS.has(Number(port)) && !BROWSABLE.has(Number(port))
 
-// First published TCP port that looks like a web page, or ''.
+// Ports of a container with host networking that could be its web page.
+export const hostWebPorts = (c) => (c.hostPorts || []).filter((p) => !NON_WEB_PORTS.has(p)).map(String)
+
+// First TCP port on the server that looks like a web page, or ''.
 export function webPort(c) {
   for (const p of c.ports || []) {
     const m = /^(\d+)→(\d+)\/tcp$/.exec(p)
@@ -18,7 +21,7 @@ export function webPort(c) {
     if (NON_WEB_PORTS.has(Number(m[1])) || NON_WEB_PORTS.has(Number(m[2]))) continue
     return m[1]
   }
-  return ''
+  return hostWebPorts(c)[0] || ''
 }
 
 // Same for a port that is only open inside Docker, where a reverse proxy can reach it.
