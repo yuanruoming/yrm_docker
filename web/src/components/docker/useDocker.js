@@ -284,7 +284,6 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
     // The name goes to the service with the domain, else to one that gets an app.
     const named = !home.name ? '' : container || await pickService('name', home.name, publishedWeb(list))
     await addContainersToHome(list, {
-      pickPort,
       builtInWindow: home.builtInWindow,
       pinned: home.pinned,
       address: container ? { container, url: home.url } : null,
@@ -293,20 +292,13 @@ export async function handleComposeSaved({ dir, filename, content, mode, env, ho
   }
 }
 
-// Questions only the user can answer. kind 'domain' | 'name': which service gets it (New
-// Compose), the choice is a container name. 'port': which port is the web page.
+// New Compose: which service gets the domain or the name (kind). The choice is a container name.
 export const servicePick = reactive({ open: false, kind: 'domain', value: '', options: [], choice: '' })
 let servicePicked = null
 
 function pickService(kind, value, candidates) {
   const options = candidates.map(({ container: c, port }) => ({ name: c.name, label: c.composeService || c.name, port }))
   if (options.length < 2) return options[0]?.name || ''
-  return askPick(kind, value, options)
-}
-
-const pickPort = (c, ports) => askPick('port', c.name, ports.map((p) => ({ name: p, label: `Port ${p}`, port: '' })))
-
-function askPick(kind, value, options) {
   hideTask() // it would cover the question
   Object.assign(servicePick, { open: true, kind, value, options, choice: options[0].name })
   return new Promise((resolve) => { servicePicked = resolve })
@@ -718,7 +710,7 @@ export function composeMenu(p, inDetail = false) {
       label: 'Add to Home',
       icon: 'plus',
       disabled: !containersOf(p).some((c) => webPort(c)),
-      action: () => addContainersToHome(containersOf(p), { pickPort }),
+      action: () => addContainersToHome(containersOf(p)),
     },
     { sep: true },
     { label: 'Down', icon: 'power', danger: true, disabled: ext || !p.total, action: () => runComposeAction(p, 'down') },
@@ -732,7 +724,7 @@ export function addToHomeItem(c) {
     label: 'Add to Home',
     icon: 'plus',
     disabled: !webPort(c),
-    action: () => addContainersToHome([c], { pickPort }),
+    action: () => addContainersToHome([c]),
   }
 }
 

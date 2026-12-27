@@ -9,7 +9,7 @@ import { apiFetch } from '../../lib/api'
 import { completeUrl } from '../../lib/appUrl'
 import { needsHttps } from '../../lib/builtInWindow'
 import { categories, sortedCategories } from '../../lib/categories'
-import { appsChanged, deleteApp, lookupIcon, prettyName } from '../../lib/homeApps'
+import { appsChanged, deleteApp, fillIcon, lookupIcon, prettyName } from '../../lib/homeApps'
 import { openMenuForAnchor } from '../../lib/menu'
 import { isPhone } from '../../lib/phone'
 import { toast } from '../../lib/toast'
@@ -251,15 +251,17 @@ async function saveApp() {
   }
   appError.value = ''
   try {
+    let saved
     if (editing.value) {
-      await apiFetch(`/api/apps/${editing.value.id}`, { method: 'PUT', body: JSON.stringify(payload) })
+      saved = await apiFetch(`/api/apps/${editing.value.id}`, { method: 'PUT', body: JSON.stringify(payload) })
       toast.success('Saved')
     } else {
-      await apiFetch('/api/apps', { method: 'POST', body: JSON.stringify(payload) })
+      saved = await apiFetch('/api/apps', { method: 'POST', body: JSON.stringify(payload) })
       toast.success('Added')
     }
     open.value = false
     appsChanged.value++
+    fillIcon(saved)
   } catch (e) {
     appError.value = e.message
   }

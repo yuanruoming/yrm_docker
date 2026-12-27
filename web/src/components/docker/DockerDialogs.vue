@@ -20,7 +20,6 @@ function closeEditor() {
 const PICK_TEXT = {
   domain: { title: 'Which service uses this domain?', none: 'No Domain', use: 'Use Domain' },
   name: { title: 'Which service gets this name?', none: 'No Name', use: 'Use Name' },
-  port: { title: 'Which port is the web page?', none: 'Cancel', use: 'Add to Home' },
 }
 const pickText = computed(() => PICK_TEXT[servicePick.kind])
 </script>
@@ -86,7 +85,7 @@ const pickText = computed(() => PICK_TEXT[servicePick.kind])
     </template>
   </BaseModal>
 
-  <!-- Which service, or which port -->
+  <!-- New Compose: which service -->
   <BaseModal :open="servicePick.open" :title="pickText.title" :width="460" form @close="closeServicePick('')" @submit="closeServicePick(servicePick.choice)">
     <p class="form-hint dp-url">{{ servicePick.value }}</p>
     <div class="cu-list dp-list">

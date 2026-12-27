@@ -21,7 +21,7 @@ import { takeUpdateResult } from './lib/about'
 import { loadServerAddress } from './lib/serverAddress'
 import { confirmDialog } from './lib/confirm'
 import { endSession } from './lib/account'
-import { appsChanged, deleteApp } from './lib/homeApps'
+import { appsChanged, deleteApp, fillIcon } from './lib/homeApps'
 import { categories } from './lib/categories'
 import { useDockDrag } from './lib/dockDrag'
 import { openContextMenu } from './lib/menu'
@@ -237,6 +237,7 @@ watch(showDocker, (on) => { if (!on) loadAppStatus() })
 const openTab = (app) => window.open(app.url, '_blank', 'noopener,noreferrer')
 
 function openUrl(app, win, asWindow) {
+  fillIcon(app)
   if (win) {
     win.opener = null
     win.location.href = app.url
@@ -337,7 +338,7 @@ function appContextMenu(ev, app) {
     { label: 'Open', icon: 'link', action: () => launchApp(app) },
     // The way Open does not use.
     inWindow(app)
-      ? { label: 'Open in New Tab', icon: 'tab', action: () => openTab(app) }
+      ? { label: 'Open in New Tab', icon: 'tab', action: () => openUrl(app, null, false) }
       : embeddable(app) && { label: 'Open in Built-in Window', icon: 'window', action: () => launchApp(app, true) },
     { sep: true },
     { label: 'Edit…', icon: 'edit', action: () => (isPhone.value ? phoneRef.value.editApp(app) : openTarget({ name: 'settings', action: 'edit', app })) },

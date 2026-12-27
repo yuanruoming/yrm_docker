@@ -49,15 +49,34 @@ export async function lookupIcon(url, name, image, container = '') {
   }
 }
 
+const noIcon = (app) => ['', '🌐'].includes((app.icon || '').trim())
+const filling = new Set() // app ids
+
+// Look for an icon for an app that has none, in the background: after saving it, and each
+// time it is opened, because its domain may have started to work since.
+export async function fillIcon(app) {
+  if (!noIcon(app) || filling.has(app.id)) return
+  filling.add(app.id)
+  try {
+    const { icon } = await lookupIcon(app.url, app.name, '', app.dockerContainer)
+    if (!icon) return
+    // The search takes seconds: the app may have been edited or deleted meanwhile.
+    const now = (await apiFetch('/api/bootstrap')).apps?.find((a) => a.id === app.id)
+    if (!now || !noIcon(now) || now.url !== app.url) return
+    await apiFetch(`/api/apps/${app.id}`, { method: 'PUT', body: JSON.stringify({ ...now, icon }) })
+    appsChanged.value++
+  } catch { /* the next time it is opened */ } finally {
+    filling.delete(app.id)
+  }
+}
+
 // Create home apps for containers that serve a web page.
 // Skips containers without a web port and ones already linked to an app.
 // address: { container, url } gives one container its own address; it needs no web port.
 // named: { container, name } is the name the user chose for one container.
-// pickPort(container, ports) resolves to the web page's port when only the user knows it,
-// '' = none of them.
 // Not pinned by default: the Launchpad has them, and the Dock shows an app while it is open.
 // Returns { created: [app], skipped: [{ name, reason }] } and shows one toast: Undo, or why nothing was added.
-export async function addContainersToHome(list, { builtInWindow = false, pinned = false, address = null, named = null, pickPort = null } = {}) {
+export async function addContainersToHome(list, { builtInWindow = false, pinned = false, address = null, named = null } = {}) {
   const created = []
   const skipped = []
   let existing = []
@@ -68,16 +87,12 @@ export async function addContainersToHome(list, { builtInWindow = false, pinned 
 
   // 1. Create the apps right away (placeholder icon), so they appear immediately.
   const pending = []
+  const guessed = new Map() // app id → port, one of several: the toast shows it
   for (const c of list) {
-    let port = webPort(c)
+    const port = webPort(c)
     const own = address?.container === c.name ? address.url : ''
     if (!port && !own) { skipped.push({ name: c.name, reason: 'no web port' }); continue }
     if (linked.has(c.name.toLowerCase())) { skipped.push({ name: c.name, reason: 'already on Home' }); continue }
-    const choices = hostWebPorts(c)
-    if (!own && pickPort && choices.length > 1 && port === choices[0]) {
-      port = await pickPort(c, choices)
-      if (!port) { skipped.push({ name: c.name, reason: 'no port chosen' }); continue }
-    }
 
     const url = own || portUrl(port)
     // The icon comes from the container: the domain may not work yet, or show the proxy's page.
@@ -97,6 +112,8 @@ export async function addContainersToHome(list, { builtInWindow = false, pinned 
         }),
       })
       created.push(app)
+      const choices = hostWebPorts(c)
+      if (!own && choices.length > 1 && port === choices[0]) guessed.set(app.id, port)
       pending.push({ app, c, base, iconUrl, chosen })
       linked.add(c.name.toLowerCase())
     } catch (e) {
@@ -117,7 +134,7 @@ export async function addContainersToHome(list, { builtInWindow = false, pinned 
   })).then(() => { if (pending.length) appsChanged.value++ })
 
   if (created.length) {
-    const names = created.map((a) => a.name).join(', ')
+    const names = created.map((a) => (guessed.has(a.id) ? `${a.name} (port ${guessed.get(a.id)})` : a.name)).join(', ')
     toast.success(`Added to Home: ${names}`, {
       duration: 8000,
       action: { label: 'Undo', fn: () => undoCreated(created) },
@@ -127,7 +144,7 @@ export async function addContainersToHome(list, { builtInWindow = false, pinned 
     const { reason } = skipped.find((s) => s.reason !== 'no web port') || { reason: 'no web port' }
     if (reason === 'already on Home') toast.info('Already on Home')
     else if (reason === 'no web port') toast.info('Not added to Home: no web port found')
-    else if (reason !== 'no port chosen') toast.error(`Could not add to Home: ${reason}`)
+    else toast.error(`Could not add to Home: ${reason}`)
   }
   return { created, skipped }
 }

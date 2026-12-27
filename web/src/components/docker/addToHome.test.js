@@ -9,7 +9,7 @@ const container = (fields) => ({ id: 'c1', name: 'app', composeProject: 'app', c
 const { setTimeout: keepAlive } = globalThis
 const tick = (ms = 5) => new Promise((r) => keepAlive(r, ms))
 
-let vite, docker, toasts
+let vite, docker, home, toasts
 let state // what the server knows
 let onStart // the compose command finishes
 
@@ -24,7 +24,16 @@ function answer(path, body) {
       state.apps.push(app)
       return app
     }
-    default: return {}
+    case '/api/icons/fetch': {
+      state.lookups++
+      state.onLookup?.()
+      return { icon: state.icon }
+    }
+    default: {
+      const id = Number(/^\/api\/apps\/(\d+)$/.exec(path)?.[1])
+      const app = state.apps.find((a) => a.id === id)
+      return app ? Object.assign(app, body) : {}
+    }
   }
 }
 
@@ -58,11 +67,12 @@ before(async () => {
   }
   vite = await createServer({ logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom' })
   docker = await vite.ssrLoadModule('/src/components/docker/useDocker.js')
+  home = await vite.ssrLoadModule('/src/lib/homeApps.js')
   toasts = (await vite.ssrLoadModule('/src/lib/toast.js')).toastState
 })
 after(() => vite.close())
 beforeEach(() => {
-  state = { projects: [], containers: [], apps: [] }
+  state = { projects: [], containers: [], apps: [], icon: '', lookups: 0 }
   toasts.items.splice(0)
 })
 
@@ -75,11 +85,6 @@ const starts = (fields) => () => {
   state.containers = [container(fields)]
 }
 const messages = () => toasts.items.map((t) => t.message).join(' | ')
-
-async function untilAsked() {
-  for (let i = 0; i < 200 && !docker.servicePick.open; i++) await tick()
-  assert.equal(docker.servicePick.open, true)
-}
 
 test('a published port: added with both options', async () => {
   onStart = starts({ ports: ['8080→80/tcp'] })
@@ -116,24 +121,23 @@ test('host networking with one possible port', async () => {
   onStart = starts({ hostPorts: [8384] })
   await save()
   assert.equal(state.apps[0].url, 'http://192.168.0.5:8384')
+  assert.doesNotMatch(messages(), /port/)
 })
 
-test('host networking with several ports asks', async () => {
+test('host networking with several ports takes the first and says so', async () => {
   onStart = starts({ hostPorts: [8384, 22000] })
-  const done = save()
-  await untilAsked()
-  assert.equal(docker.servicePick.kind, 'port')
-  assert.deepEqual(docker.servicePick.options.map((o) => o.name), ['8384', '22000'])
-  docker.closeServicePick('8384')
-  await done
+  await save()
+  assert.equal(docker.servicePick.open, false)
+  assert.match(messages(), /Added to Home: App \(port 8384\)/)
   assert.equal(state.apps[0].url, 'http://192.168.0.5:8384')
   assert.equal(state.apps[0].pinned, true)
 })
 
-test('host networking with a domain does not ask', async () => {
+test('host networking with a domain uses the domain', async () => {
   onStart = starts({ hostPorts: [8384, 22000] })
   await save({ url: 'https://sync.example.com' })
   assert.equal(state.apps[0].url, 'https://sync.example.com')
+  assert.doesNotMatch(messages(), /port/)
 })
 
 test('says why nothing was added', async () => {
@@ -141,4 +145,39 @@ test('says why nothing was added', async () => {
   await save()
   assert.equal(state.apps.length, 0)
   assert.match(messages(), /Not added to Home: no web port found/)
+})
+
+const saved = (fields) => {
+  const app = { id: 1, name: 'Sync', url: 'https://sync.example.com', icon: '🌐', pinned: true, ...fields }
+  state.apps = [app]
+  return { ...app }
+}
+
+test('an app without an icon gets one once its address works', async () => {
+  const app = saved()
+  await home.fillIcon(app)
+  assert.equal(state.apps[0].icon, '🌐')
+  state.icon = '/media/icons/a.png'
+  await Promise.all([home.fillIcon(app), home.fillIcon(app)]) // a double click
+  assert.equal(state.apps[0].icon, '/media/icons/a.png')
+  assert.equal(state.apps[0].pinned, true)
+  assert.equal(state.lookups, 2)
+})
+
+test('an app with an icon is left alone', async () => {
+  await home.fillIcon(saved({ icon: '🎵' }))
+  assert.equal(state.lookups, 0)
+})
+
+test('an edit during the icon search is kept', async () => {
+  const app = saved()
+  state.icon = '/media/icons/a.png'
+  state.onLookup = () => { state.apps[0].name = 'Renamed' }
+  await home.fillIcon(app)
+  assert.equal(state.apps[0].name, 'Renamed')
+  assert.equal(state.apps[0].icon, '/media/icons/a.png')
+  state.apps[0].icon = '🌐'
+  state.onLookup = () => { state.apps[0].icon = '🎵' }
+  await home.fillIcon(app)
+  assert.equal(state.apps[0].icon, '🎵')
 })
