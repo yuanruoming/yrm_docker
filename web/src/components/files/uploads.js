@@ -102,9 +102,10 @@ const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.f
 const readable = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false)
 
 // A lost connection is retried for as long as the page is open, "out of step" answers a
-// few times. Refusals (disk full, no permission, …) are final.
+// few times. Refusals (disk full, no permission, …) are final. After signing in again in
+// another tab the token is old: starting again gets the new one.
 const isOffline = (e) => !e.status || [408, 502, 503, 504].includes(e.status)
-const isOutOfStep = (e) => e.status === 409 && !e.data?.exists
+const isOutOfStep = (e) => (e.status === 409 && !e.data?.exists) || e.data?.error === 'invalid csrf token'
 
 // Resolves true when the file has been uploaded.
 async function run(u) {

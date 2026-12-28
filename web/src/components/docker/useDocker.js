@@ -9,6 +9,7 @@ import { isPhone, onScreen } from '../../lib/phone'
 import { addContainersToHome, appsChanged } from '../../lib/homeApps'
 import { domainCandidates, isDatabasePort, publishedWeb, webPort } from '../../lib/webPort'
 import { oneAtATime } from '../../lib/refresh'
+import { liveStream } from '../../lib/liveStream'
 import { portUrl } from '../../lib/serverAddress'
 import { allRunning, projectCount } from '../../lib/health'
 import { rememberUpdateResult, versionChange } from '../../lib/about'
@@ -78,8 +79,8 @@ export function useDockerData(active) {
     users += on ? 1 : -1
     if (on) loadData(isPhone.value && loaded.value)
     if (users && !events) {
-      events = new EventSource('/api/docker/events')
-      events.addEventListener('change', () => loadData(true))
+      const reload = () => loadData(true)
+      events = liveStream('/api/docker/events', { change: reload }, reload)
     } else if (!users && events) {
       events.close()
       events = null

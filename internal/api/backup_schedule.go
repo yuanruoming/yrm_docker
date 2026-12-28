@@ -216,12 +216,13 @@ func (s *Server) startSchedule(c schedule) error {
 }
 
 // pruneScheduled deletes the oldest backups of a project that this schedule made. Manual
-// ones, those of other schedules and renamed ones stay.
-func (s *Server) pruneScheduled(dest, folder, project, id string, keep int) {
+// ones, those of other schedules and renamed ones stay. So does made, the one just made,
+// also when a wrong clock dates it before the others.
+func (s *Server) pruneScheduled(dest, folder, project, id string, keep int, made string) {
 	name := regexp.MustCompile(`^` + regexp.QuoteMeta(project) + `_\d{4}-\d\d-\d\d_\d{4}(-\d+)?\.tar\.gz$`)
-	n := 0
+	n := 1
 	for _, b := range s.listBackups(dest) {
-		if b.schedule != id || filepath.Dir(b.Path) != folder || !name.MatchString(filepath.Base(b.Path)) {
+		if b.Path == made || b.schedule != id || filepath.Dir(b.Path) != folder || !name.MatchString(filepath.Base(b.Path)) {
 			continue
 		}
 		if n++; n > keep {

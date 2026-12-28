@@ -1,4 +1,5 @@
 import { onUnmounted, ref, watch } from 'vue'
+import { liveStream } from '../../lib/liveStream'
 import { onScreen } from '../../lib/phone'
 
 // One shared live-usage stream (/api/docker/stats/stream) for every Docker page.
@@ -34,18 +35,19 @@ function pushSample(listRef, v) {
 function open() {
   clearTimeout(closeTimer)
   if (source) return
-  source = new EventSource('/api/docker/stats/stream')
-  source.addEventListener('host', (ev) => {
-    const d = JSON.parse(ev.data)
-    hostNow.value = { cpu: d.cpu ?? hostNow.value.cpu, memUsed: d.memUsed || 0, memTotal: d.memTotal || 0 }
-    if (d.cpu !== undefined) pushSample(hostCpu, d.cpu)
-    if (d.memTotal) pushSample(hostMem, (d.memUsed / d.memTotal) * 100)
-  })
-  source.addEventListener('containers', (ev) => {
-    const list = JSON.parse(ev.data) || []
-    const map = {}
-    for (const st of list) map[st.id] = st
-    statsById.value = map
+  source = liveStream('/api/docker/stats/stream', {
+    host(ev) {
+      const d = JSON.parse(ev.data)
+      hostNow.value = { cpu: d.cpu ?? hostNow.value.cpu, memUsed: d.memUsed || 0, memTotal: d.memTotal || 0 }
+      if (d.cpu !== undefined) pushSample(hostCpu, d.cpu)
+      if (d.memTotal) pushSample(hostMem, (d.memUsed / d.memTotal) * 100)
+    },
+    containers(ev) {
+      const list = JSON.parse(ev.data) || []
+      const map = {}
+      for (const st of list) map[st.id] = st
+      statsById.value = map
+    },
   })
 }
 

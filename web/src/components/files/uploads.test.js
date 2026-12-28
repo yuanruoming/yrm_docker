@@ -9,7 +9,7 @@ const PAGE = '<h1>Welcome</h1>' // of a proxy, with status 200
 
 let vite, up
 let parts, done // what the server has: id → bytes, finished names
-let intercept // (step, name) → 'cut' | 'page' | undefined
+let intercept // (step, name) → 'cut' | 'page' | 'token' | undefined
 
 async function until(what, check) {
   for (const end = Date.now() + 5000; !check(); await tick()) {
@@ -65,6 +65,7 @@ class Xhr {
     if (!read || how === 'cut') return this.end('onerror')
     this.status = 200
     if (how === 'page') this.responseText = PAGE
+    else if (how === 'token') Object.assign(this, { status: 403, responseText: '{"error":"invalid csrf token"}' })
     else {
       assert.equal(this.offset, parts[this.name])
       parts[this.name] += read.byteLength
@@ -143,4 +144,11 @@ test('the page of a proxy is not taken for an answer', async () => {
     reconnect()
     await until('uploaded', () => done.includes(step))
   }
+})
+
+test('goes on after signing in again in another tab', async () => {
+  once('chunk', 'token')
+  await up.addUploads('/data', [file('a')])
+  await until('uploaded', () => done.includes('a') || upload('a')?.state === 'error')
+  assert.deepEqual(done, ['a'])
 })

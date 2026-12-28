@@ -133,7 +133,7 @@ func TestPruneScheduled(t *testing.T) {
 	for i, id := range []string{"", "2", "1", "1"} {
 		save(stay[i], id, 0)
 	}
-	s.pruneScheduled(data, filepath.Join(data, "web"), "web", "1", 2)
+	s.pruneScheduled(data, filepath.Join(data, "web"), "web", "1", 2, filepath.Join(data, "web", "web_2026-12-04_0400.tar.gz"))
 	var left []string
 	for _, b := range s.listBackups(data) {
 		rel, _ := filepath.Rel(data, b.Path)
@@ -268,5 +268,40 @@ func TestMissingFolderSendsMessage(t *testing.T) {
 		s.backups.job.mu.Lock()
 		running = s.backups.job.running
 		s.backups.job.mu.Unlock()
+	}
+}
+
+// The clock was wrong once: whatever the dates say, the backup just made is the newest.
+func TestPruneKeepsTheNewOne(t *testing.T) {
+	s, _, data, _ := backupServer(t)
+	folder := filepath.Join(data, "web")
+	save := func(name string, created int64) string {
+		var b bytes.Buffer
+		w, err := backup.NewWriter(&b, backup.Manifest{App: backup.App, Format: 1, Created: created, Project: "web", Dir: "/docker/web", Schedule: "1"})
+		path := filepath.Join(folder, name)
+		if err = errors.Join(err, w.Close(), os.MkdirAll(folder, 0o755), os.WriteFile(path, b.Bytes(), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, c := range []struct {
+		keep int
+		want []string
+	}{
+		{3, []string{"web_2026-12-02_0400.tar.gz", "web_2026-12-03_0400.tar.gz", "web_2031-01-01_0400.tar.gz"}},
+		{1, []string{"web_2026-12-03_0400.tar.gz"}},
+	} {
+		save("web_2026-12-01_0400.tar.gz", 1)
+		save("web_2026-12-02_0400.tar.gz", 2)
+		save("web_2031-01-01_0400.tar.gz", 99)
+		s.pruneScheduled(data, folder, "web", "1", c.keep, save("web_2026-12-03_0400.tar.gz", 3))
+		var left []string
+		for _, b := range s.listBackups(data) {
+			left = append(left, filepath.Base(b.Path))
+		}
+		slices.Sort(left)
+		if !slices.Equal(left, c.want) {
+			t.Errorf("keep %d: left %v", c.keep, left)
+		}
 	}
 }

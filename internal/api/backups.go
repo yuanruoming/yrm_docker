@@ -939,7 +939,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	}
 	finished = true
 	if job.schedule != "" {
-		s.pruneScheduled(dest, folder, p.Name, job.schedule, job.keep)
+		s.pruneScheduled(dest, folder, p.Name, job.schedule, job.keep, target)
 	}
 	if startErr != nil {
 		return fmt.Errorf("The backup is saved, but %w: %w", errSavedNotStarted, startErr)
