@@ -98,6 +98,9 @@ async function pump() {
 
 const describe = (u) => ({ dir: u.dir, name: u.name, size: u.size, modified: u.file.lastModified, conflict: u.conflict })
 
+// A file that was changed or deleted after it was chosen looks like a lost connection.
+const readable = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false)
+
 // A lost connection is retried for as long as the page is open, "out of step" answers a
 // few times. Refusals (disk full, no permission, …) are final.
 const isOffline = (e) => !e.status || [408, 502, 503, 504].includes(e.status)
@@ -127,6 +130,12 @@ async function run(u) {
       if (!isOffline(e) && !(isOutOfStep(e) && ++conflicts <= MAX_CONFLICTS)) {
         u.state = 'error'
         u.error = e.message
+        return false
+      }
+      if (!await readable(u.file)) {
+        if (u.canceled) break
+        u.state = 'error'
+        u.error = 'The file was changed or deleted'
         return false
       }
       failures++
@@ -162,7 +171,8 @@ function sendChunk(u, offset) {
     xhr.onload = () => {
       let data = {}
       try { data = JSON.parse(xhr.responseText) } catch { /* a proxy's error page */ }
-      if (xhr.status === 200) return resolve(data.offset)
+      if (xhr.status === 200 && data.offset !== undefined) return resolve(data.offset)
+      if (xhr.status === 200) return reject(new Error('No valid answer from the server'))
       const msg = data.error || `Upload failed (${xhr.status})`
       reject(Object.assign(new Error(msg.charAt(0).toUpperCase() + msg.slice(1)), { status: xhr.status, data }))
     }
