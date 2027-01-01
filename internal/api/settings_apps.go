@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -235,9 +236,12 @@ func (s *Server) handleListWallpapers(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"wallpapers": items})
 }
 
+// formOverhead is room for the multipart form around a file of the largest allowed size.
+const formOverhead = 64 << 10
+
 func (s *Server) handleUploadMedia(subdir string, maxBytes int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+formOverhead)
 		if err := r.ParseMultipartForm(maxBytes); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "file too large or invalid form"})
 			return
@@ -250,33 +254,52 @@ func (s *Server) handleUploadMedia(subdir string, maxBytes int64) http.HandlerFu
 		defer file.Close()
 
 		ext := strings.ToLower(filepath.Ext(header.Filename))
-		switch ext {
-		case ".jpg", ".jpeg", ".png", ".webp", ".avif", ".svg", ".ico":
-		default:
+		ok := db.IsWallpaper(header.Filename)
+		if subdir == "icons" {
+			ok = ok || ext == ".svg" || ext == ".ico"
+		}
+		if !ok {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported image format"})
 			return
+		}
+		data, err := io.ReadAll(file)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to read file"})
+			return
+		}
+		if subdir == "wallpapers" {
+			if url := s.sameWallpaper(data); url != "" {
+				writeJSON(w, http.StatusOK, map[string]any{"url": url, "exists": true})
+				return
+			}
 		}
 
 		buf := make([]byte, 8)
 		_, _ = rand.Read(buf)
 		filename := hex.EncodeToString(buf) + ext
 		dest := filepath.Join(s.store.DataDir, subdir, filename)
-
-		out, err := os.Create(dest)
-		if err != nil {
+		if err := os.WriteFile(dest, data, 0o644); err != nil {
+			_ = os.Remove(dest) // a full disk leaves half a picture
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save file"})
 			return
 		}
-		defer out.Close()
-
-		if _, err := io.Copy(out, file); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to write file"})
-			return
-		}
-
-		publicPath := "/media/" + subdir + "/" + filename
-		writeJSON(w, http.StatusCreated, map[string]string{"url": publicPath})
+		writeJSON(w, http.StatusCreated, map[string]any{"url": "/media/" + subdir + "/" + filename})
 	}
+}
+
+// sameWallpaper returns the URL of the wallpaper with exactly this content, or "".
+func (s *Server) sameWallpaper(data []byte) string {
+	urls, _ := s.store.ListWallpapers()
+	for _, url := range urls {
+		path := filepath.Join(s.store.DataDir, "wallpapers", filepath.Base(url))
+		if info, err := os.Stat(path); err != nil || info.Size() != int64(len(data)) {
+			continue
+		}
+		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+			return url
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleDeleteWallpaper(w http.ResponseWriter, r *http.Request) {

@@ -200,14 +200,21 @@ func (s *Store) ListWallpapers() ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
-		ext := strings.ToLower(filepath.Ext(e.Name()))
-		switch ext {
-		case ".jpg", ".jpeg", ".png", ".webp", ".avif":
+		if IsWallpaper(e.Name()) {
 			out = append(out, "/media/wallpapers/"+e.Name())
 		}
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// IsWallpaper reports whether a file name has an extension used for wallpapers.
+func IsWallpaper(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".webp", ".avif":
+		return true
+	}
+	return false
 }
 
 func boolToInt(b bool) int {

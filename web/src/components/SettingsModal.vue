@@ -10,7 +10,7 @@ import { serverAddress } from '../lib/serverAddress'
 import ActionMenu from './ActionMenu.vue'
 import AppIcon from './AppIcon.vue'
 import WallpaperEditor from './WallpaperEditor.vue'
-import { frameOf, frameStyle, parseFrames, wallpaperName } from '../lib/wallpaper'
+import { WALLPAPER_TYPES, frameOf, frameStyle, parseFrames, settingsAfterUpload, uploadMessage, uploadWallpapers, wallpaperName } from '../lib/wallpaper'
 import WindowShell from './WindowShell.vue'
 import AccountDialog from './settings/AccountDialog.vue'
 import AppDialog from './settings/AppDialog.vue'
@@ -53,6 +53,7 @@ const localSettings = reactive({
 
 const playlist = ref([])
 const editing = ref('') // wallpaper the editor opens on ('' = closed)
+const uploading = ref(false)
 
 // Account
 const accountDialog = ref('') // '' | 'username' | 'password'
@@ -73,21 +74,29 @@ const categoryDialog = ref(null)
 const appGroups = computed(() => groupApps(props.apps, categories.value, { empty: true }))
 const addressDialog = ref(false)
 
+function takeSettings() {
+  Object.assign(localSettings, {
+    wallpaper_url: props.settings.wallpaper_url || '',
+    wallpaper_mode: props.settings.wallpaper_mode || 'static',
+    wallpaper_interval: props.settings.wallpaper_interval || '10',
+    wallpaper_playlist: props.settings.wallpaper_playlist || '[]',
+    wallpaper_frames: props.settings.wallpaper_frames || '{}',
+  })
+  readPlaylist()
+}
+
+function readPlaylist() {
+  try {
+    const parsed = JSON.parse(localSettings.wallpaper_playlist)
+    playlist.value = Array.isArray(parsed) ? parsed : []
+  } catch {
+    playlist.value = []
+  }
+}
+
 watch(() => props.open, (val) => {
   if (val) {
-    Object.assign(localSettings, {
-      wallpaper_url: props.settings.wallpaper_url || '',
-      wallpaper_mode: props.settings.wallpaper_mode || 'static',
-      wallpaper_interval: props.settings.wallpaper_interval || '10',
-      wallpaper_playlist: props.settings.wallpaper_playlist || '[]',
-      wallpaper_frames: props.settings.wallpaper_frames || '{}',
-    })
-    try {
-      const parsed = JSON.parse(localSettings.wallpaper_playlist)
-      playlist.value = Array.isArray(parsed) ? parsed : []
-    } catch {
-      playlist.value = []
-    }
+    takeSettings()
     loadWallpapers()
   }
 }, { immediate: true })
@@ -121,22 +130,34 @@ async function loadWallpapers() {
   }
 }
 
-async function uploadWallpaper(ev) {
-  const file = ev.target.files?.[0]
-  if (!file) return
-  const fd = new FormData()
-  fd.append('file', file)
-  try {
-    const data = await apiFetch('/api/wallpapers', { method: 'POST', body: fd })
-    localSettings.wallpaper_url = data.url
-    await saveSettings()
+async function onWallpapersPicked(ev) {
+  const files = [...ev.target.files]
+  ev.target.value = ''
+  if (!files.length) return
+  uploading.value = true
+  const text = (n) => (files.length === 1 ? 'Uploading wallpaper…' : `Uploading ${n} of ${files.length}…`)
+  const id = toast.progress(text(1))
+  const result = await uploadWallpapers(files, (file) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiFetch('/api/wallpapers', { method: 'POST', body })
+  }, (n) => toast.update(id, text(n)))
+
+  let saved = true
+  let changed = {}
+  if (result.added.length) {
+    changed = settingsAfterUpload(localSettings, playlist.value, result.added, files.length)
+    Object.assign(localSettings, changed)
+    readPlaylist()
+    if (Object.keys(changed).length) saved = await saveSettings({ replace: id })
+    else emit('refresh')
     await loadWallpapers()
-    notify('Wallpaper applied')
-  } catch (e) {
-    fail(e)
-  } finally {
-    ev.target.value = ''
   }
+  if (saved) {
+    const { kind, text: message } = uploadMessage(result, !!changed.wallpaper_url)
+    toast[kind](message, { replace: id })
+  }
+  uploading.value = false
 }
 
 async function selectWallpaper(url) {
@@ -170,20 +191,24 @@ function thumbStyle(url) {
 async function saveFrames(changed) {
   const frames = { ...parseFrames(localSettings.wallpaper_frames), ...changed }
   localSettings.wallpaper_frames = JSON.stringify(frames)
+  if (!(await saveSettings())) return
   editing.value = ''
-  await saveSettings()
   notify('Saved')
 }
 
-async function saveSettings() {
+// Returns whether it worked; if not, the page goes back to what is really saved.
+async function saveSettings(toastOptions) {
   try {
     await apiFetch('/api/settings', {
       method: 'PUT',
       body: JSON.stringify({ ...localSettings }),
     })
     emit('refresh')
+    return true
   } catch (e) {
-    fail(e)
+    takeSettings()
+    toast.error(`Could not save the settings: ${e.message}`, toastOptions)
+    return false
   }
 }
 
@@ -246,9 +271,9 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
         <template v-if="localSettings.wallpaper_url && localSettings.wallpaper_mode !== 'slideshow'">
           <button class="btn small" @click="selectWallpaper('')">Use Default</button>
         </template>
-        <label class="btn primary small">
+        <label class="btn primary small" :class="{ busy: uploading }">
           <Icon name="plus" :size="13" /><span>Upload Wallpaper</span>
-          <input type="file" accept="image/*" hidden @change="uploadWallpaper" />
+          <input type="file" :accept="WALLPAPER_TYPES" multiple hidden :disabled="uploading" @change="onWallpapersPicked" />
         </label>
       </template>
     </template>
@@ -292,7 +317,7 @@ defineExpose({ openTab, openAddApp: () => appDialog.value.add(), openEditApp: (a
             v-model="localSettings.wallpaper_interval"
             :disabled="localSettings.wallpaper_mode !== 'slideshow'"
             class="text-in interval-sel"
-            @change="saveSettings"
+            @change="saveSettings()"
           >
             <option value="5">Every 5s</option>
             <option value="10">Every 10s</option>
