@@ -64,7 +64,7 @@ func TestSpecialFiles(t *testing.T) {
 	if attr && got["d/a"].PAXRecords["SCHILY.xattr.user.note"] != "x\x00y" {
 		t.Errorf("attributes: %v", got["d/a"].PAXRecords)
 	}
-	if n, _ := Measure(context.Background(), filepath.Join(dir, "d"), nil); n != 7 {
+	if n, _ := Measure(context.Background(), filepath.Join(dir, "d")); n != 7 {
 		t.Errorf("size = %d, want the linked file once", n)
 	}
 }

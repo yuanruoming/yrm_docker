@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -199,21 +198,6 @@ func TestOldSchedules(t *testing.T) {
 func TestInterruptedJob(t *testing.T) {
 	s, _, _, _ := backupServer(t)
 	s.saveJournal(kindSchedule, time.Unix(7, 0), []backupItem{{Name: "a", Dir: "/a", State: "done"}, {Name: "b", Dir: "/b", State: "packing"}, {Name: "c", Dir: "/c", State: "waiting"}})
-
-	snapshot := filepath.Join(t.TempDir(), "copy.db")
-	if _, err := s.store.DB.Exec(`VACUUM INTO ?`, snapshot); err != nil {
-		t.Fatal(err)
-	}
-	if err := forgetJob(t.Context(), snapshot); err != nil {
-		t.Fatal(err)
-	}
-	db, _ := sql.Open("sqlite", snapshot)
-	defer db.Close()
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM settings WHERE key = ?`, backupJobKey).Scan(&n); err != nil || n != 0 {
-		t.Errorf("the copy knows about the job: %d %v", n, err)
-	}
-
 	s.logInterrupted()
 	s.logInterrupted()
 	runs := s.backupRuns()

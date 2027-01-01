@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -250,19 +249,6 @@ func (s *Server) visible(path string) bool {
 	return s.files.Exists(path) == nil
 }
 
-// ownData: the panel's own folder needs a copy of the database instead of the live one.
-func (s *Server) ownData(snapshot string) *backup.OwnData {
-	info, err := os.Stat(s.store.DataDir)
-	if err != nil {
-		return nil
-	}
-	return &backup.OwnData{Dir: info, DB: "yrm_docker.db", Snapshot: snapshot, Skip: []string{
-		"yrm_docker.db-wal", "yrm_docker.db-shm", "thumbs", backupPendingName, backupSnapshotName,
-	}}
-}
-
-const backupSnapshotName = "backup-snapshot.db"
-
 // ---- The page ----
 
 type backupInfo struct {
@@ -352,14 +338,14 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	type item struct {
 		Name    string       `json:"name"`
 		Dir     string       `json:"dir"`
-		Self    bool         `json:"self,omitempty"`
 		Running bool         `json:"running"` // has to be stopped for its data
 		Env     bool         `json:"env"`
 		Parts   []backupPart `json:"parts"`
 	}
+	shown := slices.DeleteFunc(slices.Clone(projects), func(p compose.Project) bool { return s.isSelfTarget(ctx, p.Name, p.Dir) })
 	failed := s.failedBackups()
 	maps.DeleteFunc(failed, func(dir string, _ backupFailure) bool {
-		return !slices.ContainsFunc(projects, func(p compose.Project) bool { return p.Dir == dir })
+		return !slices.ContainsFunc(shown, func(p compose.Project) bool { return p.Dir == dir })
 	})
 	type plan struct {
 		schedule
@@ -369,17 +355,15 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	for _, c := range s.schedules() {
 		planned = append(planned, plan{c, c.next(time.Now()).Unix()})
 	}
-	items := make([]item, len(projects))
-	for i, p := range projects {
+	items := make([]item, len(shown))
+	for i, p := range shown {
 		_, env, _ := s.compose.ReadEnv(p.Dir)
-		it := item{Name: p.Name, Dir: p.Dir, Env: env, Self: s.isSelfTarget(ctx, p.Name, p.Dir), Parts: []backupPart{}}
-		it.Running = !it.Self && len(activeContainers(list, p.Name)) > 0
+		it := item{Name: p.Name, Dir: p.Dir, Env: env, Running: len(activeContainers(list, p.Name)) > 0, Parts: []backupPart{}}
 		if parts, err := s.backupParts(ctx, p, list, volumes, dir, projects); err == nil && parts != nil {
 			it.Parts = parts
 		}
 		items[i] = it
 	}
-	sort.SliceStable(items, func(i, j int) bool { return !items[i].Self && items[j].Self })
 	writeJSON(w, http.StatusOK, map[string]any{"folder": to, "projects": items, "backups": found, "runs": s.backupRuns(), "failed": failed, "schedules": planned, "job": s.backupStatus()})
 }
 
@@ -411,7 +395,7 @@ func (s *Server) partSize(ctx context.Context, p backupPart) int64 {
 	}
 	var sum int64
 	for _, path := range paths {
-		n, err := backup.Measure(ctx, path, s.ownData(""))
+		n, err := backup.Measure(ctx, path)
 		if err != nil {
 			return -1
 		}
@@ -701,16 +685,6 @@ func (s *Server) runBackup(ctx context.Context, job *backupJob, dest string) {
 	job.end()
 }
 
-// forgetJob keeps a panel that starts with this copy from thinking it was interrupted.
-func forgetJob(ctx context.Context, snapshot string) error {
-	db, err := sql.Open("sqlite", snapshot)
-	if err != nil {
-		return err
-	}
-	_, err = db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, backupJobKey)
-	return errors.Join(err, db.Close())
-}
-
 // resumeInfo is stored while a project is down, for a panel that is killed meanwhile.
 type resumeInfo struct {
 	Temp       string            `json:"temp"`
@@ -746,6 +720,10 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	state := func(name string) { job.update(n, func(it *backupItem) { it.State = name }) }
 	state("preparing")
 	it := job.items[n] // the fields read here do not change any more
+	// It would stop itself, and nothing would start it again.
+	if s.isSelfTarget(ctx, it.Name, it.Dir) {
+		return errors.New("YRM Docker cannot back up itself.")
+	}
 
 	release, ok := s.tasks.hold(it.Dir)
 	if !ok {
@@ -793,22 +771,6 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 		return errors.New("There is not enough space for this in the backup folder.")
 	}
 
-	// Before anything about this backup is stored in the database.
-	self := s.isSelfTarget(ctx, p.Name, p.Dir)
-	var own *backup.OwnData
-	if self && len(parts) > 0 {
-		snapshot := filepath.Join(s.store.DataDir, backupSnapshotName)
-		_ = os.Remove(snapshot)
-		if _, err := s.store.DB.ExecContext(ctx, `VACUUM INTO ?`, snapshot); err != nil {
-			return err
-		}
-		defer os.Remove(snapshot)
-		if err := forgetJob(ctx, snapshot); err != nil {
-			return err
-		}
-		own = s.ownData(snapshot)
-	}
-
 	// The file, next to the older backups of this project.
 	if err := s.files.Mkdir(dest, p.Name, g); err != nil && !errors.Is(err, files.ErrExists) {
 		return err
@@ -846,7 +808,7 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	}
 
 	start := func() error { return nil }
-	if active := activeContainers(list, p.Name); len(parts) > 0 && !self && len(active) > 0 {
+	if active := activeContainers(list, p.Name); len(parts) > 0 && len(active) > 0 {
 		state("stopping")
 		resume.Containers = active
 		s.saveResume(resume)
@@ -889,7 +851,6 @@ func (s *Server) backupProject(ctx context.Context, job *backupJob, n int, dest 
 	if err != nil {
 		return err
 	}
-	out.Own = own
 	out.Progress = func(b int64) { job.update(n, func(it *backupItem) { it.Done += b }) }
 	if err := out.AddFolder(p.Dir, "project"); err != nil {
 		return err
@@ -1099,7 +1060,6 @@ func (s *Server) finishInterruptedBackup() {
 	if strings.HasPrefix(filepath.Base(r.Temp), files.BackupPrefix) {
 		_ = os.Remove(r.Temp)
 	}
-	_ = os.Remove(filepath.Join(s.store.DataDir, backupSnapshotName))
 	release, ok := s.tasks.hold(r.Dir)
 	if ok {
 		defer release()

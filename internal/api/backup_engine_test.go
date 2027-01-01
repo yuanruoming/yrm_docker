@@ -247,3 +247,94 @@ func TestScheduleFailsWithoutKnowingTheVolumes(t *testing.T) {
 		t.Errorf("saved: %v", list)
 	}
 }
+
+// Docker does not say here which container the panel is: its data folder has to be enough.
+func TestPanelLeavesItselfAlone(t *testing.T) {
+	s, e, web, dest := engineServer(t)
+	panel := filepath.Join(filepath.Dir(web), "panel")
+	s.store.DataDir = filepath.Join(panel, "data")
+	if err := errors.Join(os.MkdirAll(s.store.DataDir, 0o755), os.WriteFile(filepath.Join(panel, "compose.yaml"), []byte("services: {}\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	e.change(func() { e.containers = append(e.containers, fakeContainer{"c3", "panel", "app", "running"}) })
+	up := func(what string) {
+		t.Helper()
+		e.change(func() {
+			if got := e.containers[2].state; got != "running" {
+				t.Errorf("%s: the panel is %s", what, got)
+			}
+		})
+	}
+
+	// From an old page, or from a schedule.
+	job, ctx := newBackupJob(kindBackup)
+	job.items = []backupItem{
+		{Name: "panel", Dir: panel, State: "waiting", parts: []string{"folder:data"}},
+		{Name: "web", Dir: web, State: "waiting", parts: []string{"folder:data"}},
+	}
+	s.runBackup(ctx, job, dest)
+	if it := job.items[0]; it.State != "failed" || it.Error != "YRM Docker cannot back up itself." {
+		t.Errorf("%s %q", it.State, it.Error)
+	}
+	if it := job.items[1]; it.State != "done" {
+		t.Errorf("the next project: %s %q", it.State, it.Error)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "panel")); err == nil {
+		t.Error("a folder was made for the panel")
+	}
+	up("backup")
+
+	_ = s.store.SetSetting(backupSchedulesKey, mustJSON(t, []schedule{
+		{ID: "both", On: true, Days: everyDay, Time: "04:00", Keep: 1, Projects: []scheduleProject{{Dir: panel, Name: "panel", Data: true}, {Dir: web, Name: "web", Data: true}}},
+		{ID: "panel", On: true, Days: everyDay, Time: "05:00", Keep: 1, Projects: []scheduleProject{{Dir: panel, Name: "panel", Data: true}}},
+	}))
+	w := httptest.NewRecorder()
+	s.handleBackups(w, httptest.NewRequest("GET", "/", nil))
+	var page struct {
+		Projects  []struct{ Name string }
+		Failed    map[string]any
+		Schedules []schedule
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Projects) != 1 || page.Projects[0].Name != "web" || len(page.Failed) != 0 {
+		t.Errorf("projects %v, failed %v", page.Projects, page.Failed)
+	}
+	if len(page.Schedules) != 1 || !slices.Equal(page.Schedules[0].names(), []string{"web"}) {
+		t.Errorf("schedules %+v", page.Schedules)
+	}
+
+	for what, call := range map[string]struct {
+		handle http.HandlerFunc
+		body   map[string]any
+	}{
+		"stop":   {s.handleComposeAction, map[string]any{"dir": panel, "action": "stop"}},
+		"down":   {s.handleComposeAction, map[string]any{"dir": panel, "action": "down"}},
+		"update": {s.handleComposeAction, map[string]any{"dir": panel, "action": "update"}},
+		"save":   {s.handleComposeSave, map[string]any{"dir": panel, "filename": "compose.yaml", "content": "services: {}", "mode": "up"}},
+		"delete": {s.handleComposeDelete, map[string]any{"dir": panel}},
+	} {
+		w := httptest.NewRecorder()
+		call.handle(w, httptest.NewRequest("POST", "/", strings.NewReader(mustJSON(t, call.body))))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "yrm_docker can") {
+			t.Errorf("%s: %d %s", what, w.Code, w.Body)
+		}
+		up(what)
+	}
+
+	// External projects have no folder, which arrives as ".": the program's own one.
+	t.Chdir(panel)
+	if s.isSelfTarget(t.Context(), "", ".") || s.isSelfTarget(t.Context(), "web", web) {
+		t.Error("another project was taken for the panel")
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

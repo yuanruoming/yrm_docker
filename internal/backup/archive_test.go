@@ -103,35 +103,6 @@ func TestArchive(t *testing.T) {
 	}
 }
 
-func TestOwnDatabaseIsReplaced(t *testing.T) {
-	dir := t.TempDir()
-	put(t, filepath.Join(dir, "data", "own.db"), "live")
-	put(t, filepath.Join(dir, "data", "own.db-wal"), "wal")
-	put(t, filepath.Join(dir, "data", "icons", "own.db"), "not the database")
-	put(t, filepath.Join(dir, "snapshot"), "copy")
-	info, err := os.Stat(filepath.Join(dir, "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	w, _ := NewWriter(&buf, Manifest{App: App})
-	w.Own = &OwnData{Dir: info, DB: "own.db", Snapshot: filepath.Join(dir, "snapshot"), Skip: []string{"own.db-wal"}}
-	if err := w.Add(context.Background(), filepath.Join(dir, "data"), "project/data"); err != nil {
-		t.Fatal(err)
-	}
-	_ = w.Close()
-	got := contents(t, buf.Bytes())
-	if got["project/data/own.db"] != "copy" || got["project/data/icons/own.db"] != "not the database" {
-		t.Errorf("got %v", got)
-	}
-	if _, ok := got["project/data/own.db-wal"]; ok {
-		t.Error("the live WAL file was stored")
-	}
-	if n, err := Measure(context.Background(), filepath.Join(dir, "data"), w.Own); err != nil || n != 20 {
-		t.Errorf("size = %d, %v", n, err)
-	}
-}
-
 func TestCancelAndMissing(t *testing.T) {
 	dir := t.TempDir()
 	put(t, filepath.Join(dir, "a"), "x")

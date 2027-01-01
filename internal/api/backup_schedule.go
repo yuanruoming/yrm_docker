@@ -110,6 +110,12 @@ func (s *Server) schedules() []schedule {
 				c.Days = []int{c.Day}
 			}
 		}
+		// Up to v1.6.5 the panel itself could be chosen.
+		chosen := len(c.Projects)
+		c.Projects = slices.DeleteFunc(c.Projects, func(p scheduleProject) bool { return s.holdsOwnData(p.Dir) })
+		if chosen > 0 && len(c.Projects) == 0 {
+			continue
+		}
 		list = append(list, c.schedule)
 	}
 	return list

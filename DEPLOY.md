@@ -143,18 +143,11 @@ sudo docker compose up -d
 - **定时**：New Backup 下面选 `Schedule`，选星期几、时间、保留几个（只删这个定时自己产生的旧备份）。时间按 compose 里的 `TZ`。失败会发 Telegram（要先在 Settings › Notifications 设好），硬盘没挂上也算失败；到点时面板没开着、超过一小时才开机的那次会跳过。
 - 有项目失败时 Overview 一直是红色，直到那个项目下次备份成功。
 - **还原**：Docker › Compose › **Import**，选一个备份。项目已经不在就建回来；还在就是 **Replace**，勾选的内容会整个换成备份里的样子，之后的改动会丢。完成后都会启动。
-- **换服务器**：把备份文件夹搬过去，在 Settings › Backup › Manage 选它，再逐个 Import。
-- YRM Docker 自己的数据不能在面板里还原，要先停下它再手动解开：
-
-  ```bash
-  cd /docker/yrm_docker && sudo docker compose down
-  sudo mv data data.old
-  sudo tar xzf /data/backup/yrm_docker/yrm_docker_<日期>.tar.gz --strip-components=1 project
-  sudo docker compose up -d
-  ```
+- YRM Docker 自己不在列表里：它不能停下自己。它的设置用下面的「备份设置」。
+- **换服务器**：先照下面还原设置，再把备份文件夹搬过去，在 Settings › Backup › Manage 选它，逐个 Import。
 - 不用面板也能解开：`project/` 是项目文件夹，`volumes/` 是各个 volume，`mounts/` 是外面的目录。
 
-**备份设置**：Settings › About 的 Settings 那一行，下载的 zip 含设置、应用、壁纸、各项目的 compose 文件和 `.env`（`.env` 可能有密码，请妥善保存）。YRM Docker 自己的全部数据在 `/docker/yrm_docker/data`。
+**备份设置**：Settings › About 的 Settings 那一行，下载的 zip 含设置、应用、壁纸、各项目的 compose 文件和 `.env`（`.env` 可能有密码，请妥善保存）。换服务器后在同一行按 **Restore from File…**。账号、通知、备份位置和定时不在里面，要重新设。这个 zip 不会自动产生，改了首页或应用后记得再下载一次。YRM Docker 自己的全部数据在 `/docker/yrm_docker/data`。
 
 **宿主机 Docker 大版本升级后**：面板执行 Compose 用的是镜像里自带的 `docker compose`。如果升级后 Compose 操作报客户端版本太旧，到 GitHub Actions 重新运行一次构建，然后 Update。
 

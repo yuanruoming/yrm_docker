@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,8 +58,25 @@ func (s *Server) isSelfProject(ctx context.Context, project string) bool {
 	return err == nil && self.ComposeProject != "" && strings.EqualFold(self.ComposeProject, project)
 }
 
+// holdsOwnData: dir is the project folder the panel keeps its data in. Docker is not asked,
+// so the panel knows its own project also when Docker does not say which container it is.
+func (s *Server) holdsOwnData(dir string) bool {
+	data, err := os.Stat(s.store.DataDir)
+	if err != nil || !filepath.IsAbs(dir) { // "." is the folder of the program, for projects without one
+		return false
+	}
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		info, err := os.Stat(filepath.Join(dir, e.Name()))
+		return err == nil && os.SameFile(info, data)
+	})
+}
+
 // isSelfTarget: the request names yrm_docker's own project, by name or by folder.
 func (s *Server) isSelfTarget(ctx context.Context, project, dir string) bool {
+	if s.holdsOwnData(dir) {
+		return true
+	}
 	self, err := s.docker.Self(ctx)
 	if err != nil {
 		return false

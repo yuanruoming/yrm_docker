@@ -53,26 +53,12 @@ type Manifest struct {
 	Schedule string `json:"schedule,omitempty"` // ID of the one that made it
 }
 
-// OwnData describes the panel's own data folder: it keeps running while it is backed up,
-// so a snapshot takes the place of its database.
-type OwnData struct {
-	Dir      os.FileInfo
-	DB       string // name of the database in Dir
-	Snapshot string // file with the copy
-	Skip     []string
-}
-
-func (o *OwnData) skips(dir os.FileInfo, name string) bool {
-	return o != nil && os.SameFile(o.Dir, dir) && slices.Contains(o.Skip, name)
-}
-
 type Writer struct {
 	gz    *gzip.Writer
 	tw    *tar.Writer
 	links map[fileID]string // files with several names are stored once per part
 	buf   []byte
 
-	Own      *OwnData
 	Progress func(n int64)
 }
 
@@ -111,10 +97,6 @@ func (w *Writer) AddFolder(source, name string) error {
 // Add stores source with everything in it as name. Links are stored, not followed.
 func (w *Writer) Add(ctx context.Context, source, name string) error {
 	clear(w.links) // a link must not depend on a part that may not be restored with it
-	return w.addAll(ctx, source, name)
-}
-
-func (w *Writer) addAll(ctx context.Context, source, name string) error {
 	source = filepath.Clean(source)
 	root, err := os.OpenRoot(filepath.Dir(source))
 	if err != nil {
@@ -181,15 +163,6 @@ func (w *Writer) add(ctx context.Context, root *os.Root, base, rel, name string)
 	}
 	slices.Sort(names)
 	for _, n := range names {
-		if w.Own.skips(info, n) {
-			continue
-		}
-		if w.Own != nil && n == w.Own.DB && os.SameFile(w.Own.Dir, info) {
-			if err := w.addAll(ctx, w.Own.Snapshot, path.Join(name, n)); err != nil {
-				return err
-			}
-			continue
-		}
 		if err := w.add(ctx, root, base, filepath.Join(rel, n), path.Join(name, n)); err != nil {
 			return err
 		}
@@ -326,7 +299,7 @@ func ReadManifest(file string) (Manifest, error) {
 }
 
 // Measure adds up the size of the files in source.
-func Measure(ctx context.Context, source string, own *OwnData) (int64, error) {
+func Measure(ctx context.Context, source string) (int64, error) {
 	var sum int64
 	seen := map[fileID]bool{}
 	var walk func(p string) error
@@ -361,9 +334,6 @@ func Measure(ctx context.Context, source string, own *OwnData) (int64, error) {
 			return err
 		}
 		for _, n := range names {
-			if own.skips(info, n) {
-				continue
-			}
 			if err := walk(filepath.Join(p, n)); err != nil {
 				return err
 			}
