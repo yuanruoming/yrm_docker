@@ -27,7 +27,7 @@ before(async () => {
   globalThis.fetch = async (path, opts = {}) => {
     await tick()
     if (opts.method === 'POST') calls.push(path)
-    if (path === '/api/docker/compose/action') return new Response(state.output)
+    if (/compose\/(action|delete)$/.test(path)) return new Response(state.output)
     const answers = {
       '/api/docker/overview': { overview: { available: true } },
       '/api/docker/compose/projects': { projects: [P] },
@@ -95,4 +95,16 @@ test('the result says what was removed', async () => {
   assert.match(await run('up', removed('app-a') + removed('app-b')), /^app started, 2 removed$/)
   assert.match(await run('update', removed('app-admin') + '\n[result] up-to-date'), /^app is up to date, 1 removed$/)
   assert.match(await run('up', ' Container app-db Removed\n'), /^app started$/)
+})
+
+test('Delete says which volumes stay, not which containers went', async () => {
+  const run = async (output) => {
+    toasts.items.splice(0)
+    state.output = `Removed app-admin: not in the YAML\n${output}\n[done]\n`
+    docker.deleteDialog.project = P
+    await docker.deleteProject()
+    return messages()
+  }
+  assert.equal(await run('Removed volume app_a\n'), 'app deleted')
+  assert.equal(await run('Kept volume app_a: in use\n'), 'app deleted, 1 volume kept')
 })

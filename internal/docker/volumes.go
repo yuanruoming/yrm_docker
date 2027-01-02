@@ -174,6 +174,11 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 }
 
+// RemoveWithVolumes removes a container and its volumes without a name.
+func (c *Client) RemoveWithVolumes(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/containers/"+url.PathEscape(id)+"?force=1&v=1", nil, nil)
+}
+
 // Close removes the container, never the volumes.
 func (v *VolumeReader) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

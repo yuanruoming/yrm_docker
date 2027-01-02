@@ -74,6 +74,20 @@ func orphanServer(t *testing.T, dir string, containers ...made) (s *Server, comp
 	var mu sync.Mutex
 	var calls []string // what was changed without compose
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/volumes" {
+			_, _ = fmt.Fprint(w, `{"Volumes":[
+				{"Name":"app_old","Labels":{"com.docker.compose.project":"app"}},
+				{"Name":"app_shared","Labels":{"com.docker.compose.project":"app"}},
+				{"Name":"app_used","Labels":{"com.docker.compose.project":"app"}},
+				{"Name":"web_data","Labels":{"com.docker.compose.project":"web"}},
+				{"Name":"loose"}]}`)
+			return
+		}
+		if r.Method == http.MethodDelete && r.URL.Path == "/volumes/app_used" {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = fmt.Fprint(w, `{"message":"volume is in use"}`)
+			return
+		}
 		if r.URL.Path != "/containers/json" {
 			if r.Method != http.MethodGet {
 				mu.Lock()
@@ -120,6 +134,13 @@ func appFolder(t *testing.T) (dir, file string) {
 		t.Fatal(err)
 	}
 	return dir, file
+}
+
+func (s *Server) deleteProject(t *testing.T, dir string, volumes bool) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.handleComposeDelete(w, httptest.NewRequest("POST", "/", strings.NewReader(mustJSON(t, map[string]any{"dir": dir, "volumes": volumes}))))
+	return w.Body.String()
 }
 
 func (s *Server) act(t *testing.T, dir, action string, services ...string) string {
@@ -240,13 +261,59 @@ func TestDeleteStopsWhenOrphansAreUnknown(t *testing.T) {
 	dir, file := appFolder(t)
 	s, asked, _ := orphanServer(t, dir, made{"app-admin", "admin", dir, file})
 	t.Setenv("FAKE_COMPOSE_ERROR", "yaml: line 3: bad")
-	w := httptest.NewRecorder()
-	s.handleComposeDelete(w, httptest.NewRequest("POST", "/", strings.NewReader(mustJSON(t, map[string]any{"dir": dir}))))
-	if _, err := os.Stat(file); err != nil || len(asked()) != 0 || !strings.Contains(w.Body.String(), "[error] yaml: line 3: bad") {
-		t.Errorf("%v %s", err, w.Body)
+	out := s.deleteProject(t, dir, true)
+	if _, err := os.Stat(file); err != nil || len(asked()) != 0 || !strings.Contains(out, "[error] yaml: line 3: bad") {
+		t.Errorf("%v %s", err, out)
 	}
 	s.act(t, dir, "up") // says itself what is wrong
 	if got := asked(); !slices.Equal(got, []string{"compose -f compose.yaml up -d"}) {
 		t.Errorf("up ran %q", got)
+	}
+}
+
+// Delete with "Also delete named volumes": also those that no service uses any more.
+func TestDeleteTakesEveryVolume(t *testing.T) {
+	dir, file := appFolder(t)
+	root := filepath.Dir(dir)
+	write := func(path, text string) {
+		t.Helper()
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const old, shared = "DELETE /volumes/app_old", "DELETE /volumes/app_shared"
+	other := filepath.Join(root, "other", "compose.yaml")
+	for what, c := range map[string]struct {
+		own, other, env string
+		want            []string
+	}{
+		"nobody else":             {"services: {}", "services: {}", "", []string{old, shared}},
+		"another project":         {"services: {}", "volumes:\n  app_shared:\n    external: true\n", "", []string{old}},
+		"through its .env":        {"services: {}", "services: {}", "VOL=app_shared\n", []string{old}},
+		"a longer name":           {"services: {}", "volumes: {my-app_shared: {}, app_shared2: {}}", "", []string{old, shared}},
+		"external here":           {"volumes: {x: {name: app_shared, external: true}}", "services: {}", "", []string{old}},
+		"only named here":         {"volumes: {x: {name: app_shared}}", "services: {}", "", []string{old, shared}},
+		"the same project name":   {"services: {}", "name: app\nservices: {}", "", nil},
+		"the same name, but .env": {"services: {}", "services: {}", "COMPOSE_PROJECT_NAME=app\n", nil},
+	} {
+		write(file, c.own)
+		write(other, c.other)
+		write(filepath.Join(filepath.Dir(other), ".env"), c.env)
+		s, _, engine := orphanServer(t, dir)
+		out := s.deleteProject(t, dir, true)
+		if got := engine(); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q\n%s", what, got, out)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) || !strings.Contains(out, "Kept volume app_used: ") {
+			t.Errorf("%s: %v %s", what, err, out)
+		}
+	}
+	write(file, "services: {}")
+	write(other, "services: {}")
+	_ = os.Remove(filepath.Join(filepath.Dir(other), ".env"))
+	s, _, engine := orphanServer(t, dir)
+	if out := s.deleteProject(t, dir, false); len(engine()) != 0 || strings.Contains(out, "volume") {
+		t.Errorf("not asked for: %s", out)
 	}
 }

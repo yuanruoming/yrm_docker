@@ -414,10 +414,14 @@ function summarizeUpdate(out) {
   return /\[result\] updated: /.test(out) ? 'updated' : 'is up to date'
 }
 
-// Containers of services that were taken out of the YAML. Only how many: the toast is one short line.
-function summarizeRemoved(out) {
-  const n = (out.match(/^Removed \S+: not in the YAML$/gm) || []).length
-  return n ? `, ${n} removed` : ''
+// Containers of services that were taken out of the YAML, and volumes that Delete could not
+// take with it. Only how many: the toast is one short line.
+function summarizeOrphans(kind, out) {
+  const count = (re) => (out.match(re) || []).length
+  const kept = kind === 'delete' ? count(/^Kept volume /gm) : 0
+  if (kept) return `, ${kept} volume${kept > 1 ? 's' : ''} kept`
+  const removed = ['up', 'build', 'update'].includes(kind) ? count(/^Removed \S+: not in the YAML$/gm) : 0
+  return removed ? `, ${removed} removed` : ''
 }
 
 async function getCsrfHeader() {
@@ -523,7 +527,7 @@ async function followStream(kind, subtitle, quiet, open) {
   t.ok = ok
   t.summary = !ok
     ? summarizeError(t.output)
-    : (kind === 'update' ? summarizeUpdate(t.output) : def.say[1]) + summarizeRemoved(t.output)
+    : (kind === 'update' ? summarizeUpdate(t.output) : def.say[1]) + summarizeOrphans(kind, t.output)
   finishTask(t)
   if (ok && kind === 'delete') appsChanged.value++ // its apps went with it
   await loadData()

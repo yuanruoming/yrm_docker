@@ -123,4 +123,29 @@ func TestRealOrphans(t *testing.T) {
 	if got := sh(`docker network ls -q --filter name=yrmt-`); got != "" {
 		t.Errorf("networks stay: %s", got)
 	}
+
+	// Volumes that no service uses any more, one of them without a name.
+	before := sh(`docker volume ls -q`)
+	text := func(folder, text string) string {
+		t.Helper()
+		dir := write(folder, "x", "x")
+		if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	one := func(name, more string) string { return strings.ReplaceAll(service, "%", name) + more + "}\n" }
+	vol := text("vol", "name: yrmt-vol\nservices:\n"+one("db", ", volumes: ['used:/a']")+one("admin", ", volumes: ['old:/b', 'own:/c', 'shared:/d', /anonymous]")+"volumes: {used: {}, old: {}, own: {}, shared: {}}\n")
+	do(vol, "up")
+	text("vol", "name: yrmt-vol\nservices:\n"+one("db", ", volumes: ['used:/a']")+"volumes: {used: {}, own: {name: yrmt-vol_own, external: true}}\n")
+	text("borrower", "services:\n"+one("web", ", volumes: ['yrmt-vol_shared:/a']")+"volumes: {yrmt-vol_shared: {external: true}}\n")
+	out := s.deleteProject(t, vol, true)
+	after := strings.Fields(sh(`docker volume ls -q`))
+	after = slices.DeleteFunc(after, func(name string) bool { return slices.Contains(strings.Fields(before), name) })
+	slices.Sort(after)
+	if !slices.Equal(after, []string{"yrmt-vol_own", "yrmt-vol_shared"}) || !strings.HasSuffix(out, "\n[done]\n") {
+		t.Errorf("volumes that stay: %v\n%s", after, out)
+	}
+	there("volumes")
+	sh("docker volume rm yrmt-vol_own yrmt-vol_shared")
 }

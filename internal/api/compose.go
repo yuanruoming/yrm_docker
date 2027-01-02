@@ -336,7 +336,7 @@ func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {
 	orphans, looked := []orphan{}, make(chan struct{})
 	go func() { // starting compose takes a while, so not one after the other
 		defer close(looked)
-		mine, others, _ := s.orphans(ctx, dir, "")
+		_, mine, others, _ := s.orphans(ctx, dir, "")
 		for _, c := range mine {
 			orphans = append(orphans, orphan{c.ID, false})
 		}
