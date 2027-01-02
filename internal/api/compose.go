@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -288,7 +289,7 @@ func (s *Server) handleComposeDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runTask(w, r, dir, 5*time.Minute, func(ctx context.Context, fw io.Writer) {
 		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", action, dir)
-		if err := s.compose.RunCompose(ctx, dir, "", action, nil, fw); err != nil {
+		if err := s.runProject(ctx, dir, "", action, fw); err != nil {
 			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 			return
 		}
@@ -322,17 +323,34 @@ func (s *Server) handleComposeContainerNames(w http.ResponseWriter, r *http.Requ
 }
 
 // handleComposeHashes returns the current config hash of each service, so the
-// UI can tell which containers do not match the saved YAML yet.
+// UI can tell which containers do not match the saved YAML yet, and the containers whose
+// service is not in it at all.
 func (s *Server) handleComposeHashes(w http.ResponseWriter, r *http.Request) {
 	dir := filepath.Clean(strings.TrimSpace(r.URL.Query().Get("dir")))
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	type orphan struct {
+		ID   string `json:"id"`
+		Kept bool   `json:"kept"` // Build does not remove it
+	}
+	orphans, looked := []orphan{}, make(chan struct{})
+	go func() { // starting compose takes a while, so not one after the other
+		defer close(looked)
+		mine, others, _ := s.orphans(ctx, dir, "")
+		for _, c := range mine {
+			orphans = append(orphans, orphan{c.ID, false})
+		}
+		for _, c := range others {
+			orphans = append(orphans, orphan{c.ID, true})
+		}
+	}()
 	hashes, err := s.compose.ConfigHashes(ctx, dir, "")
+	<-looked
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hashes": hashes, "version": compose.Version(ctx)})
+	writeJSON(w, http.StatusOK, map[string]any{"hashes": hashes, "version": compose.Version(ctx), "orphans": orphans})
 }
 
 func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, dir, filename, action string, services ...string) {
@@ -346,7 +364,11 @@ func (s *Server) streamComposeCommand(w http.ResponseWriter, r *http.Request, di
 	}
 	s.runTask(w, r, dir, 15*time.Minute, func(ctx context.Context, fw io.Writer) {
 		_, _ = fmt.Fprintf(fw, "$ docker compose %s (%s)\n", target, dir)
-		if err := s.compose.RunCompose(ctx, dir, filename, action, services, fw); err != nil {
+		run := func() error { return s.compose.RunCompose(ctx, dir, filename, action, services, fw) }
+		if len(services) == 0 && slices.Contains([]string{"up", "build", "down"}, action) {
+			run = func() error { return s.runProject(ctx, dir, filename, action, fw) }
+		}
+		if err := run(); err != nil {
 			_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 			return
 		}

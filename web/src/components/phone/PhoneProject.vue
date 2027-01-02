@@ -15,7 +15,7 @@ import { issueText, summarize } from '../../lib/health'
 import { busy, toggleProject } from './run'
 import { useProject } from '../docker/useProject'
 import {
-  allRunning, projectCount, composeMenu, containerContextMenu, containerStatus, externalHint, formatMem, openContainer, portLinks,
+  allRunning, projectCount, composeMenu, containerContextMenu, containerStatus, externalHint, formatMem, isOrphan, openContainer, portLinks,
   projectKey, projectStatus, runComposeAction, view,
 } from '../docker/useDocker'
 
@@ -60,7 +60,7 @@ function serviceRow(c) {
     dot: issue ? 'bad' : containerStatus(c).cls,
     bad: !!issue,
     sub: issue ? issueText(issue) : [c.status, st && `${st.cpuPercent.toFixed(1)}%`, st && formatMem(st.memUsage)].filter(Boolean).join(' · '),
-    note: c.updateAvailable ? 'Update' : '',
+    note: isOrphan(p.value, c) ? 'Not in YAML' : c.updateAvailable ? 'Update' : '',
   }
 }
 </script>

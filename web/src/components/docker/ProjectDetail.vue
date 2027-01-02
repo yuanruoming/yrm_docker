@@ -13,7 +13,7 @@ import YamlText from '../YamlText'
 import { PROJECT_TABS as TABS, useProject } from './useProject'
 import {
   view, projectStatus, containerStatus, portLinks, externalHint,
-  composeMenu, runComposeAction, runServiceAction, openContainer, formatMem,
+  composeMenu, runComposeAction, runServiceAction, openContainer, containerContextMenu, isOrphan, formatMem,
   allRunning, projectCount, addToHomeItem,
 } from './useDocker'
 import { openContextMenu } from '../../lib/menu'
@@ -38,6 +38,7 @@ function serviceMenu(ev, c) {
       { label: 'Open Container', icon: 'containers', action: () => openContainer(c) },
     ])
   }
+  if (isOrphan(p.value, c)) return containerContextMenu(ev, c)
   openContextMenu(ev, [
     on
       ? { label: 'Stop', icon: 'stop', action: () => runServiceAction(p.value, c, 'stop') }
@@ -122,7 +123,7 @@ function showTerminal(c) {
             <span class="dot" :class="containerStatus(c).cls"></span>
             <button class="svc-name" @click="openContainer(c)">{{ c.composeService || c.name }}</button>
             <span class="svc-cell">{{ c.status }}</span>
-            <span class="svc-cell muted svc-img" :title="c.image"><span>{{ shortImage(c.image) }}</span><span v-if="c.updateAvailable" class="pill update">Update</span></span>
+            <span class="svc-cell muted svc-img" :title="c.image"><span>{{ shortImage(c.image) }}</span><span v-if="isOrphan(p, c)" class="pill partial">Not in YAML</span><span v-else-if="c.updateAvailable" class="pill update">Update</span></span>
             <span class="ports">
               <PortTag v-for="pl in portLinks(c)" :key="pl.label" v-bind="pl" />
               <span v-if="!portLinks(c).length" class="muted">—</span>

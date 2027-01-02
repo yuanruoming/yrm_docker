@@ -111,7 +111,7 @@ func (s *Server) composeUpdate(ctx context.Context, fw io.Writer, dir, filename,
 		return
 	}
 	_, _ = fmt.Fprintf(fw, "$ docker compose up -d (%s)\n", dir)
-	if err := s.compose.RunCompose(ctx, dir, filename, "up", nil, fw); err != nil {
+	if err := s.runProject(ctx, dir, filename, "up", fw); err != nil {
 		_, _ = fmt.Fprintf(fw, "\n[error] %v\n", err)
 		return
 	}

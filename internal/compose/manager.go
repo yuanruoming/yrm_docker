@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -386,6 +387,37 @@ func (m *Manager) ConfigHashes(ctx context.Context, dir, filename string) (map[s
 	return hashes, nil
 }
 
+// Services returns the project name compose uses and every service of the file, also those
+// of a profile that is off: compose leaves the containers of those alone.
+func (m *Manager) Services(ctx context.Context, dir, filename string) (project string, services []string, err error) {
+	filename, err = m.resolveFile(dir, filename)
+	if err != nil {
+		return "", nil, err
+	}
+	// A profile that is off may name an env_file that does not exist.
+	cmd := exec.CommandContext(ctx, "docker", "compose", "--profile", "*", "-f", filename, "config", "--no-env-resolution", "--format", "json")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return "", nil, fmt.Errorf("%s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", nil, err
+	}
+	var c struct {
+		Name     string                     `json:"name"`
+		Services map[string]json.RawMessage `json:"services"`
+	}
+	if err := json.Unmarshal(out, &c); err != nil {
+		return "", nil, err
+	}
+	if c.Name == "" {
+		return "", nil, errors.New("compose did not say the project name")
+	}
+	return c.Name, slices.Sorted(maps.Keys(c.Services)), nil
+}
+
 // ContainerNames returns the names compose would give the project's containers.
 func (m *Manager) ContainerNames(ctx context.Context, dir string) ([]string, error) {
 	filename, err := m.resolveFile(dir, "")
@@ -517,12 +549,17 @@ func (m *Manager) RunCompose(ctx context.Context, dir, filename, action string, 
 		args = []string{"compose", "-f", filename, "stop"}
 	case "restart":
 		args = []string{"compose", "-f", filename, "restart"}
+	// Every profile, or the containers of one that was turned off stay behind.
 	case "down":
-		args = []string{"compose", "-f", filename, "down"}
+		args = []string{"compose", "--profile", "*", "-f", filename, "down"}
 	case "down-volumes":
-		args = []string{"compose", "-f", filename, "down", "--volumes"}
+		args = []string{"compose", "--profile", "*", "-f", filename, "down", "--volumes"}
 	case "pull":
 		args = []string{"compose", "-f", filename, "pull"}
+	case "pull-missing": // what `up` would download first
+		args = []string{"compose", "-f", filename, "pull", "--policy", "missing", "--ignore-buildable"}
+	case "build-images":
+		args = []string{"compose", "-f", filename, "build"}
 	case "pull-update":
 		// Skip services that are built locally instead of failing on them.
 		args = []string{"compose", "-f", filename, "pull", "--ignore-buildable"}

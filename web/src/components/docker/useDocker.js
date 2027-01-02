@@ -188,6 +188,8 @@ export { allRunning, projectCount }
 // Services whose container was created from an older version of the YAML.
 // { [projectKey]: ['web', ...] } — filled by checkPending (detail view).
 export const pending = ref({})
+// Containers whose service is no longer in the YAML: { [projectKey]: [id, ...] }
+const orphans = ref({})
 
 // yrm_docker itself is never rebuilt from the panel (only Update), so it gets no badge.
 // Containers created by another compose version (e.g. on the host over SSH) are skipped:
@@ -199,7 +201,7 @@ export async function checkPending(p) {
     return
   }
   try {
-    const { hashes, version } = await apiFetch(`/api/docker/compose/hashes?dir=${encodeURIComponent(p.dir)}`)
+    const { hashes, version, orphans: found = [] } = await apiFetch(`/api/docker/compose/hashes?dir=${encodeURIComponent(p.dir)}`)
     const sameVersion = (c) => !version || !c.composeVersion || c.composeVersion.replace(/^v/, '') === version
     const changed = []
     for (const c of containersOf(p)) {
@@ -208,16 +210,21 @@ export async function checkPending(p) {
         changed.push(svc)
       }
     }
+    for (const o of found) if (!o.kept) changed.push(o.id)
+    orphans.value = { ...orphans.value, [projectKey(p)]: found.map((o) => o.id) }
     pending.value = { ...pending.value, [projectKey(p)]: changed }
   } catch {
     // invalid YAML etc.: no badge; Build will show the real error
     pending.value = { ...pending.value, [projectKey(p)]: [] }
+    orphans.value = { ...orphans.value, [projectKey(p)]: [] }
   }
 }
 
 export function pendingOf(p) {
   return pending.value[projectKey(p)] || []
 }
+
+export const isOrphan = (p, c) => !!orphans.value[projectKey(p)]?.includes(c.id)
 
 // ---------------------------------------------------------------- container actions
 export async function runContainerAction(c, action) {
@@ -407,6 +414,12 @@ function summarizeUpdate(out) {
   return /\[result\] updated: /.test(out) ? 'updated' : 'is up to date'
 }
 
+// Containers of services that were taken out of the YAML. Only how many: the toast is one short line.
+function summarizeRemoved(out) {
+  const n = (out.match(/^Removed \S+: not in the YAML$/gm) || []).length
+  return n ? `, ${n} removed` : ''
+}
+
 async function getCsrfHeader() {
   const me = await apiFetch('/api/auth/me')
   return me.csrfToken || ''
@@ -510,7 +523,7 @@ async function followStream(kind, subtitle, quiet, open) {
   t.ok = ok
   t.summary = !ok
     ? summarizeError(t.output)
-    : kind === 'update' ? summarizeUpdate(t.output) : def.say[1]
+    : (kind === 'update' ? summarizeUpdate(t.output) : def.say[1]) + summarizeRemoved(t.output)
   finishTask(t)
   if (ok && kind === 'delete') appsChanged.value++ // its apps went with it
   await loadData()
@@ -579,9 +592,9 @@ export async function deleteProject() {
 }
 
 // One service of a project. Uses compose (so a container stuck in "Created" is recreated);
-// external projects fall back to the container itself.
+// external projects and services that are not in the YAML fall back to the container itself.
 export async function runServiceAction(p, c, action) {
-  if (!p.dir || !c.composeService) {
+  if (!p.dir || !c.composeService || isOrphan(p, c)) {
     await runContainerAction(c, action === 'up' ? 'start' : action)
     return
   }
